@@ -299,6 +299,13 @@ export interface ComposerMenuSources {
   components: readonly CatalogListing[];
 }
 
+/** Whether `query` is a teammate's whole name and starts no other's. */
+export function isTypedOut(query: string, teammates: readonly SkillInfo[]): boolean {
+  const typed = query.toLowerCase();
+  const started = teammates.filter(({ name }) => name.toLowerCase().startsWith(typed));
+  return started.length === 1 && started[0].name.length === query.length;
+}
+
 /**
  * The menu for what has been typed so far. An empty result closes the menu, so a
  * query that matches nothing gets out of the way.

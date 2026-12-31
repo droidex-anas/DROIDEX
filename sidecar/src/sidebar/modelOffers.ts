@@ -1,22 +1,11 @@
-import {
-  LISTED_HARNESSES,
-  type ModelInfo,
-  type ProviderKind,
-  type ReasoningEffort,
-} from '@droidex/protocol';
+import { LISTED_HARNESSES, type ModelInfo, type ProviderKind } from '@droidex/protocol';
 import type { HarnessLimitRow, HarnessLimits } from '../providers/harnessLimits.js';
 import type { ChatCatalogs } from './chatSettings.js';
 import { modelAnswersTo } from './modelNames.js';
 
-export interface ModelWish {
-  /** Its id or display name. */
-  model: string;
-  effort?: ReasoningEffort;
-}
-
-/** The first wish a harness signed in here offers and has room for, on the login with the most of it. */
+/** The first of these models, by id or name, that a harness signed in here offers and has room for, on the login with the most of it. */
 export async function firstOffered(
-  wishes: readonly ModelWish[],
+  names: readonly string[],
   exceptModelId: string | undefined,
   catalogs: ChatCatalogs,
   limits: Pick<HarnessLimits, 'read'>,
@@ -40,7 +29,7 @@ export async function firstOffered(
     const login = await catalogs.altCatalog(profile).catch(() => undefined);
     return login?.models ?? [];
   };
-  for (const { model: name, effort } of wishes) {
+  for (const name of names) {
     const logins: { row: HarnessLimitRow; models: readonly ModelInfo[] }[] = [];
     for (const { provider, models } of ready)
       if (models.some((model) => modelAnswersTo(model, name)))
@@ -55,11 +44,6 @@ export async function firstOffered(
         harness: row.harness,
         model: model.id,
         ...(row.profile ? { profile: row.profile } : {}),
-        // Named even at the model's default, or its harness runs it at a level of its own.
-        effort:
-          effort && model.supportedReasoningEfforts?.includes(effort)
-            ? effort
-            : model.defaultReasoningEffort,
       };
     }
   }

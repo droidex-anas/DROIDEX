@@ -17,6 +17,7 @@ import { sideChatPromptDisplayFromText } from './sideChatPrompt.js';
 import { wakeWithoutHandover } from './projects/projectMessages.js';
 import { canvasPinsFromPrompt } from './canvas/canvasPinsPrompt.js';
 import { sideChatRepliesFromPrompt } from './sideChatReplies.js';
+import { promptWithoutWaitingReports } from './sidebar/reportBack.js';
 import { parseSkillActivation } from './skillSignals.js';
 import type { SessionRole, TranscriptEvent, CanvasActivity } from '@droidex/protocol';
 import { answeredByOf } from './bot/answeredBy.js';
@@ -246,7 +247,9 @@ export const CARRIED_TEXT_TAGS = /^<\/?(?:pasted-content|quoted-text|reply-to-qu
 // without the attached files' paths, the canvas pins, the side-chat answers or
 // the branch, design, app and side-chat framing it was sent with.
 export function userPromptDisplay(storedText: string) {
-  const outer = attachedToPrompt(promptWithoutTurnAttachments(storedText));
+  const outer = attachedToPrompt(
+    promptWithoutWaitingReports(promptWithoutTurnAttachments(storedText)),
+  );
   // A branch prompt carries a whole copied conversation after its request, and
   // a lead that takes over gets the Project's files ahead of its wake. Each is
   // cut to the part the user should see before the cap could cut that off.

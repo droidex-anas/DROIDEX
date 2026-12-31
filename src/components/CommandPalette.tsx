@@ -1,11 +1,14 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import type {
-  NativeSessionCandidate,
-  ParsedNativeSessionLookup,
-  SessionSearchMatch,
-  SessionSummary,
+import {
+  teammateOf,
+  type NativeSessionCandidate,
+  type ParsedNativeSessionLookup,
+  type SessionSearchMatch,
+  type SessionSummary,
 } from '@droidex/protocol';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../features/providers/providerIdentity';
+import { useTeammates } from '../features/teammates/client';
+import { TeammateFace } from '../features/teammates/TeammateFace';
 import { useNativeSessionImport } from '../hooks/useNativeSessionImport';
 import { useNativeSessionLookup } from '../hooks/useNativeSessionLookup';
 import { useSidebarContentSearch } from '../hooks/useSidebarContentSearch';
@@ -18,6 +21,7 @@ import {
   type ChatMetadataMap,
 } from '../lib/chatMetadata';
 import { isListedChat } from '../lib/listedChats';
+import { isSideChat } from '../lib/sideChats';
 import { nativeSessionKey } from '../lib/nativeSessionImport';
 import { sidebarSearchNotice } from '../lib/sidebarSearchStatus';
 import {
@@ -94,6 +98,7 @@ export default function CommandPalette({
     shallowEqual,
   );
   const metadata: Partial<ChatMetadataMap> = state.chatMetadata;
+  const teammates = useTeammates((all) => all.teammates);
   const [query, setQuery] = useState('');
   const trimmed = query.trim();
   // A touch device has no keyboard to press the shortcuts with.
@@ -112,16 +117,23 @@ export default function CommandPalette({
   const commands = usePaletteCommands(onOpenTool);
 
   const chats = useMemo<ChatEntry[]>(() => {
+    const needle = trimmed.toLowerCase();
+    // The conversation of a teammate that was deleted has no page to open.
+    const isGone = (s: SessionSummary) =>
+      s.teammate?.own === true && !teammates.some(({ id }) => id === s.teammate?.id);
     const sessions = state.sessionOrder
       .map((id) => state.sessions[id])
       .filter((s): s is SessionSummary => Boolean(s))
-      .filter((s) => isListedChat(s) && !isChatHidden(state.chatMetadata[s.appSessionId]))
+      .filter(
+        (s) =>
+          (isListedChat(s) || (needle && teammateOf(s) && !isSideChat(s) && !isGone(s))) &&
+          !isChatHidden(state.chatMetadata[s.appSessionId]),
+      )
       .map((s) => {
         const title = chatDisplayTitle(s, state.chatMetadata[s.appSessionId]);
         return title === s.title ? s : { ...s, title };
       })
       .sort((a, b) => b.updatedAt - a.updatedAt);
-    const needle = trimmed.toLowerCase();
     if (!needle) {
       return sessions.slice(0, RECENT_CHATS).map((session) => ({ session, matches: [] }));
     }
@@ -138,6 +150,7 @@ export default function CommandPalette({
         matches.length > 0 ||
         (isInRange &&
           (session.title.toLowerCase().includes(needle) ||
+            (session.teammate?.name.toLowerCase().includes(needle) ?? false) ||
             chatMatchesPullRequest(state.chatMetadata[session.appSessionId], needle)));
       if (isHit) found.push({ session, matches });
     }
@@ -150,6 +163,7 @@ export default function CommandPalette({
     state.sessions,
     state.chatMetadata,
     contentResults,
+    teammates,
   ]);
   const isChatNamed = chats.some((chat) => chat.isNamed);
   const imports = useMemo(
@@ -288,8 +302,15 @@ export default function CommandPalette({
         {...shared}
         testId="sidebar-search-result"
         icon={
-          <span role="img" aria-label={`${PROVIDER_LABELS[session.provider]} chat`}>
-            <ModelIcon provider={PROVIDER_MARKS[session.provider]} size={14} />
+          <span
+            role="img"
+            aria-label={`${session.teammate?.name ?? PROVIDER_LABELS[session.provider]} chat`}
+          >
+            {session.teammate ? (
+              <TeammateFace look={session.teammate.look} size={22} />
+            ) : (
+              <ModelIcon provider={PROVIDER_MARKS[session.provider]} size={14} />
+            )}
           </span>
         }
         label={session.title}

@@ -27,6 +27,7 @@ export default function MessageEditor({
   | 'value'
   | 'placeholder'
   | 'ariaLabel'
+  | 'teammates'
   | 'onChange'
   | 'onCaret'
   | 'onKeyDown'

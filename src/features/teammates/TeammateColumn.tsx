@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionSummary, Teammate } from '@droidex/protocol';
 import { ScreenPlace } from '../../components/agent-screen/screenPlace';
 import { BrowserPage } from '../../components/bots/chat/BrowserPage';
 import { ShowEarlier } from '../../components/bots/chat/JobStory';
+import { Notes } from '../../components/bots/chat/Notes';
+import { SettingsGroup } from '../../components/bots/chat/SettingsGroup';
 import { SidePanel } from '../../components/bots/chat/SidePanel';
 import { useBotEscape } from '../../components/bots/chat/useBotEscape';
 import { WorkRow } from '../../components/bots/chat/WorkRow';
@@ -14,48 +16,46 @@ import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { chatDisplayTitle } from '../../lib/chatMetadata';
 import { notificationSnippet } from '../../lib/finishNotifications';
 import { sessionIsLive } from '../../lib/sessions';
-import { PanelSection, PanelText } from '../projects/PanelSection';
+import { useAutomationSnapshot } from '../automations/client';
+import { Automations } from './Automations';
+import { editMemory, useMemory } from './client';
 import { useStanding } from './useStanding';
 import { useTeammateChats } from './useTeammateChats';
 import { WorkingScreens } from './WorkingScreens';
 
 const SHOWN_AT_FIRST = 8;
+const NOTE_LIMIT = 300;
 
-/** Beside a teammate's chat: the screens it works on now and what it works on, or one page it has open. */
+/** Beside a teammate's chat: the screens it works on now and what is its own, or one page it has open. */
 export function TeammateColumn({
   teammate,
   width,
   overlay,
-  jobId,
+  workId,
   pageOf,
   openPage,
-  covered,
   onBack,
   onClose,
-  children,
 }: {
   teammate: Teammate;
   width: number;
   overlay: boolean;
-  /** The job the chat beside it shows. */
-  jobId: string | undefined;
+  /** The piece of work the chat beside it shows. */
+  workId: string | undefined;
   /** The chat whose page is open here. */
   pageOf: string | null;
   openPage: ScreenPlace['openPage'];
-  /** Something else is open over it. */
-  covered: boolean;
   onBack: () => void;
   onClose: () => void;
-  /** Stands between its screens and its work. */
-  children: ReactNode;
 }) {
   const { name } = teammate;
   const back = useRef<HTMLButtonElement>(null);
+  const place = useMemo<ScreenPlace>(() => ({ picture: 'large', openPage }), [openPage]);
   useEffect(() => {
     if (pageOf) back.current?.focus({ preventScroll: true });
   }, [pageOf]);
   // Docked, it is part of the page and stays.
-  useBotEscape(pageOf ? onBack : onClose, (overlay || pageOf !== null) && !covered);
+  useBotEscape(pageOf ? onBack : onClose, overlay || pageOf !== null);
   return (
     <SidePanel
       label={pageOf ? `${name}’s browser` : `About ${name}`}
@@ -73,16 +73,14 @@ export function TeammateColumn({
       {pageOf ? (
         <BrowserPage key={pageOf} chat={pageOf} name={name} />
       ) : (
-        <ScreenPlace value={{ picture: 'large', openPage }}>
+        <ScreenPlace value={place}>
           <About
             teammate={teammate}
-            jobId={jobId}
+            workId={workId}
             onLeave={() => {
               if (overlay) onClose();
             }}
-          >
-            {children}
-          </About>
+          />
         </ScreenPlace>
       )}
     </SidePanel>
@@ -90,18 +88,19 @@ export function TeammateColumn({
 }
 
 function About({
-  teammate: { id, name },
-  jobId,
+  teammate,
+  workId,
   onLeave,
-  children,
 }: {
   teammate: Teammate;
-  jobId: string | undefined;
+  workId: string | undefined;
   /** Another chat takes the place of the one beside it. */
   onLeave: () => void;
-  children: ReactNode;
 }) {
-  const { own, work } = useTeammateChats(id);
+  const { id, name, look } = teammate;
+  const { own, runs, work } = useTeammateChats(id);
+  const memory = useMemory(id);
+  const { scheduler } = useAutomationSnapshot();
   const [all, setAll] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   useScrolling(scroll);
@@ -109,41 +108,54 @@ function About({
   return (
     <div
       ref={scroll}
-      className="scrollbar-while-scrolling min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-6"
+      className="scrollbar-while-scrolling flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-1 pb-6"
     >
-      <WorkingScreens chats={[...own, ...work].filter(sessionIsLive)} />
-      {children}
-      <PanelSection title="Work">
-        {work.length === 0 && (
-          <PanelText muted>{`What ${name} does for your other chats shows up here.`}</PanelText>
-        )}
-        <ul>
-          {(all ? work : work.slice(0, SHOWN_AT_FIRST)).map((chat) => (
-            <Work
-              key={chat.appSessionId}
-              chat={chat}
-              current={chat.appSessionId === jobId}
-              onLeave={onLeave}
-            />
-          ))}
-        </ul>
-        {earlier > 0 && (
-          <div className="px-3 pt-1">
-            <ShowEarlier
-              count={earlier}
-              open={all}
-              onToggle={() => {
-                setAll(!all);
-              }}
-            />
-          </div>
-        )}
-      </PanelSection>
+      <WorkingScreens chats={[...own, ...runs, ...work].filter(sessionIsLive)} />
+      {/* All at once, so none of it moves for what comes in after it. */}
+      {scheduler.ready && memory && (
+        <>
+          <Automations teammate={teammate} />
+          <Notes
+            name={name}
+            look={look}
+            title="What I remember"
+            notes={memory}
+            limit={NOTE_LIMIT}
+            onSave={(text, lineId) => editMemory(id, lineId, text)}
+            onForget={(lineId) => void editMemory(id, lineId)}
+          />
+          {work.length > 0 && (
+            <SettingsGroup title="Work">
+              <ul>
+                {(all ? work : work.slice(0, SHOWN_AT_FIRST)).map((chat) => (
+                  <Work
+                    key={chat.appSessionId}
+                    chat={chat}
+                    current={chat.appSessionId === workId}
+                    onLeave={onLeave}
+                  />
+                ))}
+              </ul>
+              {earlier > 0 && (
+                <div className="px-3 pt-1">
+                  <ShowEarlier
+                    count={earlier}
+                    open={all}
+                    onToggle={() => {
+                      setAll(!all);
+                    }}
+                  />
+                </div>
+              )}
+            </SettingsGroup>
+          )}
+        </>
+      )}
     </div>
   );
 }
 
-/** A job of its, or a chat it started for one. */
+/** Something it did in a chat of its own, or a chat it started for that. */
 function Work({
   chat,
   current,
@@ -169,8 +181,9 @@ function Work({
         title={title}
         at={chat.updatedAt}
         words={notificationSnippet(says)}
-        asks={status === 'needs-you'}
+        tone={status === 'needs-you' ? 'asks' : 'plain'}
         current={current}
+        oneLine
         onOpen={() => {
           dispatch({ type: 'SET_ACTIVE_SESSION', id });
           onLeave();

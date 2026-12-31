@@ -2,6 +2,7 @@ import type { McpServerConfig } from '@factory/droid-sdk';
 import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import {
   BOT_AGENT_ID,
+  type Autonomy,
   type BotToolRole,
   type ProviderKind,
   type ServerEvent,
@@ -110,7 +111,11 @@ export class SessionToolServers {
 
   /** Starts the servers a session opens with, by what it is: the Bot's, a Project's or an ordinary chat. */
   async start(
-    ref: ProjectSessionRef & Pick<SessionSummary, 'botTools'> & { purpose?: SessionPurpose },
+    ref: ProjectSessionRef &
+      Pick<SessionSummary, 'botTools' | 'teammate'> & {
+        purpose?: SessionPurpose;
+        autonomy?: Autonomy;
+      },
     kind: ProviderKind,
     cwd?: string,
   ): Promise<StartedLocalMcpResources> {
@@ -148,6 +153,8 @@ export class SessionToolServers {
       ref.clientRef,
       await isUnattendedAutomationSession(ref.id),
     );
+    const directSchedule =
+      ref.teammate?.own === true && (ref.autonomy === 'high' || ref.autonomy === 'bypass');
     // The session tools start and steer chats a person watches. An unattended
     // run has nobody watching, and only an ordinary chat may call them, so no
     // other session carries their schemas.
@@ -176,7 +183,7 @@ export class SessionToolServers {
     if (kind === 'codex') {
       const inAppServers = [
         ...(managesChats ? [makeSessionsServer()] : []),
-        ...(attended ? [createAutomationMcpServer(appSessionId)] : []),
+        ...(attended ? [createAutomationMcpServer(appSessionId, { directSchedule })] : []),
         ...(libraryServer ? [libraryServer] : []),
         canvas,
         ...(await this.agentToolServers(appSessionId, attended)),
@@ -193,7 +200,11 @@ export class SessionToolServers {
       ...(libraryServer ? [describedMcpServer(libraryServer)] : []),
     ];
     if (attended) {
-      servers.push((this.d.create.automations ?? createAutomationMcpServer)(appSessionId));
+      servers.push(
+        this.d.create.automations
+          ? this.d.create.automations(appSessionId)
+          : createAutomationMcpServer(appSessionId, { directSchedule }),
+      );
     }
     if (managesChats) {
       servers.push(

@@ -3,6 +3,7 @@ import { ChevronRight, File } from '@droidex/icons';
 import type { FileChange } from '../lib/diff';
 import { displayPath, pathFileName } from '../lib/pathDisplay';
 import { Expand } from './transcript/primitives';
+import { named } from '../lib/lazyNamed';
 
 export interface TurnChangesItem {
   type: 'turnChanges';
@@ -12,9 +13,7 @@ export interface TurnChangesItem {
 }
 
 // The brand icons are a large chunk; a row shows a plain glyph until they load.
-const FileTypeIcon = lazy(() =>
-  import('./FileTypeIcon').then((module) => ({ default: module.FileTypeIcon })),
-);
+const FileTypeIcon = lazy(named(() => import('./FileTypeIcon'), 'FileTypeIcon'));
 
 const countFormat = new Intl.NumberFormat();
 

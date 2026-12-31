@@ -19,10 +19,11 @@ const LOOK_UP =
 export const SERVER_RULES = new Map([
   [
     SESSIONS_MCP_SERVER_NAME,
-    `- Start a chat with session_start, not with a subagent of your own, when the user asks for a chat or an agent, names another harness or model, or wants a second opinion or a review by another model. If a teammate in session_list fits, start it with teammate. Choose a harness or model other than yours for that review; check_limits shows which are signed in and have room.
-- Your own subagents are for quick helper work inside this turn that the user did not ask for.
-- To get a chat's result, start it with report_back: true, say it is running and end your turn. The report comes to you as a message. Never wait for it with session_read, sleep or a loop.
-- A chat that another chat started cannot start more, but a teammate can start ordinary ones. Do its task and end with a clear reply, which is the report.`,
+    `- Start a chat with session_start, not a subagent, when the user asks for a chat or agent, names another harness or model, or wants a second opinion or a review by another model: one not yours that check_limits shows has room. Subagents are for quick help of your own.
+- Message a teammate with session_send and its name. The user sees its answer here without you: pass report_back: false and reply nothing, or "Sent.". Pass true only for work you do with the answer. session_start with teammate is for folder work.
+- Propose a recurring teammate with teammate_save.
+- For session_start's result, pass report_back: true, say it is running and stop. Never wait with session_read, sleep or a loop.
+- A chat another chat started starts none, except a teammate. End with a clear reply: it is the report.`,
   ],
   [
     AUTOMATION_MCP_SERVER_NAME,

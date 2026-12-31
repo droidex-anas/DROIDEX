@@ -17,7 +17,7 @@ export interface NavLayout {
   hidden: NavItem[];
 }
 
-/** Waits under More until the user brings it out. */
+/** Waits under More until there is a teammate, or the user brings it out. */
 const FIRST_HIDDEN: NavItem = 'teammates';
 
 const STORAGE_KEY = 'droid-sidebar-nav';
@@ -56,6 +56,11 @@ export function loadNavLayout(): NavLayout {
     console.error('Unable to load the sidebar navigation layout', error);
     return fallback;
   }
+}
+
+/** Whether the saved layout says where Teammates goes: the user's choice, or the first teammate's. */
+export function isTeammatesPlaced(): boolean {
+  return getLocalStorage()?.getItem(STORAGE_KEY)?.includes(`"${FIRST_HIDDEN}"`) ?? false;
 }
 
 /** Returns whether the layout was saved. */

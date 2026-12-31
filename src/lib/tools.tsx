@@ -456,38 +456,66 @@ export function droidexTool(name?: string): DroidexTool | undefined {
   return undefined;
 }
 
-/** A chat started from this one: session_start, or thread_spawn in chats recorded before its rename. */
-export function isSpawnCall(event: { kind?: string; toolName?: string }): boolean {
-  if (event.kind !== 'tool_call') return false;
+interface ToolEvent {
+  kind?: string;
+  toolName?: string;
+  toolArgs?: unknown;
+  toolUseId?: string;
+  text?: string;
+}
+
+/** Which of DROIDEX's own chat tools a call is for. */
+export function chatTool(event: ToolEvent): string | undefined {
   const { server, tool } = splitToolName(event.toolName ?? '');
-  return server === 'droidex-sessions' && (tool === 'session_start' || tool === 'thread_spawn');
+  return event.kind === 'tool_call' && server === 'droidex-sessions' ? tool : undefined;
+}
+
+/** A chat started from this one, or a teammate given a message: session_start, session_send, or thread_spawn in chats recorded before its rename. `events` hold its result. */
+export function isSpawnCall(event: ToolEvent, events: readonly ToolEvent[]): boolean {
+  const tool = chatTool(event);
+  if (tool !== 'session_send') return tool === 'session_start' || tool === 'thread_spawn';
+  const result = events.find(
+    ({ kind, toolUseId }) => kind === 'tool_result' && toolUseId === event.toolUseId,
+  );
+  return messagedTeammate(event, result) !== undefined;
 }
 
 /** An agent making or changing a teammate for the user. */
-export function isTeammateSaveCall(event: { kind?: string; toolName?: string }): boolean {
-  if (event.kind !== 'tool_call') return false;
-  const { server, tool } = splitToolName(event.toolName ?? '');
-  return server === 'droidex-sessions' && tool === 'teammate_save';
+export function isTeammateSaveCall(event: ToolEvent): boolean {
+  return chatTool(event) === 'teammate_save';
 }
 
-/** The teammate a settled call saved; null when it was refused or only read. */
+/** The teammate a settled call changed, or proposes as a new one; null when it was refused or only read. */
 export function savedTeammate(text: string | undefined): { id: string; isNew: boolean } | null {
-  const { saved, teammateId } = toolResult(text);
-  if (typeof teammateId !== 'string' || (saved !== 'new' && saved !== 'changed')) return null;
-  return { id: teammateId, isNew: saved === 'new' };
+  const { saved, teammateId, proposed } = toolResult(text);
+  if (typeof proposed === 'object' && proposed && 'id' in proposed)
+    return { id: String(proposed.id), isNew: true };
+  return saved === 'changed' && typeof teammateId === 'string'
+    ? { id: teammateId, isNew: false }
+    : null;
 }
 
-/** Loading DROIDEX's own chat tools, which is part of starting a chat with them. */
-export function loadsSpawnTools(event: { kind?: string; toolName?: string; toolArgs?: unknown }) {
-  const tools = event.kind === 'tool_call' ? selectedToolsOf(event.toolName, event.toolArgs) : [];
-  return (
-    tools.length > 0 && tools.every((tool) => splitToolName(tool).server === 'droidex-sessions')
-  );
+const CHAT_ID = /^[\da-f]{8}-[\da-f-]{27}$/i;
+
+/** The teammate a message names in place of a chat. */
+function nameSentTo(args: unknown): string | undefined {
+  const name = toolArgString(args, 'sessionId')?.trim();
+  return name && !CHAT_ID.test(name) ? name : undefined;
+}
+
+/** The teammate an agent passed a message on to, by its name, or by the id of a chat of its that `result` then names. */
+export function messagedTeammate(event: ToolEvent, result?: ToolEvent): string | undefined {
+  if (chatTool(event) !== 'session_send') return;
+  const name = nameSentTo(event.toolArgs);
+  if (name) return name;
+  return spawnedChat(result?.text)?.teammate;
 }
 
 export interface SpawnedChat {
   id: string;
   title?: string;
+  /** The one it is with, whose answer comes back by itself. */
+  teammate?: string;
   reportBack: boolean;
   /** Accepted, but waiting for a place to run: its chat does not exist yet. */
   waiting: boolean;
@@ -504,6 +532,7 @@ export function spawnedChat(text: string | undefined): SpawnedChat | null {
     reportBack: (result.report_back ?? result.reportBack) === true,
     waiting: result.delivery === 'waiting',
     ...(typeof result.title === 'string' ? { title: result.title } : {}),
+    ...(typeof result.teammate === 'string' ? { teammate: result.teammate } : {}),
   };
 }
 
@@ -703,7 +732,7 @@ function chatToolLabel(
         ? phrase(failed, ['Waited', 'Waiting', 'wait'], 'on', title)
         : phrase(failed, READ, '', title);
     case 'session_send':
-      return sendLabel(args, answer.delivery, title, failed);
+      return sendLabel(args, answer.delivery, answer.title ?? nameSentTo(args) ?? title, failed);
     case 'session_stop':
       return phrase(failed, ['Stopped', 'Stopping', 'stop'], '', title);
     case 'secret_request':

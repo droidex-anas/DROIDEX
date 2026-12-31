@@ -136,6 +136,7 @@ const sessionSummarySchema = z
     createdAt: finiteNum,
     updatedAt: finiteNum,
     interruptReason: z.string().optional(),
+    stopped: z.literal(true).optional(),
     resumeId: z.string().optional(),
     canvasTools: z.enum(['v2', 'none']).optional(),
     projectTools: z.enum(PROJECT_TOOL_SETS).optional(),
@@ -150,6 +151,7 @@ const sessionSummarySchema = z
           reportBack: z.boolean(),
           coPiloted: z.literal(true).optional(),
           teammateId: z.string().optional(),
+          handoffs: z.number().int().nonnegative().optional(),
           pullRequest: z.string().optional(),
         }),
         z.object({ by: z.literal('outside'), clientId: z.string() }),
@@ -849,12 +851,20 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),
   'teammates.items': z.object({
     teammates: z.array(teammateSchema),
+    presets: z.array(teammateSchema),
     requestId: z.string().optional(),
   }),
   'teammates.reply': z.object({ appSessionId: z.string(), text: z.string() }),
   'teammates.memory': z.object({
     id: z.string(),
-    lines: z.array(z.object({ id: z.string(), text: z.string(), where: z.string().optional() })),
+    lines: z.array(
+      z.object({
+        id: z.string(),
+        text: z.string(),
+        at: finiteNum,
+        where: z.string().optional(),
+      }),
+    ),
     requestId: z.string().optional(),
   }),
   'teammates.choice': z.object({
@@ -869,6 +879,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
       predictions: z.boolean(),
       // An older laptop sends none, which is off.
       botPredictions: z.boolean().optional(),
+      suggestTeammates: z.boolean().optional(),
       predictionModel: z
         .object({
           provider: z.enum(ANSWERING_PROVIDERS),

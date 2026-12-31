@@ -60,7 +60,7 @@ interface DialogProps extends Omit<
 // A centred modal over a `bg` 60% backdrop, or a bottom Sheet on a phone.
 // Mounting it opens it: focus moves in, Tab stays inside, Escape closes
 // through the shared stack, and focus goes back to the opener on unmount,
-// while the dialog fades out. Name it with a <DialogTitle>.
+// unless it has moved on, while the dialog fades out. Name it with a <DialogTitle>.
 export function Dialog({ size = 'confirm', ...props }: DialogProps) {
   const { phone } = useViewportLayout();
   // A sheet always spans the phone, so the centred panel's size does not apply.
@@ -147,6 +147,8 @@ function CenteredDialog({
       (initialFocus.current?.current ?? openingFocusTarget(panel)).focus({ preventScroll: true });
     }
     return () => {
+      // What it did may have put the focus somewhere of its own.
+      if (document.activeElement !== document.body) return;
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, []);
@@ -221,6 +223,7 @@ function CenteredDialog({
 
 // An inert copy of the layer placed beside it, scrolled where the layer is (a
 // clone starts at the top) and without ids, which the document must not repeat.
+// A drawing keeps its own, by which it finds its paints.
 function placeExitCopy(layer: HTMLElement): HTMLElement {
   const copy = layer.cloneNode(true) as HTMLElement;
   copy.inert = true;
@@ -231,7 +234,7 @@ function placeExitCopy(layer: HTMLElement): HTMLElement {
     if (original.scrollTop || original.scrollLeft) {
       element.scrollTo(original.scrollLeft, original.scrollTop);
     }
-    element.removeAttribute('id');
+    if (!original.closest('svg')) element.removeAttribute('id');
   });
   return copy;
 }

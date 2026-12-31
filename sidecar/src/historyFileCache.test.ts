@@ -390,7 +390,7 @@ test('an admitted owned chat survives a missing transcript and returns with its 
   };
   try {
     persistTestSummaries([owned, patchFor('abandoned', cwd)]);
-    writeSession(root, 'abandoned', cwd, {}, ['user']);
+    writeEmptySession(root, 'abandoned', cwd);
     appendSessionNotice(providerSessionId, notice);
     reconcileOwned(index);
     assert.deepEqual(
@@ -583,4 +583,37 @@ test('a SQLite write or delete failure leaves the in-memory cache unchanged', (t
   );
   assert.equal(cache.size, 1, 'a failed targeted delete keeps the cached row');
   assert.equal(cache.summaries()[0]?.appSessionId, 'cache-failure');
+});
+
+test('an owned Droid chat stopped before its first answer stays listed, while unowned or empty files stay hidden', async (t) => {
+  const root = freshHome(t, 'droid-history-stopped-');
+  const cwd = join(root, 'workspace');
+  writeSession(root, 'owned-stopped', cwd, {}, ['user']);
+  writeEmptySession(root, 'owned-empty', cwd);
+  const unownedPath = writeSession(root, 'unowned-stopped', cwd, {}, ['user']);
+
+  const index = new HistoryIndex();
+  persistTestSummaries([patchFor('owned-stopped', cwd), patchFor('owned-empty', cwd)]);
+  const search = new HistoryIndexDatabase(
+    join(root, '.factory', 'droidex', SESSION_INDEX_FILENAME),
+  );
+  t.after(async () => {
+    index.close();
+    await search.close();
+  });
+  const reconcileInto = (changes?: SessionFileChange[]) => {
+    const result = changes
+      ? search.reconcileSessionFilePaths(changes)
+      : search.reconcileSessionFiles();
+    if (!index.applySessionFileReconciliation(result)) {
+      index.replaceSessionFileSnapshot(search.sessionFileSnapshot());
+    }
+  };
+
+  reconcileInto();
+  reconcileInto([{ providerSessionId: 'unowned-stopped', path: unownedPath }]);
+  assert.deepEqual(
+    index.listHistoricalSessions().map(({ summary }) => summary.appSessionId),
+    ['owned-stopped'],
+  );
 });

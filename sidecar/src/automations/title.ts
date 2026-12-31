@@ -1,7 +1,13 @@
+import { stripLeadingTeammateTags } from '../teammates/teammateTags.js';
+
 const MAX_TITLE_LENGTH = 72;
 
-export function deriveAutomationTitle(prompt: string): string {
-  const compact = prompt.replace(/\s+/g, ' ').trim();
+export function deriveAutomationTitle(
+  prompt: string,
+  isTeammate: (name: string) => boolean,
+): string {
+  const raw = prompt.replace(/\s+/g, ' ').trim();
+  const compact = stripLeadingTeammateTags(raw, isTeammate);
   if (!compact) return 'Scheduled task';
   // A sentence ends at punctuation followed by a space or the end of the text, so
   // a version number such as "ship v1.5 today" stays intact.

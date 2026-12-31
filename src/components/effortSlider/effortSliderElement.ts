@@ -136,7 +136,8 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
         ? this._levels.findIndex((level) => level.value === currentValue)
         : -1;
       const index = kept === -1 ? Math.min(this._index, this._levels.length - 1) : kept;
-      this._setIndex(index, false);
+      // The same place can stand for another level now.
+      if (!this._setIndex(index, false)) this._renderLabel(false);
       this._position.target = index / this._last;
       this._position.value = this._position.target;
       this._position.velocity = 0;
@@ -291,7 +292,6 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
       const wasUltra = this._isUltra;
       this._index = index;
       this._control.setAttribute('aria-valuenow', String(index));
-      this._control.setAttribute('aria-valuetext', this._levels[index]?.label ?? '');
       this._renderLabel(animate && !this._motion.matches, index > previous ? 1 : -1);
       this._ultraChanged(wasUltra);
       this._lastPaint = -Infinity;
@@ -310,7 +310,9 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
     }
 
     private _renderLabel(animate: boolean, direction: 1 | -1 = 1): void {
-      rollValueLabel(this._slot, this._levels[this._index]?.label ?? '', {
+      const label = this._levels[this._index]?.label ?? '';
+      this._control.setAttribute('aria-valuetext', label);
+      rollValueLabel(this._slot, label, {
         ultra: isUltraLevel(this._levels[this._index]),
         animate,
         direction,

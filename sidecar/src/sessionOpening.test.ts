@@ -24,6 +24,7 @@ function resume(init: SessionInitResult, historical?: SessionSummary) {
     providerSessionId: historical?.providerSessionId ?? 'child-provider',
     defaults: {},
     maxContextTokensForModel: () => undefined,
+    isTeammate: () => false,
     now: 999_999,
   }).summary;
 }

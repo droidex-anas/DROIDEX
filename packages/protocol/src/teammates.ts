@@ -13,11 +13,22 @@ export type SessionTeammate = z.infer<typeof sessionTeammateSchema>;
 export type TeammatesCommand = z.infer<typeof teammatesCommandSchema>;
 export type TeammatesEvent =
   /** Every window gets each change. A save, removal or reset is done once this carries its requestId, and refused by an `error` that does. */
-  | { type: 'teammates.items'; teammates: Teammate[]; requestId?: string }
+  | {
+      type: 'teammates.items';
+      teammates: Teammate[];
+      /** All ready-made teammates DROIDEX comes with. Saving one adds it; Reset goes back to it. */
+      presets: Teammate[];
+      requestId?: string;
+    }
   /** The last answer in one of a teammate's chats. */
   | { type: 'teammates.reply'; appSessionId: string; text: string }
-  /** What a teammate alone remembers, oldest first. An edit is done once this carries its requestId. */
-  | { type: 'teammates.memory'; id: string; lines: TeammateMemoryLine[]; requestId?: string }
+  /** What a teammate remembers. An edit is done once this carries its requestId. */
+  | {
+      type: 'teammates.memory';
+      id: string;
+      lines: TeammateMemoryLine[];
+      requestId?: string;
+    }
   /** What a teammate on Auto would run on now. */
   | ({ type: 'teammates.choice'; id: string } & Pick<
       SessionSummary,
@@ -27,12 +38,17 @@ export type TeammatesEvent =
 export interface TeammateMemoryLine {
   id: string;
   text: string;
+  /** When it was last written, in ms. */
+  at: number;
   /** The repository it holds in, when not everywhere. */
   where?: string;
 }
 
+export const TEAMMATE_INSTRUCTIONS_LIMIT = 8_192;
 /** What the user types after @, so it holds no spaces. */
 export const TEAMMATE_NAME = /^[\p{L}\p{N}_-]{1,40}$/u;
+/** A teammate's name after `@`. It ends where a path, an address or a longer word would go on. */
+export const TEAMMATE_TAG = '@([\\p{L}\\p{N}_-]+)(?![\\p{L}\\p{N}_/@-]|\\.[\\p{L}\\p{N}])';
 
 /** The id of the teammate a chat belongs to: its conversation, a job of its, or a chat it started. */
 export function teammateOf({

@@ -2,14 +2,17 @@ import type { ReactNode } from 'react';
 import { formatRelativeTime } from '../../../lib/time';
 import { cn } from '../../ui/cn';
 
+const TONE = { plain: 'text-muted', asks: 'text-warning', failed: 'text-danger' };
+
 /** One piece of work in a panel: where it stands, its name, when it last moved and its latest words. */
 export function WorkRow({
   mark,
   title,
   at,
   words,
-  asks,
+  tone = 'plain',
   current = false,
+  oneLine = false,
   onOpen,
 }: {
   mark: ReactNode;
@@ -17,10 +20,12 @@ export function WorkRow({
   /** When it last moved, where that says something. */
   at?: number;
   words: string;
-  /** Its words want something from you. */
-  asks: boolean;
+  /** Its words want something from you, or say what went wrong. */
+  tone?: keyof typeof TONE;
   /** It is what the chat beside the panel shows. */
   current?: boolean;
+  /** Its words can come later than the row, and then take no more room than was there. */
+  oneLine?: boolean;
   onOpen: () => void;
 }) {
   return (
@@ -42,11 +47,12 @@ export function WorkRow({
         </span>
         <span
           className={cn(
-            'mt-0.5 line-clamp-2 text-pretty text-body',
-            asks ? 'text-warning' : 'text-muted',
+            'mt-0.5 text-body',
+            oneLine ? 'block truncate' : 'line-clamp-2 text-pretty',
+            TONE[tone],
           )}
         >
-          {words}
+          {words || '\u00a0'}
         </span>
       </span>
     </button>

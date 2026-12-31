@@ -7,14 +7,21 @@ export interface TranscriptEnding {
   last?: 'reply' | 'prompt';
 }
 
+/** Quiet teammate answers are stored as user-authored text notices, not prompts from the user. */
+export function isReportEvent(event: { readonly id?: string }): boolean {
+  return event.id?.startsWith('report-') === true;
+}
+
 /** The final reply is the text after the turn's last tool call; a pre-tool
     explanation is not the answer. */
 export function transcriptEnding(events: readonly TranscriptEvent[]): TranscriptEnding {
   let reply = '';
   let last: TranscriptEnding['last'];
   for (const event of events) {
-    if (event.role !== 'primary' || (event.author === 'user' && event.steered)) continue;
-    if (event.author === 'user') {
+    if (event.role !== 'primary' || isReportEvent(event)) continue;
+    if (event.author === 'user' && event.steered) {
+      if (reply) reply += '\n\n';
+    } else if (event.author === 'user') {
       reply = '';
       last = 'prompt';
     } else if (event.kind === 'tool_call') {

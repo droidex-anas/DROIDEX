@@ -1,222 +1,237 @@
-import type { ReactNode } from 'react';
 import {
   canonicalPrUrl,
   type BotLook,
-  type BotMood,
   type SessionSummary,
+  type SessionTeammate,
   type TranscriptEvent,
 } from '@droidex/protocol';
-import { BubbleShell } from '../../components/bots/chat/BotBubble';
-import { OpensMark } from '../../components/bots/kit/BotCard';
-import { StatusIcon, type BotStatus } from '../../components/bots/kit/status';
-import { MessageBody } from '../../components/MessageBody';
-import { ClampedBlock } from '../../components/transcript/ClampedBlock';
+import { SentText } from '../../components/transcript/BotText';
+import { chatNotices, type ChatNotice } from '../../components/transcript/chatNoticeText';
+import { BesideBubble, CopyButton } from '../../components/transcript/ResponseActions';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
-import { savedTeammate, spawnedChat, toolArgString } from '../../lib/tools';
-import { ChatReply } from './ChatReply';
+import {
+  chatTool,
+  messagedTeammate,
+  savedTeammate,
+  spawnedChat,
+  toolArgString,
+  type SpawnedChat,
+} from '../../lib/tools';
 import { useTeammates } from './client';
 import { TeammateFace } from './TeammateFace';
+import { helpersOf } from './sessionIndex';
+import { TeammateLine } from './TeammateLine';
+import { TeammateProposal } from './TeammateProposal';
+import { useReadAnswer } from './useRead';
 import { sameChats, useStanding } from './useStanding';
 
-const FACE_PX = 36;
-
-const MOOD: Partial<Record<BotStatus, BotMood>> = {
-  running: 'working',
-  'needs-you': 'needs_you',
-  failed: 'stuck',
-};
-
-/** A teammate this chat's agent started, made or changed, as a message from it. */
-export default function TeammateMessage({
-  call,
-  result,
-  sessionLive,
-}: {
+interface TeammateCallProps {
   call: TranscriptEvent;
   result?: TranscriptEvent;
   /** Whether the conversation that asked is still running. */
   sessionLive: boolean;
-}) {
-  const saved = savedTeammate(result?.text);
-  if (saved) return <SavedMessage {...saved} />;
-  return <StartedMessage call={call} result={result} sessionLive={sessionLive} />;
 }
 
-function SavedMessage({ id, isNew }: { id: string; isNew: boolean }) {
+/** What this chat's agent did with a teammate: gave it something to do, changed it, or proposes it. */
+export default function TeammateMessage({ call, result, sessionLive }: TeammateCallProps) {
+  const saved = savedTeammate(result?.text);
+  if (result && saved?.isNew) return <TeammateProposal call={call} result={result} />;
+  if (saved) return <ChangedMessage id={saved.id} />;
+  return <Given call={call} result={result} sessionLive={sessionLive} />;
+}
+
+function ChangedMessage({ id }: { id: string }) {
   const dispatch = useStoreDispatch();
   const loaded = useTeammates((all) => all.loaded);
   const teammate = useTeammates((all) => all.teammates).find((one) => one.id === id);
   if (!loaded) return <div className="h-16" aria-busy="true" />;
   if (!teammate) return <p className="text-body text-muted">This teammate was removed.</p>;
-  const { name, about, look } = teammate;
   return (
-    <Message
-      name={name}
-      look={look}
-      title={about}
+    <SentText
+      face={<TeammateFace look={teammate.look} size={28} />}
+      name={teammate.name}
+      text="Got it, I’ll do it that way."
       onOpen={() => {
         dispatch({ type: 'OPEN_TEAMMATES', teammateId: id });
       }}
-    >
-      {isNew
-        ? `Ready when you are. Tag me with @${name} in any chat.`
-        : 'Got it, I’ll do it that way.'}
-    </Message>
+    />
   );
 }
 
-function StartedMessage({
-  call,
-  result,
-  sessionLive,
-}: {
-  call: TranscriptEvent;
-  result?: TranscriptEvent;
-  sessionLive: boolean;
-}) {
+/** A teammate this chat's agent passed a message on to, or gave a piece of work. */
+function Given({ call, result, sessionLive }: TeammateCallProps) {
   const spawned = spawnedChat(result?.text);
-  const job = useStoreSelector(({ sessions }) =>
+  const chat = useStoreSelector(({ sessions }) =>
     spawned && Object.hasOwn(sessions, spawned.id) ? sessions[spawned.id] : undefined,
   );
-  const asked = toolArgString(call.toolArgs, 'teammate')?.trim() ?? '';
+  const messaged = messagedTeammate(call, result);
+  const asked = messaged ?? toolArgString(call.toolArgs, 'teammate')?.trim() ?? '';
   const saved = useTeammates((all) => all.teammates).find(
     ({ name }) => name.toLowerCase() === asked.toLowerCase(),
   );
+  const outcome = useStoreSelector(({ transcripts }) =>
+    call.toolUseId && Object.hasOwn(transcripts, call.appSessionId)
+      ? outcomesIn(transcripts[call.appSessionId]).get(call.toolUseId)
+      : undefined,
+  );
+  const isNext = useIsNext(call, spawned);
   const starting = spawned ? spawned.waiting : !result && sessionLive;
-  let missing = spawned ? 'No longer here' : "Didn't start";
+  let missing = spawned ? 'No longer here' : 'Didn’t start';
   if (starting) missing = 'Starting…';
+  // Its answer takes its place, as a message from the teammate.
+  if (messaged && outcome && outcome !== 'stopped') return null;
   return (
-    <JobMessage
-      job={job}
-      teammate={job?.teammate ?? saved ?? { name: asked }}
-      title={job?.title ?? spawned?.title ?? toolArgString(call.toolArgs, 'title')}
+    <Work
+      chat={chat}
+      teammate={chat?.teammate ?? saved ?? { name: asked }}
+      job={
+        messaged
+          ? undefined
+          : (chat?.title ?? spawned?.title ?? toolArgString(call.toolArgs, 'title'))
+      }
+      outcome={outcome}
+      isNext={isNext}
       starting={starting}
       missing={missing}
     />
   );
 }
 
-/** The teammates DROIDEX started when this chat opened the pull request, as messages from them. */
+type Outcome = NonNullable<ChatNotice['report']>;
+
+const outcomes = new WeakMap<readonly TranscriptEvent[], ReadonlyMap<string, Outcome>>();
+
+/** What came of each thing a chat gave others to do, by its call. Each of them answers in the order it was asked. */
+function outcomesIn(events: readonly TranscriptEvent[]): ReadonlyMap<string, Outcome> {
+  const known = outcomes.get(events);
+  if (known) return known;
+  const found = new Map<string, Outcome>();
+  const sent = new Set<string>();
+  const waiting = new Map<string, string[]>();
+  for (const event of events) {
+    const { kind, author, text, toolUseId } = event;
+    if (kind === 'tool_call' && toolUseId) {
+      const tool = chatTool(event);
+      if (tool === 'session_send' || tool === 'session_start') sent.add(toolUseId);
+    } else if (kind === 'tool_result' && toolUseId && sent.delete(toolUseId)) {
+      const chat = spawnedChat(text)?.id;
+      if (chat) waiting.set(chat, [...(waiting.get(chat) ?? []), toolUseId]);
+    } else if (author === 'user' && waiting.size > 0) {
+      for (const { chat, report } of chatNotices(text) ?? []) {
+        const asked = chat && report && waiting.get(chat)?.shift();
+        if (asked) found.set(asked, report);
+      }
+    }
+  }
+  outcomes.set(events, found);
+  return found;
+}
+
+/** Whether a message still waits for the teammate to finish something else. */
+function useIsNext(call: TranscriptEvent, sent: SpawnedChat | null): boolean {
+  const isHeld = sent?.waiting === true;
+  const from = `(chat ${call.appSessionId})`;
+  return useStoreSelector(
+    ({ transcripts }) =>
+      isHeld &&
+      Object.hasOwn(transcripts, sent.id) &&
+      !transcripts[sent.id].some(
+        ({ author, ts, text }) => author === 'user' && ts >= call.ts && text?.includes(from),
+      ),
+  );
+}
+
+/** The teammates DROIDEX started when this chat opened the pull request. */
 export function PullRequestTeammates({ appSessionId, url }: { appSessionId: string; url: string }) {
   const pullRequest = canonicalPrUrl(url);
   const jobs = useStoreSelector(
     ({ sessions }) =>
-      Object.values(sessions).filter(
-        ({ startedBy }) =>
-          startedBy?.by === 'chat' &&
-          startedBy.appSessionId === appSessionId &&
-          startedBy.pullRequest === pullRequest,
+      helpersOf(sessions, appSessionId).filter(
+        ({ startedBy }) => startedBy?.by === 'chat' && startedBy.pullRequest === pullRequest,
       ),
     sameChats,
   );
   return jobs.map(
     (job) =>
       job.teammate && (
-        <JobMessage key={job.appSessionId} job={job} teammate={job.teammate} title={job.title} />
+        <Work key={job.appSessionId} chat={job} teammate={job.teammate} job={job.title} />
       ),
   );
 }
 
-/** What a teammate is doing for this chat, then its answer, and the chats it started as replies. */
-function JobMessage({
-  job,
+function Work({
+  chat,
   teammate: { name, look },
-  title,
+  job,
+  outcome,
+  isNext = false,
   starting = false,
   missing = '',
 }: {
-  job: SessionSummary | undefined;
+  chat: SessionSummary | undefined;
   teammate: { name: string; look?: BotLook };
-  title: string | undefined;
+  job: string | undefined;
+  /** What it came back with. Its conversation can be at other work since. */
+  outcome?: Outcome | undefined;
+  isNext?: boolean;
   starting?: boolean;
-  /** Said while there is no job to tell of. */
+  /** Said while there is no chat to tell of. */
   missing?: string;
 }) {
-  const dispatch = useStoreDispatch();
-  const { helpers, ...standing } = useStanding(job);
-  const status = !job && starting ? 'running' : standing.status;
-  const says = job ? standing.says : missing;
-
-  return (
-    <section aria-label={`${name}: ${title ?? ''}`} className="flex flex-col gap-2">
-      <Message
-        name={name}
-        look={look}
-        title={title}
-        status={status}
-        onOpen={
-          job &&
-          (() => {
-            dispatch({ type: 'SET_ACTIVE_SESSION', id: job.appSessionId });
-          })
-        }
-      >
-        {status === 'done' ? (
-          <ClampedBlock lines={8} fade="from-elevated via-elevated/90">
-            <MessageBody text={says} live={false} />
-          </ClampedBlock>
-        ) : (
-          <span className={`block truncate ${status === 'running' ? 'shimmer-text' : ''}`}>
-            {says}
-          </span>
-        )}
-      </Message>
-      {helpers.map((helper) => (
-        <div
-          key={helper.appSessionId}
-          className="flex max-w-bubble"
-          style={{ paddingLeft: FACE_PX + 12 }}
-        >
-          <ChatReply chat={helper} />
-        </div>
-      ))}
-    </section>
-  );
+  const standing = useStanding(chat);
+  let { status, says } = standing;
+  if (!chat) {
+    if (starting) status = 'running';
+    says = missing;
+  } else if (isNext && status !== 'stopped') {
+    status = 'waiting';
+    says = 'Next in line';
+  } else if (outcome === 'failed' || outcome === 'stopped') {
+    status = outcome;
+    says = outcome === 'failed' ? 'Didn’t finish' : 'Stopped';
+  } else if (outcome === 'finished' || status === 'done') {
+    status = 'done';
+    says = 'Answered';
+  }
+  return <TeammateLine name={name} look={look} job={job} status={status} says={says} chat={chat} />;
 }
 
-/** A text from a teammate under its name, which opens what it is about. */
-function Message({
-  name,
-  look,
-  title,
-  status,
-  onOpen,
-  children,
+/** What a teammate came back with, as a message from it. */
+export function TeammateAnswer({
+  notice: { body, chat, report },
+  teammate: { name, look },
 }: {
-  name: string;
-  look: BotLook | undefined;
-  title: string | undefined;
-  status?: BotStatus;
-  onOpen: (() => void) | undefined;
-  children: ReactNode;
+  notice: ChatNotice;
+  teammate: SessionTeammate;
 }) {
+  const dispatch = useStoreDispatch();
+  useReadAnswer(chat, body);
+  const face = <TeammateFace look={look} size={28} />;
+  if (report === 'failed')
+    return (
+      <p className="flex items-start gap-3 text-body text-muted">
+        {face}
+        <span className="min-w-0 py-1">
+          <span className="font-medium text-secondary">{name}</span> couldn’t answer.{' '}
+          {body.replace(/^Failed: /, '')}
+        </span>
+      </p>
+    );
   return (
-    <div className="flex items-end gap-3">
-      {look && (
-        <TeammateFace look={look} size={FACE_PX} mood={(status && MOOD[status]) ?? 'idle'} />
-      )}
-      <div className="flex min-w-0 max-w-bubble flex-col items-start gap-1">
-        <button
-          type="button"
-          disabled={!onOpen}
-          onClick={onOpen}
-          className="group/row flex max-w-full items-center gap-2 rounded-md pl-3.5 pr-1 text-left text-caption text-muted transition-colors duration-quick ease-out enabled:hover:text-primary"
-        >
-          <span className="shrink-0 font-medium text-secondary">{name}</span>
-          <span className="min-w-0 truncate">{title}</span>
-          {status && <StatusIcon status={status} />}
-          {onOpen && <OpensMark />}
-        </button>
-        <BubbleShell
-          from="bot"
-          first
-          last
-          arriving={false}
-          className="bot-prose max-w-full px-3.5 py-2 text-prose"
-        >
-          {children}
-        </BubbleShell>
-      </div>
+    <div className="group/msg">
+      <SentText
+        face={face}
+        name={name}
+        text={body}
+        onOpen={() => {
+          if (chat) dispatch({ type: 'SET_ACTIVE_SESSION', id: chat });
+        }}
+        beside={
+          <BesideBubble>
+            <CopyButton text={body} label="Copy response" onHover />
+          </BesideBubble>
+        }
+      />
     </div>
   );
 }

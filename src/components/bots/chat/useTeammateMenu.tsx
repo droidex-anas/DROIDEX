@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode, type RefObject } from 'react';
+import { lazy, Suspense, useState, type ReactNode, type RefObject } from 'react';
 import type { SkillInfo } from '@droidex/protocol';
 import type { ComposerHandle } from '../../composer/ComposerEditor';
 import { composerMenu, composerTrigger, menuRowKey, type MenuItem } from '../../composer/menuItems';
@@ -32,9 +32,13 @@ export function useTeammateMenu(
   onKeyDown: (event: KeyboardEvent) => boolean;
 } {
   const [caret, setCaret] = useState(text.length);
-  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [picked, setPicked] = useState<{ query: string | undefined; key: string } | null>(null);
   const trigger = composerTrigger(text, caret);
-  /** A word that opens no menu while it stands: Escape closed it, or the draft came back with it. */
+  const activeKey = picked && picked.query === trigger?.query ? picked.key : null;
+  const setActiveKey = (key: string) => {
+    setPicked({ query: trigger?.query, key });
+  };
+  /** A word that opens no menu while it stands: it was picked, Escape closed it, or the draft came back with it. */
   const [closed, setClosed] = useState(
     trigger && { at: trigger.start, word: text.slice(trigger.start) },
   );
@@ -47,11 +51,6 @@ export function useTeammateMenu(
     0,
     rows.findIndex((row) => menuRowKey(row) === activeKey),
   );
-
-  // Another query is another list, which starts at its best match.
-  useEffect(() => {
-    setActiveKey(null);
-  }, [trigger?.query]);
 
   useBotEscape(() => {
     if (trigger) setClosed({ at: trigger.start, word: text.slice(trigger.start, trigger.end) });
@@ -66,8 +65,10 @@ export function useTeammateMenu(
 
   const pick = (row: MenuItem) => {
     if (!trigger || row.type !== 'catalog') return;
-    field.current?.select(trigger.start, trigger.end);
+    // The space after the name takes the place of one already there.
+    field.current?.select(trigger.start, trigger.end + (text[trigger.end] === ' ' ? 1 : 0));
     tag(row.item);
+    setClosed({ at: trigger.start, word: `@${row.item.name}` });
   };
 
   const onKeyDown = (event: KeyboardEvent) => {

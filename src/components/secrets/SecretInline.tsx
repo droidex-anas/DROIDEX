@@ -15,14 +15,14 @@ import { SignInCard } from './SignInCard';
  * the desktop app applies an answer, or when the turn or chat ends first.
  */
 export default function SecretInline({ appSessionId }: { appSessionId: string }) {
-  const { pending, provider } = useStoreSelector((current) => {
+  const { pending, agent } = useStoreSelector((current) => {
     const sessions: Partial<AppState['sessions']> = current.sessions;
+    const { provider = 'droid', teammate } = sessions[appSessionId] ?? {};
     return {
       pending: current.pendingSecrets[appSessionId]?.[0],
-      provider: sessions[appSessionId]?.provider,
+      agent: teammate?.name ?? PROVIDER_LABELS[provider],
     };
   }, shallowEqual);
-  const agent = PROVIDER_LABELS[provider ?? 'droid'];
 
   return (
     <AnimatePresence mode="wait">

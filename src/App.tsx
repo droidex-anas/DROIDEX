@@ -146,16 +146,13 @@ import {
 } from './lib/lazySurfaces';
 import { noteComposerNotApplicable, noteFirstMeaningfulShellPaint } from './lib/rendererPerf';
 import { useBotChatRoute } from './components/bots/useBotChatRoute';
+import { named } from './lib/lazyNamed';
 
-const LazyRemoteApprovalPanel = lazy(() =>
-  import('./components/RemoteApprovalPanel').then((module) => ({
-    default: module.RemoteApprovalPanel,
-  })),
+const LazyRemoteApprovalPanel = lazy(
+  named(() => import('./components/RemoteApprovalPanel'), 'RemoteApprovalPanel'),
 );
-const LazyAnnouncements = lazy(() =>
-  import('./features/announcements/Announcements').then(({ Announcements }) => ({
-    default: Announcements,
-  })),
+const LazyAnnouncements = lazy(
+  named(() => import('./features/announcements/Announcements'), 'Announcements'),
 );
 const LazyBotHost = lazy(() => import('./components/bots/BotHost'));
 const LazyMenuBarChats = lazy(() => import('./components/MenuBarChats'));
@@ -163,9 +160,9 @@ const LazyMenuBarChats = lazy(() => import('./components/MenuBarChats'));
 const bindContextToggleIntent = (toggle: HTMLButtonElement) =>
   bindLazySurfaceIntent('rightPanel', toggle);
 
-const LazyUtilityPane = lazy(async () => ({
-  default: (await import('./components/utility/UtilityPane')).UtilityPane,
-}));
+const LazyUtilityPane = lazy(
+  named(() => import('./components/utility/UtilityPane'), 'UtilityPane'),
+);
 const LazyPhoneTopBar = lazy(() => import('./components/PhoneTopBar'));
 // Phones get their sheet chunk with the first paint, so the first tap never
 // waits on it; the drawer and top bar render with that paint and load with it.
@@ -179,10 +176,8 @@ if (window.matchMedia(PHONE_QUERY).matches) {
 }
 const LazyPhoneNavDrawer = lazy(() => import('./components/PhoneNavDrawer'));
 const LazySimulatorOpener = lazy(() => import('./components/simulator/SimulatorOpener'));
-const LazyPublicProfileKeeper = lazy(() =>
-  import('./features/profile/PublicProfileKeeper').then((module) => ({
-    default: module.PublicProfileKeeper,
-  })),
+const LazyPublicProfileKeeper = lazy(
+  named(() => import('./features/profile/PublicProfileKeeper'), 'PublicProfileKeeper'),
 );
 
 // Design's chat column is a side panel a tone off the board; scoping `--bg`
@@ -1241,10 +1236,7 @@ function AppShell() {
                     </Suspense>
                   ) : !embedded && state.mainView === 'teammates' ? (
                     <Suspense fallback={null}>
-                      <LazyTeammatesPage
-                        workspaceScopes={workspaceScopes}
-                        workspaceScopesReady={workspaceScopesReady}
-                      />
+                      <LazyTeammatesPage />
                     </Suspense>
                   ) : !embedded && state.mainView === 'profile' ? (
                     <Suspense fallback={null}>

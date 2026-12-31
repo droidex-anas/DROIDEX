@@ -22,16 +22,16 @@ import { SpokenMark } from './primitives';
 import { ReportClamp } from './ReportClamp';
 import { PromptActions } from './ResponseActions';
 import { ClampedBlock } from './ClampedBlock';
+import { TaggedWords } from './TeammateMention';
+import { named } from '../../lib/lazyNamed';
 
-const ImageAttachmentChip = lazy(async () => {
-  const module = await import('../media/ImageAttachmentChip');
-  return { default: module.ImageAttachmentChip };
-});
+const ImageAttachmentChip = lazy(
+  named(() => import('../media/ImageAttachmentChip'), 'ImageAttachmentChip'),
+);
 
-const ChatArtifactCard = lazy(async () => {
-  const module = await import('../../features/library/ChatArtifactCard');
-  return { default: module.ChatArtifactCard };
-});
+const ChatArtifactCard = lazy(
+  named(() => import('../../features/library/ChatArtifactCard'), 'ChatArtifactCard'),
+);
 
 function BrowserReferenceChip({ reference }: { reference: BrowserTranscriptReference }) {
   const Icon = reference.kind === 'element' ? MousePointer : PenLine;
@@ -82,7 +82,15 @@ function PromptChip({
   );
 }
 
-function ClampedPrompt({ source, chips }: { source: string; chips: ReactNode }) {
+function ClampedPrompt({
+  source,
+  teammates,
+  chips,
+}: {
+  source: string;
+  teammates: readonly string[];
+  chips: ReactNode;
+}) {
   const Bubble = useContext(MessageBubble);
   return (
     <ClampedBlock
@@ -97,7 +105,7 @@ function ClampedPrompt({ source, chips }: { source: string; chips: ReactNode }) 
       }
     >
       {chips}
-      <Markdown authored>{source}</Markdown>
+      <TaggedWords text={source} teammates={teammates} />
     </ClampedBlock>
   );
 }
@@ -212,7 +220,7 @@ export function UserBubble({
   ) : null;
   const prompt = display.text ? (
     <InvokedSkills value={invoked}>
-      <ClampedPrompt source={display.text} chips={chips} />
+      <ClampedPrompt source={display.text} teammates={display.teammates} chips={chips} />
     </InvokedSkills>
   ) : (
     chips
@@ -286,6 +294,7 @@ export function UserBubble({
           {hasActions ? (
             <PromptActions
               text={copyText}
+              beside={Bubble !== null}
               ts={event.ts}
               onSendNow={onSendNow}
               onWithdraw={onWithdraw}

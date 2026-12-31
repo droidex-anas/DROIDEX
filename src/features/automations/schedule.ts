@@ -77,15 +77,6 @@ export function defaultAutomationDraft(
   };
 }
 
-export function newRoutine(teammateId: string): AutomationEditorState {
-  return {
-    opening: crypto.randomUUID(),
-    mode: 'create',
-    draft: { ...defaultAutomationDraft(null), target: { kind: 'new-session', teammateId } },
-    pastedTexts: [],
-  };
-}
-
 export function resolveAutomationModelDefaults(
   catalog: ModelInfo[],
   preferredModelId: string | null | undefined,
@@ -230,6 +221,13 @@ export function cronExpressionIssue(expression: string): string | null {
   return `“${issue.source}” is not a valid cron ${CRON_FIELD_LABELS[issue.field]} field.`;
 }
 
+/** The N of a schedule that comes every N minutes, which cron alone can say. It starts over each hour. */
+export function minutesBetween(schedule: AutomationSchedule): number | undefined {
+  if (schedule.kind !== 'cron') return undefined;
+  const every = Number(/^\*\/(\d+)(?: \*){4}$/.exec(schedule.expression)?.[1]);
+  return every > 1 && 60 % every === 0 ? every : undefined;
+}
+
 export function formatSchedule(schedule: AutomationSchedule, timezone?: string): string {
   switch (schedule.kind) {
     case 'once':
@@ -244,8 +242,12 @@ export function formatSchedule(schedule: AutomationSchedule, timezone?: string):
       return `Weekdays at ${formatTime(schedule.time)}`;
     case 'weekly':
       return `${WEEKDAYS[schedule.weekday]} at ${formatTime(schedule.time)}`;
-    case 'cron':
-      return `Custom schedule · ${schedule.expression}`;
+    case 'cron': {
+      const minutes = minutesBetween(schedule);
+      return minutes
+        ? `Every ${String(minutes)} minutes`
+        : `Custom schedule · ${schedule.expression}`;
+    }
   }
 }
 

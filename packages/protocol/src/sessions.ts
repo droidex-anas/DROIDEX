@@ -134,12 +134,13 @@ export type ProviderUsage = z.infer<typeof providerUsageSchema>;
 export type ModelSwitch = z.infer<typeof modelSwitchSchema>;
 
 // How many reports may wake a starter before the next one waits for the user.
-export const REPORT_WAKE_LIMIT = 10;
+export const REPORT_WAKE_LIMIT = 30;
 
 export interface SessionSummary {
   teammate?: SessionTeammate;
   startedBy?: // coPiloted: the user has written in the chat too; its reports say so.
     // teammateId: the starter is this teammate's chat, so the teammate shows this one too.
+    // handoffs: teammate-to-teammate handoffs in a row that led to this chat.
     // pullRequest: DROIDEX started it when the starter opened this one.
     | {
         by: 'chat';
@@ -147,6 +148,7 @@ export interface SessionSummary {
         reportBack: boolean;
         coPiloted?: true;
         teammateId?: string;
+        handoffs?: number;
         pullRequest?: string;
       }
     | { by: 'outside'; clientId: string }
@@ -209,6 +211,8 @@ export interface SessionSummary {
   streaming?: boolean; // true while a turn is actively generating
   // Set when a runtime restart could not continue this session's in-flight turn.
   interruptReason?: string;
+  // The user stopped its last turn.
+  stopped?: true;
   queuedSends?: number;
   // The steers sent while a turn ran that the model has not taken in yet, in
   // the order they were sent, as the chat shows them.

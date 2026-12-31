@@ -58,6 +58,22 @@ export function queueForHome(
   holdHome(draft, 'updates', { until: coalesceUntil });
 }
 
+const KEPT_QUIET_NOTES = 12;
+
+/** Queues a quiet note for Home's next turn, keeping only the newest quiet notes. */
+export function queueQuietForHome(draft: BotRecord, key: string, text: string, at: number): void {
+  queueForHome(
+    draft,
+    { id: `${key}:${String(at)}`, source: 'home', key, text, at, quiet: true },
+    0,
+  );
+  const old = new Set(draft.inbox.filter((one) => one.quiet).slice(0, -KEPT_QUIET_NOTES));
+  // A turn being handed over holds on to what it was given.
+  draft.inbox = draft.inbox.filter(
+    (one) => !old.has(one) || draft.delivery?.itemIds.includes(one.id),
+  );
+}
+
 function controlKey(subject: string): string {
   return `control:${subject}`;
 }

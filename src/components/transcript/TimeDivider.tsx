@@ -1,6 +1,8 @@
+import { useContext } from 'react';
 import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
 import { startsTurn, type FeedItem } from '../chatFeed';
 import { tailTimestamp } from '../chatFeedTurns';
+import { MessageBubble } from './messageBubble';
 import { formatTurnBreakTime, isTurnBreak } from './messageTime';
 
 const detailFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'short' });
@@ -27,8 +29,9 @@ export function turnBreakTime(items: ArrayLike<FeedItem>, index: number): number
 // window stays open, so "Today" turns into "Yesterday" after midnight.
 export function TimeDivider({ ts }: { ts: number }) {
   const now = useRelativeTimeNow();
+  const messaging = useContext(MessageBubble) !== null;
   return (
-    <div role="separator" className="flex justify-center py-3">
+    <div role="separator" className={`flex justify-center ${messaging ? 'pb-4' : 'py-3'}`}>
       <time
         dateTime={new Date(ts).toISOString()}
         title={detailFormat.format(ts)}

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Collapse, FoldChevron } from '../../ui/Collapse';
 import { Row } from '../../ui/Row';
 
@@ -29,14 +29,21 @@ export function FoldedList({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const fold = useRef<HTMLDivElement>(null);
+  // One near the end of the tab comes up from below the edge as it opens.
+  useEffect(() => {
+    const list = fold.current;
+    if (!open || !list) return;
+    const follow = new ResizeObserver(() => {
+      list.scrollIntoView({ block: 'nearest' });
+    });
+    follow.observe(list);
+    return () => {
+      follow.disconnect();
+    };
+  }, [open]);
   return (
-    // One near the end of the tab comes up from below the edge once it is open.
-    <div
-      onTransitionEnd={({ currentTarget, propertyName }) => {
-        if (open && propertyName === 'grid-template-rows')
-          currentTarget.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      }}
-    >
+    <div ref={fold}>
       <Row
         icon={icon}
         label={label}

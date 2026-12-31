@@ -182,7 +182,7 @@ export async function runPrimaryTurn(
         }
       }
     }
-    delivery?.accepted();
+    delivery?.accepted(ownership);
   };
   let turnError: unknown;
   let reportedError = false;

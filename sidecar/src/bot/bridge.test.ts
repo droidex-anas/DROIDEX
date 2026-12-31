@@ -248,6 +248,11 @@ test('every bot.* command is answered over the bridge, and the commits behind th
     'bot.result',
   );
   assert.equal(!unrecorded.ok && unrecorded.code, 'not-found');
+  const missingProposal = await ask(
+    { type: 'bot.proposal.answer', messageId: 'p_missing', answer: 'notNow' },
+    'bot.result',
+  );
+  assert.equal(!missingProposal.ok && missingProposal.code, 'not-found');
   await commit({ type: 'bot.commitment.cancel', commitmentId: 'c_1', revision: revision() });
 
   assert.deepEqual(

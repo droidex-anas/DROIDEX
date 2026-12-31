@@ -9,6 +9,7 @@ import {
   type PanInfo,
 } from 'framer-motion';
 import { CircleCheckFilled, Copy, CornerDownLeft, X } from '@droidex/icons';
+import { TeammateFace } from '../../../features/teammates/TeammateFace';
 import { useViewportLayout } from '../../../hooks/useViewportLayout';
 import { SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import { lineCountLabel } from '../../../lib/pastedText';
@@ -43,7 +44,7 @@ export function ReadingSheet() {
 
 function Sheet({ reading }: { reading: Reading }) {
   const { text, message } = reading;
-  const { name } = useBotStatus();
+  const writer = useWriter(message);
   const place = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -104,9 +105,7 @@ function Sheet({ reading }: { reading: Reading }) {
       <motion.div
         ref={sheet}
         role="dialog"
-        aria-label={
-          message ? `Message from ${message.kind === 'bot' ? name : 'you'}` : 'Pasted text'
-        }
+        aria-label={message ? `Message from ${writer ?? 'you'}` : 'Pasted text'}
         initial={still ? { opacity: 0 } : { y: '100%' }}
         animate={still ? { opacity: 1 } : { y: 0 }}
         exit={still ? { opacity: 0 } : { y: '100%' }}
@@ -165,15 +164,23 @@ function Sheet({ reading }: { reading: Reading }) {
   );
 }
 
+/** Who wrote it, unless you did. */
+function useWriter(message: Reading['message']): string | undefined {
+  const { name } = useBotStatus();
+  if (message?.kind === 'teammate') return message.teammate.name;
+  return message?.kind === 'bot' ? name : undefined;
+}
+
 /** Whose words they are and from when. */
 function SheetTitle({ reading: { text, message } }: { reading: Reading }) {
-  const { name, look, mood } = useBotStatus();
-  const isBots = message?.kind === 'bot';
-  let title = 'Pasted text';
-  if (message) title = isBots ? name : 'You';
+  const { look, mood } = useBotStatus();
+  const title = useWriter(message) ?? (message ? 'You' : 'Pasted text');
   return (
     <>
-      {isBots && <BotAvatar look={look} mood={mood} size={32} badge={false} botId={BOT_ID} />}
+      {message?.kind === 'teammate' && <TeammateFace look={message.teammate.look} size={32} />}
+      {message?.kind === 'bot' && (
+        <BotAvatar look={look} mood={mood} size={32} badge={false} botId={BOT_ID} />
+      )}
       <div className="min-w-0 flex-1">
         <p className="truncate text-body-strong text-primary">{title}</p>
         <p className="truncate text-caption tabular-nums text-muted">

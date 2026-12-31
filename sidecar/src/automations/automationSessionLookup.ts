@@ -3,6 +3,7 @@ import type { Automation } from '@droidex/protocol';
 export interface AutomationLookup {
   isRunSession: (appSessionId: string) => Promise<boolean>;
   all: () => Promise<Automation[]>;
+  removeTeammate: (teammateId: string) => Promise<void>;
 }
 
 let lookup: AutomationLookup | null = null;
@@ -26,3 +27,7 @@ export async function isUnattendedAutomationSession(
 
 /** None while automations are not loaded, which is until the first one is made. */
 export const knownAutomations = async (): Promise<Automation[]> => (await lookup?.all()) ?? [];
+
+export const removeTeammateAutomations = async (teammateId: string): Promise<void> => {
+  await lookup?.removeTeammate(teammateId);
+};

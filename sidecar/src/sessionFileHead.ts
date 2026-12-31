@@ -130,6 +130,7 @@ function exchangePart(
     const message = objectValue(record.message);
     if (isLlmOnlyMessage(message)) return undefined;
     if (message?.role === 'user') {
+      if (!hasUserContent(message.content)) return undefined;
       if (checkProjectThreadBrief && hasProjectThreadBrief(message.content)) {
         return 'project-thread-prompt';
       }
@@ -139,6 +140,12 @@ function exchangePart(
   } catch {
     return undefined;
   }
+}
+
+function hasUserContent(content: unknown): boolean {
+  return typeof content === 'string'
+    ? content.trim().length > 0
+    : Array.isArray(content) && content.length > 0;
 }
 
 function hasProjectThreadBrief(content: unknown): boolean {

@@ -4,11 +4,11 @@ import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
 import BrowserCard from '../../components/agent-screen/BrowserCard';
 import ComputerCard from '../../components/agent-screen/ComputerCard';
 import SimulatorCard from '../../components/agent-screen/SimulatorCard';
+import { SettingsGroup } from '../../components/bots/chat/SettingsGroup';
 import { Unfold } from '../../components/bots/chat/Unfold';
 import { indexScreenTurns, startsTurn } from '../../components/chatFeed';
 import { useStoreSelector } from '../../hooks/useStore';
 import { chatDisplayTitle } from '../../lib/chatMetadata';
-import { PanelSection } from '../projects/PanelSection';
 
 const CARDS = { browser: BrowserCard, computer: ComputerCard, simulator: SimulatorCard };
 const NOTHING_YET: TranscriptEvent[] = [];
@@ -38,7 +38,7 @@ function ChatScreens({ chat }: { chat: SessionSummary }) {
   if (screens.length === 0) return null;
   return (
     <Unfold arriving={!wasThere}>
-      <PanelSection title={chat.teammate?.own ? 'Its screen' : title}>
+      <SettingsGroup title={chat.teammate?.own ? 'Its screen' : title}>
         {screens.map(({ screen, events }) => {
           const Card = CARDS[screen];
           return (
@@ -47,7 +47,7 @@ function ChatScreens({ chat }: { chat: SessionSummary }) {
             </div>
           );
         })}
-      </PanelSection>
+      </SettingsGroup>
     </Unfold>
   );
 }

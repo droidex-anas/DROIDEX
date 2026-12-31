@@ -10,6 +10,7 @@ import { FeedItemView, feedItemPropsEqual, type FeedItemViewProps } from './chat
 import { Button } from './ui/Button';
 import { ProjectUserWords } from '../features/projects/projectUserWords';
 import { chatNotices } from './transcript/chatNoticeText';
+import { MessageBubble } from './transcript/messageBubble';
 import { ProjectTranscript } from './transcript/projectTranscript';
 
 interface FeedRowProps extends FeedItemViewProps {
@@ -32,6 +33,8 @@ export function areFeedRowPropsEqual(previous: FeedRowProps, next: FeedRowProps)
 export const FeedRow = memo(function FeedRow(props: FeedRowProps) {
   const { animateOnMount, onEnter, followsTurn = false, ...itemProps } = props;
   const { item } = itemProps;
+  // Where a chat reads as messages, all of them are the same row gap apart.
+  const messaging = useContext(MessageBubble) !== null;
   const animate = useRef(animateOnMount).current;
   useEffect(() => {
     if (animate) onEnter?.(item.key);
@@ -39,11 +42,15 @@ export const FeedRow = memo(function FeedRow(props: FeedRowProps) {
   const isPrompt =
     (item.type === 'message' && item.event.author === 'user') || item.type === 'turn_skeleton';
   const notice = useProjectNotice(item, itemProps.inProject === true);
-  const opensTurn = isPrompt && !notice;
-  const isMessage = (item.type === 'message' || item.type === 'turn_skeleton') && !notice;
+  const hasAir = !notice && !messaging;
+  const opensTurn = isPrompt && hasAir;
+  const isMessage = (item.type === 'message' || item.type === 'turn_skeleton') && hasAir;
   const isWideAppResponse =
     item.type === 'message' && item.event.author !== 'user' && hasAppBlock(item.event.text ?? '');
-  const entranceClass = isPrompt ? 'prompt-enter' : 'feed-row-enter';
+  let entrance = 'feed-row-quiet';
+  if (animate && isPrompt) entrance = 'prompt-enter';
+  // There an answer comes in the bubble that said it was at work.
+  else if (animate && !messaging) entrance = 'feed-row-enter';
   const rowId = feedRowId(item);
   const reach = useTranscriptReachChrome();
   const reachClass = feedRowReachClassName({
@@ -70,10 +77,11 @@ export const FeedRow = memo(function FeedRow(props: FeedRowProps) {
       // A prompt opens a turn, so it carries air above the shared row gap and
       // the transcript reads as exchanges, not as a flat list. A message also
       // keeps air below: a prompt's copy control sits in the gap and needs
-      // clearance from whatever follows.
-      className={`mx-auto min-w-0 ${isWideAppResponse ? 'max-w-4xl' : 'max-w-transcript'} ${
+      // clearance from whatever follows. A teammate's answer comes in where its
+      // line stood, so it has none.
+      className={`mx-auto min-w-0 has-[[data-answer]]:py-0 ${isWideAppResponse ? 'max-w-4xl' : 'max-w-transcript'} ${
         opensTurn ? (followsTurn ? 'pt-10' : 'pt-2') : ''
-      } ${isMessage ? 'pb-2' : ''} ${animate ? entranceClass : 'feed-row-quiet'} ${reachClass}`}
+      } ${isMessage ? 'pb-2' : ''} ${entrance} ${reachClass}`}
     >
       {reach.rangeSelecting && (
         <Button

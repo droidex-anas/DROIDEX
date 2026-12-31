@@ -14,10 +14,9 @@ import { FileCard } from './FileCard';
 import { ChipRow } from './ChipRow';
 import { PastedTextChip } from './PastedTextChip';
 import type { CanvasImageReference } from './useCanvasImageReferences';
+import { named } from '../../lib/lazyNamed';
 
-const DesignMarkChip = lazy(async () => ({
-  default: (await import('./DesignMarkChip')).DesignMarkChip,
-}));
+const DesignMarkChip = lazy(named(() => import('./DesignMarkChip'), 'DesignMarkChip'));
 const StagedLibraryChips = lazy(() => import('./StagedLibraryChips'));
 
 interface ComposerAttachmentsProps {

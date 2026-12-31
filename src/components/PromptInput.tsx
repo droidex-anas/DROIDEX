@@ -85,6 +85,7 @@ import {
   inlineSkillToken,
   namesSkillInline,
   skillsNamedInline,
+  teammatesNamed,
   visualizeAsChip,
   VISUALIZE_SKILL,
   withoutInlineVisualize,
@@ -161,6 +162,8 @@ import {
 import { useSessionWorkingDirectory } from '../hooks/useSessionWorkingDirectory';
 import { useRuntimeHealth } from '../hooks/useRuntimeHealth';
 import { toast } from '../lib/toast';
+import { named } from '../lib/lazyNamed';
+import { loadNavLayout } from '../lib/sidebarNavLayout';
 
 // The live-markdown editor is a heavy chunk of the bundle, so it loads on
 // first composer paint rather than blocking the app's initial JavaScript.
@@ -174,34 +177,24 @@ function preloadSelectionMenu() {
   void loadSelectionMenu().catch(() => undefined);
 }
 const SchedulePromptPopover = lazy(() => import('../features/automations/SchedulePromptPopover'));
-const QueuedPrompts = lazy(async () => ({
-  default: (await import('./composer/QueuedPrompts')).QueuedPrompts,
-}));
+const QueuedPrompts = lazy(named(() => import('./composer/QueuedPrompts'), 'QueuedPrompts'));
 const SimulatorPictureChip = lazy(() => import('./composer/SimulatorPictureChip'));
 const ScheduledPrompts = lazy(() => import('../features/automations/ScheduledPrompts'));
 // Usage shows only after /usage, a limit or a pace warning, so its slot is not
 // part of the composer's first frame.
-const UsageTabs = lazy(() =>
-  import('./composer/UsageTabs').then((m) => ({ default: m.UsageTabs })),
-);
+const UsageTabs = lazy(named(() => import('./composer/UsageTabs'), 'UsageTabs'));
 // The model pickers open on demand; hovering the chip starts the download so
 // the first open does not wait on it.
 const loadChatModelPopover = () => import('./ChatModelPopover');
 const ChatModelPopover = lazy(loadChatModelPopover);
 const VoiceSendSlot = lazy(() => import('../features/voice/VoiceSendSlot'));
 const VoiceTakeoverPopover = lazy(() => import('../features/voice/VoiceTakeoverPopover'));
-const CanvasDesignSystem = lazy(() =>
-  import('../features/canvas/DesignSystemPicker').then((m) => ({
-    default: m.CanvasDesignSystem,
-  })),
+const CanvasDesignSystem = lazy(
+  named(() => import('../features/canvas/DesignSystemPicker'), 'CanvasDesignSystem'),
 );
-const VoiceOrbDock = lazy(() =>
-  import('../features/voice/VoiceOrbDock').then((m) => ({ default: m.VoiceOrbDock })),
-);
-const VoiceComposerControls = lazy(() =>
-  import('../features/voice/VoiceComposerControls').then((m) => ({
-    default: m.VoiceComposerControls,
-  })),
+const VoiceOrbDock = lazy(named(() => import('../features/voice/VoiceOrbDock'), 'VoiceOrbDock'));
+const VoiceComposerControls = lazy(
+  named(() => import('../features/voice/VoiceComposerControls'), 'VoiceComposerControls'),
 );
 
 const NO_ROWS: SkillInfo[] = [];
@@ -321,10 +314,7 @@ function shouldStopTurnStarting({
 
 // A dialog the user asks for, so its code loads when they do. Declared here
 // rather than with the app's other lazy surfaces, which import the composer.
-const LazyFeedbackModal = lazy(async () => {
-  const module = await import('./FeedbackModal');
-  return { default: module.FeedbackModal };
-});
+const LazyFeedbackModal = lazy(named(() => import('./FeedbackModal'), 'FeedbackModal'));
 
 type SessionBasket = Record<string, unknown> & {
   activeSession: SessionSummary | null | undefined;
@@ -372,13 +362,15 @@ function resolvePromptPlaceholder(options: {
   designComposer: boolean;
   placeholder: string | undefined;
   phone: boolean;
+  offersTeammates: boolean;
 }): string {
   // A phone's line has no room for the menu hint, and no keyboard to type it.
   if (options.isSpecMode)
     return options.phone ? 'Describe what to build…' : 'Describe what to build in spec mode...';
   if (options.placeholder !== undefined) return options.placeholder;
   if (options.designComposer) return 'Describe a change to the design…';
-  const menuHint = options.phone ? '' : '  (/ for skills, @ for files)';
+  const tagged = options.offersTeammates ? 'teammates and files' : 'files';
+  const menuHint = options.phone ? '' : `  (/ for skills, @ for ${tagged})`;
   return `What would you like to work on?${menuHint}`;
 }
 
@@ -405,13 +397,15 @@ interface Recall {
   draft: { text: string; pastedTexts: readonly PastedText[] };
 }
 
-/** What a composer without a chat starts one with outside the tabs, in place of the new-chat draft. */
+/** What a teammate's composer adds. `draftKey`, `provider` and `send` serve only until it has a chat. */
 export interface ChatStart {
   draftKey: ComposerDraftKey;
+  /** The teammate it is with, by name. */
+  teammate: string;
   provider: ProviderKind;
   autonomy: Autonomy;
   onAutonomy: (level: Autonomy) => void;
-  /** Its chat is on the way, so what is typed meanwhile waits in the field. */
+  /** Its chat or its turn is on the way, so what is typed meanwhile waits in the field. */
   starting: boolean;
   /** Called on send, while the draft is still whole. Answers what creates the chat. */
   send: () => typeof createSession;
@@ -702,18 +696,19 @@ export default function PromptInput({
   const activeSession = state.activeSession;
   const sharesSimulator = useSimulatorShared(activeSession?.appSessionId);
   // A Project hands its chats tools of its own.
-  const appTools = activeSession?.projectTools ? NO_ROWS : APP_TOOLS;
+  const inProject = activeSession?.projectTools !== undefined;
+  const appTools = inProject ? NO_ROWS : APP_TOOLS;
   const teammateTags = useTeammateTags();
-  // A chat another one started, a teammate's among them, starts no more.
-  const teammates =
-    start ||
-    (activeSession &&
-      (activeSession.projectTools || activeSession.startedBy || activeSession.teammate))
-      ? NO_ROWS
-      : teammateTags;
+  const itself = chatStart?.teammate ?? activeSession?.teammate?.name;
+  const teammates = useMemo(
+    () => (inProject ? NO_ROWS : teammateTags.filter(({ name }) => name !== itself)),
+    [inProject, teammateTags, itself],
+  );
+  // They come in a moment after a start. Their row in the sidebar tells of them before.
+  const [knowsTeammates] = useState(() => !loadNavLayout().hidden.includes('teammates'));
   const isLive = useSessionLive(appSessionId);
   const usageLimit = useActiveUsageLimit(activeSession?.usageLimit, isLive);
-  useMcpServersOffToast(activeSession?.failedMcpServers);
+  useMcpServersOffToast(activeSession?.teammate?.own ? undefined : activeSession?.failedMcpServers);
 
   // A stored pick this build cannot run falls back to Droid, and the chip shows
   // the fallback rather than a selection the picker would render as disabled.
@@ -816,7 +811,8 @@ export default function PromptInput({
   };
   const caretTrigger = useMemo(() => composerTrigger(input, caret), [input, caret]);
   // A token that is the writer's own word, not a request for the menu: a path
-  // they pasted, or one they closed the menu on. It holds while the word stands.
+  // they pasted, a teammate they picked, or one they closed the menu on. It
+  // holds while the word stands.
   const [ownWord, setOwnWord] = useState<{ start: number; word: string } | null>(null);
   const ownWordStands = ownWord !== null && input.startsWith(ownWord.word, ownWord.start);
   const trigger = ownWordStands && caretTrigger?.start === ownWord.start ? null : caretTrigger;
@@ -913,15 +909,16 @@ export default function PromptInput({
     cwd ?? undefined,
     !(activeSession && isProjectLead(activeSession)) && (trigger?.kind === 'file' || addMenuOpen),
   );
-  // The skills this prompt invokes: the ones staged as chips, then the ones
-  // named mid-sentence, which the draft's own text holds.
+  // What this prompt tags: what is staged as chips, then the skills and the
+  // teammates its own text names.
   const invokedSkills = useMemo(() => {
     const staged = new Set(activeSkills.map(catalogRowKey));
     const inline = skillsNamedInline(input, invocableSkills).filter(
       (skill) => !staged.has(catalogRowKey(skill)),
     );
-    return inline.length > 0 ? [...activeSkills, ...inline] : activeSkills;
-  }, [activeSkills, input, invocableSkills]);
+    const named = [...inline, ...teammatesNamed(input, teammates)];
+    return named.length > 0 ? [...activeSkills, ...named] : activeSkills;
+  }, [activeSkills, input, invocableSkills, teammates]);
   const visualizeInline = namesSkillInline(input, VISUALIZE_SKILL.name);
 
   // Droid publishes its skills only when asked, so `/` and the plus menu ask.
@@ -1092,7 +1089,7 @@ export default function PromptInput({
 
   const designComposer = state.designComposer;
   const draftAutonomy: Autonomy =
-    start?.autonomy ??
+    chatStart?.autonomy ??
     draftSessionAutonomy({
       design: designComposer,
       override: state.draftAutonomy,
@@ -1237,7 +1234,8 @@ export default function PromptInput({
   // lands in the draft and the send button stays the only thing that starts a
   // turn. A skill named in place is held by the text alone, and deleting its
   // chip drops it. Where the harness takes the skill's own file, one that shares
-  // its name with another is staged instead, which keeps the one picked.
+  // its name with another is staged instead, which keeps the one picked. A
+  // teammate stays in the text by name wherever it is picked.
   // Anything else is staged as a chip at the start of the draft.
   const runCatalogRow = (row: SkillInfo, range: DraftRange) => {
     if (row.kind === 'command') {
@@ -1251,15 +1249,17 @@ export default function PromptInput({
       setActiveSkills((prev) => prev.filter((skill) => skill.filePath !== row.filePath));
       return;
     }
+    if (taggedTeammate(row) !== null) {
+      replaceDraft(range, `@${row.name} `);
+      setOwnWord({ start: range.start, word: `@${row.name}` });
+      return;
+    }
     connectors.pick(row, (tag) => {
       setActiveSkills((prev) =>
         prev.some((s) => s.filePath === tag.filePath) ? prev : [...prev, tag],
       );
     });
-    if (range.end === range.start) return;
-    // Named in the middle of a sentence, a teammate stays a word of it.
-    const named = taggedTeammate(row) !== null && input.slice(0, range.start).trim() !== '';
-    replaceDraft(range, named ? `${row.name} ` : '');
+    if (range.end > range.start) replaceDraft(range, '');
   };
 
   const runMenuItem = (item: MenuItem) => {
@@ -1757,6 +1757,7 @@ export default function PromptInput({
     isSpecMode,
     designComposer,
     phone,
+    offersTeammates: teammates.length > 0 || (knowsTeammates && !inProject),
     placeholder,
   });
   const hasContent =
@@ -1913,7 +1914,7 @@ export default function PromptInput({
     <ComposerSendButton
       accented={messaging}
       parked={!showSendAction}
-      starting={turnStarting || !!start?.starting}
+      starting={turnStarting || !!chatStart?.starting}
       live={isLive}
       hasContent={hasContent}
       disabled={runtimeActionsBlocked}
@@ -1958,8 +1959,8 @@ export default function PromptInput({
   }
 
   // Autonomy: read-only for a Project worker, whose
-  // Project sets it; live control for an open session, draft override before a
-  // session exists.
+  // Project sets it; the teammate's own in its conversation; live control for an
+  // open session, draft override before a session exists.
   const autonomyControl = (() => {
     if (activeSession && isProjectWorker(activeSession)) {
       return (
@@ -1970,7 +1971,7 @@ export default function PromptInput({
       );
     }
     if (!showsAutonomy) return null;
-    if (activeSession) {
+    if (activeSession && !chatStart) {
       return (
         <AutonomySelector
           key={activeSession.appSessionId}
@@ -2002,11 +2003,11 @@ export default function PromptInput({
         key="draft"
         placement={`${pickerSide}-start`}
         compact={phone}
-        scope="draft"
+        scope={chatStart ? 'teammate' : 'draft'}
         provider={composerProvider}
         value={draftAutonomy}
         onSelect={(level) => {
-          if (start) start.onAutonomy(level);
+          if (chatStart) chatStart.onAutonomy(level);
           else dispatch({ type: 'SET_DRAFT_AUTONOMY', autonomy: level });
         }}
       />
@@ -2364,7 +2365,10 @@ export default function PromptInput({
                 seeds, and formatting actions. */}
             <Suspense
               fallback={
-                <div className="text-prose text-muted/50" style={FIELD_FALLBACK_STYLE}>
+                <div
+                  className="overflow-hidden text-ellipsis whitespace-pre text-prose text-muted/50"
+                  style={FIELD_FALLBACK_STYLE}
+                >
                   {promptPlaceholder}
                 </div>
               }
@@ -2379,6 +2383,7 @@ export default function PromptInput({
                 trailPx={fieldInsets.trailPx}
                 indentPx={selectionsIndent}
                 skills={invocableSkills}
+                teammates={teammates}
                 onChange={editDraft}
                 onCaret={setCaret}
                 onPasted={keepPastedSlash}

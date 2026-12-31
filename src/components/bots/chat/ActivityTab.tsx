@@ -134,7 +134,7 @@ function JobRow({ job, snapshot }: { job: BotActivityRow; snapshot: BotSnapshot 
           title={job.title}
           at={job.changedAt}
           words={job.preview}
-          asks={status === 'needs-you'}
+          tone={status === 'needs-you' ? 'asks' : 'plain'}
           onOpen={() => {
             showPage({ kind: 'job', id: job.commitmentId });
           }}

@@ -16,7 +16,8 @@ import {
 import { diffEdit } from './composerEditorSync';
 import type { SkillInfo } from '@droidex/protocol';
 import { ghostText } from './ghostText';
-import { inlineSkills, setKnownSkills } from './inlineSkills';
+import { inlineChips, setKnownSkills } from './inlineSkills';
+import { setKnownTeammates } from './teammateMentions';
 import { isLongPaste } from '../../lib/pastedText';
 import { noteComposerInteractive } from '../../lib/rendererPerf';
 
@@ -55,6 +56,8 @@ interface ComposerEditorProps {
   theme?: Extension;
   // The skills the prompt can name: inline code naming one draws as its chip.
   skills: readonly SkillInfo[];
+  // The teammates it can name after `@`.
+  teammates: readonly SkillInfo[];
   onChange: (text: string) => void;
   onCaret: (caret: number) => void;
   // Text pasted or dropped into the draft, which now reads `text`.
@@ -86,6 +89,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
     ariaLabel,
     theme,
     skills,
+    teammates,
     onChange,
     onCaret,
     onPasted,
@@ -119,7 +123,8 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
   const propsRef = useRef(callbacks);
   propsRef.current = callbacks;
 
-  useEffect(() => {
+  // Before paint, so the field never closes up between its placeholder and the editor.
+  useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     noteComposerInteractive();
@@ -128,7 +133,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
         doc: value,
         extensions: [
           liveMarkdown(theme),
-          inlineSkills(skills),
+          inlineChips(skills, teammates),
           caretFollowsInsets(insetTargetsRef.current),
           EditorView.lineWrapping,
           placeholderCompartment.current.of(emptyFieldText(placeholder, prediction)),
@@ -162,8 +167,9 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
           }),
         ],
       }),
-      parent: host,
     });
+    // Attached whole. Given the host, it attaches before it has its theme, and its padding eases in from 0.
+    host.append(view.dom);
     viewRef.current = view;
     // The composer's keydown handling runs before the editor's: capture on the
     // host sees events headed for the content element first, and stopping
@@ -190,14 +196,17 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
     };
     host.addEventListener('keydown', onHostKeyDown, true);
     host.addEventListener('paste', onHostPaste, true);
-    propsRef.current.onReady();
     return () => {
       host.removeEventListener('keydown', onHostKeyDown, true);
       host.removeEventListener('paste', onHostPaste, true);
       view.destroy();
       viewRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the imperative editor mounts once and reads event callbacks through propsRef; ariaLabel, theme and the first skill labels are read at mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the imperative editor mounts once and reads event callbacks through propsRef; ariaLabel, theme and the first skills and teammates are read at mount
+  }, []);
+
+  useEffect(() => {
+    propsRef.current.onReady();
   }, []);
 
   useEffect(() => {
@@ -211,6 +220,10 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
   useEffect(() => {
     viewRef.current?.dispatch({ effects: setKnownSkills.of(skills) });
   }, [skills]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: setKnownTeammates.of(teammates) });
+  }, [teammates]);
 
   // External text (seeds, history recall, formatting) edits the document.
   // Typing never comes through here: the editor already holds that text.
@@ -269,7 +282,13 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
   );
 
   return (
-    <div ref={hostRef} className="w-full text-prose text-primary" onContextMenu={onContextMenu} />
+    <div
+      ref={hostRef}
+      className="w-full text-prose text-primary"
+      // As tall as a line before the editor is in it, or the chat above grows for a moment and loses its end.
+      style={{ minHeight: 'var(--composer-min-height)' }}
+      onContextMenu={onContextMenu}
+    />
   );
 });
 

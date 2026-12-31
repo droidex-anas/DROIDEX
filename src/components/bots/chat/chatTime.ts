@@ -52,7 +52,7 @@ export function dayTitle(day: Date, now = Date.now()): string {
 
 /** Newest first, under the day each happened. */
 export function groupByDay<T extends { at: number }>(
-  entries: T[],
+  entries: readonly T[],
 ): { day: string; entries: T[] }[] {
   const now = Date.now();
   const groups: { day: string; entries: T[] }[] = [];

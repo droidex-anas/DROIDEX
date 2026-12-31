@@ -1,6 +1,6 @@
 import { z } from 'zod/v3';
 import { parseBotLook } from '../bots.js';
-import { TEAMMATE_NAME } from '../teammates.js';
+import { TEAMMATE_INSTRUCTIONS_LIMIT, TEAMMATE_NAME } from '../teammates.js';
 import { autonomySchema, reasoningEffortSchema } from './primitives.js';
 import { droidProfileSchema, providerKindSchema } from './providers.js';
 
@@ -22,7 +22,7 @@ export const teammateSchema = z.object({
   look: lookSchema,
   /** One line, shown beside the name. Agents read it to pick the right one. */
   about: z.string().max(200),
-  instructions: z.string().max(8_192),
+  instructions: z.string().max(TEAMMATE_INSTRUCTIONS_LIMIT),
   /** `auto` picks a model for each chat it opens. */
   ai: z.discriminatedUnion('use', [
     z.object({ use: z.literal('auto') }),
@@ -35,8 +35,6 @@ export const teammateSchema = z.object({
     }),
   ]),
   autonomy: autonomySchema,
-  /** Who acts on its answer: the calling chat's agent, or only the user. */
-  answersTo: z.enum(['agent', 'user']),
   /** It also starts by itself on each pull request a chat opens. */
   onPullRequest: z.literal(true).optional(),
   /** The preset it came from, which Reset goes back to. */
@@ -56,17 +54,17 @@ export const teammatesCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('teammates.list') }).strict(),
   /** Asks for the last answer of a chat the window has not read, sent as `teammates.reply`. */
   z.object({ type: z.literal('teammates.readReply'), appSessionId: z.string() }).strict(),
-  /** Asks what a teammate on Auto would run on now, sent as `teammates.choice`. */
-  z.object({ type: z.literal('teammates.choose'), id: z.string().min(1) }).strict(),
+  /** Asks what a teammate on Auto, saved or only offered, would run on now, sent as `teammates.choice`. */
+  z.object({ type: z.literal('teammates.choose'), teammate: teammateSchema }).strict(),
   /** Asks what a teammate remembers, sent as `teammates.memory`. */
   z.object({ type: z.literal('teammates.readMemory'), id: z.string().min(1) }).strict(),
-  /** Rewords one line of it, or without a text removes it. */
+  /** Adds a note without `lineId`, rewords one with `lineId` and `text`, or removes one with `lineId` alone. */
   z
     .object({
       type: z.literal('teammates.editMemory'),
       requestId,
       id: z.string().min(1),
-      lineId: z.string().min(1),
+      lineId: z.string().min(1).optional(),
       text: z.string().min(1).max(300).optional(),
     })
     .strict(),

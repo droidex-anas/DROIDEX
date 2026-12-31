@@ -43,8 +43,8 @@ export default function BotHost({
   useEffect(keepUsageFresh, []);
   // Its chat is at hand before you first press its row.
   useEffect(() => {
-    if (loaded) preloadLazySurface('botChat');
-  }, [loaded]);
+    preloadLazySurface('botChat');
+  }, []);
   if (!loaded) return null;
   return (
     <>
@@ -133,7 +133,9 @@ function followStatus(): () => void {
       quota = snapshot.quota;
       usage = withLastReading(accountUsage(snapshot), readBotStatus().usage);
     }
-    const its = homeMessages.filter((message) => message.kind === 'bot');
+    const its = homeMessages.filter(
+      ({ kind }) => kind === 'bot' || kind === 'teammate' || kind === 'proposal',
+    );
     const latest = its.at(-1)?.at ?? 0;
     const read = readUpTo();
     if (isBotChatOpen() && isAppInForeground() && latest > read) markRead(latest);

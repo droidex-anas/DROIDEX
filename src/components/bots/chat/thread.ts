@@ -5,6 +5,7 @@ import type {
   BotDecisionView,
   BotHomeMessage,
   BotHomeSettings,
+  Teammate,
 } from '@droidex/protocol';
 import {
   extractLibraryArtifactTags,
@@ -23,12 +24,20 @@ import type { Said } from './draft';
 type MessageOf<K extends BotHomeMessage['kind']> = Extract<BotHomeMessage, { kind: K }>;
 export type YourMessage = MessageOf<'user'>;
 export type BotsMessage = MessageOf<'bot'>;
+export type TeammatesMessage = MessageOf<'teammate'>;
+/** The card on which the bot offers a teammate. */
+export type OfferMessage = MessageOf<'proposal'>;
 /** Said by nobody: a notice, a move to another model, a text you took back. */
 export type AsideMessage = MessageOf<'notice' | 'divider' | 'user'>;
 
 export type ThreadEntry =
   | { kind: 'yours'; id: string; at: number; message: YourMessage }
   | { kind: 'bots'; id: string; at: number; message: BotsMessage }
+  | { kind: 'teammate'; id: string; at: number; message: TeammatesMessage }
+  /** A teammate at work on a message from this chat. */
+  | { kind: 'at-work'; id: string; at: null; teammate: Teammate }
+  /** `asked` once you have written to the teammate it offers. */
+  | { kind: 'offer'; id: string; at: number; message: OfferMessage; asked: boolean }
   | { kind: 'aside'; id: string; at: number; message: AsideMessage }
   | { kind: 'job'; id: string; at: number; job: BotActivityRow }
   | { kind: 'decision'; id: string; at: number; decision: BotDecisionView }
@@ -38,9 +47,15 @@ export type ThreadEntry =
   | { kind: 'app'; id: string; at: number }
   | { kind: 'doing'; id: 'doing'; at: null; doing: Doing };
 
-function messageEntry(message: BotHomeMessage): ThreadEntry {
+function messageEntry(message: BotHomeMessage, messages: readonly BotHomeMessage[]): ThreadEntry {
   const { id, at } = message;
   if (message.kind === 'bot') return { kind: 'bots', id, at, message };
+  if (message.kind === 'teammate') return { kind: 'teammate', id, at, message };
+  if (message.kind === 'proposal') {
+    const { id: teammate } = message.teammate;
+    const asked = messages.some((one) => one.kind === 'user' && one.to?.includes(teammate));
+    return { kind: 'offer', id, at, message, asked };
+  }
   if (message.kind === 'user' && message.delivery !== 'cancelled')
     return { kind: 'yours', id, at, message };
   return { kind: 'aside', id, at, message };
@@ -59,6 +74,7 @@ export function threadEntries({
   settled,
   page,
   app,
+  atWork,
   doing,
 }: {
   messages: readonly BotHomeMessage[];
@@ -71,6 +87,7 @@ export function threadEntries({
   page: { chat: string; since: number } | null;
   /** Since when the bot has been in an app. */
   app: number | null;
+  atWork: readonly Teammate[];
   doing: Doing | null;
 }): ThreadEntry[] {
   const entries: ThreadEntry[] = [];
@@ -84,7 +101,7 @@ export function threadEntries({
       runsOn = modelKey(settings);
       if (before === undefined || before === runsOn) continue;
     }
-    entries.push(messageEntry(message));
+    entries.push(messageEntry(message, messages));
     for (const job of jobs)
       if (job.sourceMessageId === message.id)
         entries.push({ kind: 'job', id: job.commitmentId, at: message.at, job });
@@ -104,15 +121,20 @@ export function threadEntries({
   for (const decision of waiting.filter(isOpen))
     entries.push({ kind: 'decision', id: decision.id, at: decision.createdAt, decision });
   if (doing) entries.push({ kind: 'doing', id: 'doing', at: null, doing });
+  for (const teammate of atWork)
+    entries.push({ kind: 'at-work', id: `at-work:${teammate.id}`, at: null, teammate });
   return entries;
 }
 
 /**
  * Your texts that say how far they got, as in Messages: the latest while it
- * waits, and the last one the bot has read until it texts back.
+ * waits, and the last one the bot has read until it texts back. A teammate's
+ * face says it for what you wrote to that.
  */
 export function withReceipt(entries: readonly ThreadEntry[]): string[] {
-  const yours = entries.filter((entry) => entry.kind === 'yours');
+  const yours = entries
+    .filter((entry) => entry.kind === 'yours')
+    .filter(({ message }) => message.to === undefined);
   const latest = yours.at(-1);
   const read = yours.findLast(({ message }) => message.delivery === 'delivered');
   const receipts: string[] = [];

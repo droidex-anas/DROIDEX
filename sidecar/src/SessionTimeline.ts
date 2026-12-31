@@ -27,6 +27,7 @@ import type { ProviderAgentTranscriptSource } from './providers/session.js';
 import { StreamingDeltaCoalescer, streamingEventOwner } from './streamingDeltaCoalescer.js';
 import { answeredByOf } from './bot/answeredBy.js';
 import { DEFAULT_HISTORY_WINDOW, type TranscriptWindow } from './historyTranscriptWindow.js';
+import { appendSessionReport } from './sessionNotices.js';
 import { userPromptDisplay } from './sessionTranscriptParser.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 import { uniqueStrings } from './values.js';
@@ -663,6 +664,37 @@ export class SessionTimeline {
     });
   }
 
+  // A non-waking teammate answer: shown immediately as a report notice and
+  // persisted beside the transcript so replay matches without starting a turn.
+  appendReport(appSessionId: string, text: string): void {
+    const ts = this.clock();
+    const event: TranscriptEvent = {
+      id: this.noticeId('report', ts),
+      appSessionId,
+      sourceSessionId: 'user',
+      role: 'primary',
+      ts,
+      kind: 'text',
+      author: 'user',
+      text,
+    };
+    this.streaming.flushSource(appSessionId, appSessionId);
+    this.dependencies.history.recordEvent(event);
+    const summary = this.dependencies.registry.resolveSummary(appSessionId);
+    const noticeKey =
+      summary?.provider === 'droid' ? (summary.providerSessionId ?? appSessionId) : appSessionId;
+    try {
+      appendSessionReport(noticeKey, event);
+    } catch (error) {
+      this.dependencies.emitError({
+        appSessionId,
+        message: `Could not persist the session transcript: ${errMsg(error)}`,
+        recoverable: true,
+      });
+    }
+    this.emitRecordedEvent(event);
+  }
+
   // A prompt nobody typed: the parent agent's brief to one of its children.
   // `recordPrompt` only persists, because the renderer draws the user's own
   // prompt as it is sent; this one has never been drawn, so it goes through
@@ -804,7 +836,7 @@ export class SessionTimeline {
     return (this.dependencies.now ?? Date.now)();
   }
 
-  private noticeId(kind: 'status' | 'error' | 'prompt' | 'answer', ts: number): string {
+  private noticeId(kind: 'status' | 'error' | 'prompt' | 'answer' | 'report', ts: number): string {
     return `${kind}-${ts.toString(36)}-${(this.statusSeq++).toString(36)}`;
   }
 

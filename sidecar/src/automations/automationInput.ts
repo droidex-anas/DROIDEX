@@ -131,22 +131,14 @@ export function setupIssue(value: RunSetup, hasTeammate: (id: string) => boolean
   return hasModelSelection(value) ? null : MODEL_SELECTION_REQUIRED;
 }
 
-/**
- * A message into an existing chat reads as the user's own and runs at that chat's
- * level, and a teammate runs at the level the user gave it.
- */
+/** A message into an existing chat reads as the user's own and runs at that chat's level. */
 export function assertBotMayRun({
   autonomy,
   target,
 }: Pick<AutomationInput, 'autonomy' | 'target'>): void {
-  if (
-    autonomy === 'high' ||
-    autonomy === 'bypass' ||
-    target?.kind === 'existing-session' ||
-    target?.teammateId
-  )
+  if (autonomy === 'high' || autonomy === 'bypass' || target?.kind === 'existing-session')
     throw new Error(
-      'Only the user can set, change or start an automation that runs at High, is done by a teammate or writes into an existing chat, in Automations.',
+      'Only the user can set, change or start an automation that runs at High or writes into an existing chat, in Automations.',
     );
 }
 

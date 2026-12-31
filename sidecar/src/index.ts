@@ -292,6 +292,7 @@ manager = new SessionManager(
     manager.chatLaunches.observe(event);
     openBot?.runtime.observe(event);
     if (event.type === 'event.appended') followOpened(event.event);
+    if (event.type === 'session.closed') newPullRequests.closed(event.appSessionId);
     if (event.type === 'session.updated' && !event.session.streaming) {
       prWatch.available(event.session.appSessionId);
       void newPullRequests.turnEnded(event.session);
@@ -646,6 +647,9 @@ configureAutomationLookup({
   isRunSession: async (appSessionId) =>
     (await loadedAutomations())?.isRunSession(appSessionId) ?? false,
   all: async () => (await (await loadedAutomations())?.snapshot())?.automations ?? [],
+  removeTeammate: async (teammateId) => {
+    await (await loadedAutomations())?.removeForTeammate(teammateId);
+  },
 });
 if (existsSync(join(droidexUserDataDir(), 'automations.json'))) {
   void loadAutomationManager().catch(() => undefined);

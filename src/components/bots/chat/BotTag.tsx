@@ -4,9 +4,9 @@ import type { BotLook } from '@droidex/protocol';
 import { useBot } from '../../../features/bot/bot';
 import { ARTIFACT_KIND_META, listedKind } from '../../../features/library/libraryFormat';
 import { useLibrary } from '../../../features/library/useLibrary';
-import { useTeammates } from '../../../features/teammates/client';
+import { comeFromBot, useTeammates } from '../../../features/teammates/client';
+import { TeammateTag as Mention } from '../../../features/teammates/MentionTag';
 import { TeammateFace } from '../../../features/teammates/TeammateFace';
-import { useStoreDispatch } from '../../../hooks/useStore';
 import type { AppLink } from '../../../lib/appLinks';
 import { formatRelativeTime } from '../../../lib/time';
 import { toast } from '../../../lib/toast';
@@ -17,6 +17,7 @@ import { whyNot } from './act';
 import { showPage } from './botUi';
 import { standingOf } from './jobs';
 import { openFromLibrary } from './openFromLibrary';
+import { TagCard } from './TagCard';
 import { useUserChat } from './userChat';
 
 interface TagProps {
@@ -104,24 +105,16 @@ function ChatTag({ id, children }: TagProps) {
 }
 
 function TeammateTag({ id, children }: TagProps) {
-  const dispatch = useStoreDispatch();
   const teammate = useTeammates((all) => all.teammates).find((one) => one.id === id);
   if (!teammate) return children;
-  const { name, about, look } = teammate;
   return (
-    <Tag
-      href={`droidex:teammate/${id}`}
-      look={look}
-      mark={<TeammateFace look={look} size={24} />}
-      title={name}
-      detail={about}
+    <Mention
+      teammate={teammate}
       onOpen={() => {
-        dispatch({ type: 'OPEN_TEAMMATES', teammateId: id });
+        comeFromBot();
         closeBotChat();
       }}
-    >
-      {children}
-    </Tag>
+    />
   );
 }
 
@@ -150,17 +143,7 @@ function Tag({
     <Tooltip
       variant="card"
       placement="bottom-start"
-      label={
-        <span className="flex w-80 items-center gap-3 p-3">
-          <span className="flex size-control-md shrink-0 items-center justify-center rounded-lg bg-bg text-primary">
-            {mark}
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="line-clamp-2 text-body-strong text-primary">{title}</span>
-            <span className="block truncate text-body text-muted">{detail}</span>
-          </span>
-        </span>
-      }
+      label={<TagCard mark={mark} title={title} detail={detail} />}
     >
       <a
         href={href}

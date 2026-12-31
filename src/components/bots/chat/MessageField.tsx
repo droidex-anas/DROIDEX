@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowUp } from '@droidex/icons';
-import { BOT_MESSAGE_LIMIT } from '@droidex/protocol';
+import { BOT_MESSAGE_LIMIT, type SkillInfo } from '@droidex/protocol';
 import type { ComposerDraftPastedText } from '../../../features/composer-drafts/composerDrafts';
 import { useTeammateTags } from '../../../features/teammates/useTeammateTags';
 import { toast } from '../../../lib/toast';
@@ -24,6 +24,7 @@ import { writeMessage } from './thread';
 
 const MessageEditor = lazy(() => import('./MessageEditor'));
 const NOTHING = { pasted: [], files: [], library: [] } satisfies Partial<Said>;
+const NO_TEAMMATES: SkillInfo[] = [];
 
 /**
  * Where you write to the bot, in its chat and beside a job: a plain rounded
@@ -61,8 +62,9 @@ export function MessageField({
   const { pasted, files, library } = wordsAlone ? NOTHING : draft;
   const empty = isBlank({ text: draft.text, pasted, files, library });
 
-  const teammates = useTeammateTags();
-  const mentions = useTeammateMenu(wordsAlone ? [] : teammates, draft.text, field, frame);
+  const tags = useTeammateTags();
+  const teammates = wordsAlone ? NO_TEAMMATES : tags;
+  const mentions = useTeammateMenu(teammates, draft.text, field, frame);
 
   // Words the field did not see you type leave the caret before them.
   const caretToEnd = () => field.current?.select(Infinity);
@@ -128,7 +130,7 @@ export function MessageField({
         <div className="min-h-control-md min-w-0 flex-1">
           <Suspense
             fallback={
-              <p className="truncate px-2 py-1 text-prose text-muted">
+              <p className="max-h-32 overflow-hidden whitespace-pre-wrap break-words px-2 py-1 text-prose text-muted">
                 {draft.text || placeholder}
               </p>
             }
@@ -138,6 +140,7 @@ export function MessageField({
               value={draft.text}
               ariaLabel={label}
               placeholder={placeholder}
+              teammates={teammates}
               onChange={(text) => {
                 editDraft(draftId, { text });
               }}

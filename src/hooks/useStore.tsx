@@ -395,7 +395,9 @@ export interface AppState {
   // The teammate the 'teammates' view shows; null until one was opened.
   activeTeammateId: string | null;
   // The one chat of that teammate's shown in place of its conversation.
-  activeTeammateJobId: string | null;
+  activeTeammateWorkId: string | null;
+  // The view it was opened from.
+  activeTeammateWorkFrom: MainView;
   // The chats a Project or Teammates conversation is showing.
   projectFeeds: string[];
   // Header tabs. The active tab's page, or its focused tile, is the live one
@@ -671,7 +673,7 @@ export type Action =
   | { type: 'AUTOMATION_EDITOR_REQUEST_HANDLED'; requestId: number }
   | { type: 'OPEN_LIBRARY' }
   // Without an id, the teammate shown last.
-  | { type: 'OPEN_TEAMMATES'; teammateId?: string; jobId?: string }
+  | { type: 'OPEN_TEAMMATES'; teammateId?: string; workId?: string }
   | { type: 'CLOSE_TEAMMATES' }
   | { type: 'OPEN_PROFILE' }
   | { type: 'CLOSE_PROFILE' }
@@ -823,7 +825,8 @@ export const initialState: AppState = {
   mainView: persistedUiState.mainView ?? 'session',
   activeProjectId: persistedUiState.activeProjectId ?? null,
   activeTeammateId: null,
-  activeTeammateJobId: null,
+  activeTeammateWorkId: null,
+  activeTeammateWorkFrom: 'teammates',
   projectFeeds: [],
   tabStrip: restoredTabStrip,
   automationEditorRequest: null,
@@ -1756,7 +1759,9 @@ function reduceViewNavigation(state: AppState, action: Action): AppState | undef
         mainView: 'teammates',
         activeTeammateId: action.teammateId ?? state.activeTeammateId,
         // Coming back to the page finds what it showed.
-        activeTeammateJobId: action.jobId ?? (action.teammateId ? null : state.activeTeammateJobId),
+        activeTeammateWorkId:
+          action.workId ?? (action.teammateId ? null : state.activeTeammateWorkId),
+        activeTeammateWorkFrom: action.workId ? state.mainView : state.activeTeammateWorkFrom,
         automationEditorRequest: null,
         rightPanelOpen: false,
         tabStrip: showView(state, { kind: 'teammates' }),
@@ -1916,7 +1921,7 @@ function reduceAction(state: AppState, action: Action): AppState {
       action = {
         type: 'OPEN_TEAMMATES',
         teammateId,
-        ...(session.teammate?.own ? {} : { jobId: action.id }),
+        ...(session.teammate?.own ? {} : { workId: action.id }),
       };
   }
   return (

@@ -13,7 +13,7 @@ function plushImage({ src, ...box }: Picture) {
   return <image key={src} href={src} {...box} />;
 }
 
-/** A bot without its face. It stays hidden until every picture can be drawn. */
+/** A bot without its face. One that loads stays hidden until every picture can be drawn. */
 export function PlushBody({
   art,
   hidden,
@@ -27,6 +27,7 @@ export function PlushBody({
   const group = useRef<SVGGElement>(null);
   // Not load events: a cached picture can load before React has committed the image.
   useLayoutEffect(() => {
+    if (!art.loads) return;
     const images = group.current?.querySelectorAll('image') ?? [];
     let current = true;
     void Promise.allSettled([...images].map((image) => image.decode())).then(() => {

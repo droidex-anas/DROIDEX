@@ -4,6 +4,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { bot, useBot } from '../../../features/bot/bot';
 import { rememberSeen, wasSeen } from '../../../features/announcements/seenAnnouncements';
 import { whenYouPause } from '../../../features/announcements/whenYouPause';
+import { composerDraftIsEmpty } from '../../../features/composer-drafts/composerDrafts';
+import { activeDraftTileId } from '../../../features/tabs/tabNavigation';
+import { useStoreSelector } from '../../../hooks/useStore';
 import { SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import {
   closeBotChat,
@@ -109,17 +112,23 @@ export function BotWelcomeLayer() {
   const [leaving, setLeaving] = useState(false);
   const [waits, setWaits] = useState(false);
   const covers = open && welcome !== null && !met;
+  // A new chat nothing was done with yet: by itself it covers nothing else.
+  const isUntouched = useStoreSelector((state) => {
+    const tile = activeDraftTileId(state);
+    const draft = tile && state.composerDrafts[`draft:${tile}`];
+    return tile !== null && !state.settingsOpen && (!draft || composerDraftIsEmpty(draft));
+  });
 
   useEffect(() => {
     if (met) rememberSeen('bot-welcome');
-    if (wasSeen('bot-welcome')) return;
+    if (!isUntouched || wasSeen('bot-welcome')) return;
     return whenYouPause(() => {
       if (isBotChatOpen()) return;
       const film = !prefersReducedMotion() && !wasSeen('bot-film');
       coverWithWelcome(film ? 'film' : 'steps');
       openBotChat();
     });
-  }, [met]);
+  }, [met, isUntouched]);
 
   // The app behind it is out of reach until it closes, and then gets its focus back.
   useEffect(() => {

@@ -7,14 +7,16 @@ import {
   type ModelInfo,
   type ProviderKind,
   type ProviderStatus,
+  type ReasoningEffort,
   type SessionSummary,
   type Teammate,
 } from '@droidex/protocol';
+import { reasoningEffortSchema } from '@droidex/protocol/wire';
 import { enabledDroidProfiles } from '../droidProfiles.js';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
 import { harnessNames } from '../providers/harnessNames.js';
 import { goodModels } from '../teammates/goodModels.js';
-import { modelAnswersTo, modelKey } from './modelNames.js';
+import { modelAnswersTo } from './modelNames.js';
 import { firstOffered } from './modelOffers.js';
 import type { ChatStartInput } from './sessionStartTool.js';
 
@@ -38,6 +40,8 @@ export interface StarterDefaults {
     SessionSummary,
     'provider' | 'droidProfile' | 'modelId' | 'reasoningEffort' | 'ultracode'
   >;
+  /** Runs it at the model's nearest level that is no higher than the one asked for. */
+  nearestEffort?: true;
 }
 
 type LoginModels = Pick<ProviderStatus, 'models' | 'defaultModelId'>;
@@ -87,7 +91,11 @@ export async function chatSettings(
   const modelId = requested.model
     ? resolveModelId(provider, login.models, inherited, requested.model)
     : (inherited ?? login.defaultModelId);
-  const reasoningEffort = requested.effort ?? (inherits ? own.reasoningEffort : undefined);
+  const effort = requested.effort ?? (inherits ? own.reasoningEffort : undefined);
+  const reasoningEffort =
+    effort && starter.nearestEffort
+      ? nearestEffort(catalogModel(login.models, modelId), effort)
+      : effort;
   if (requested.ultracode && !catalogModel(login.models, modelId)?.supportsUltracode)
     throw new Error(`${modelId ?? harnessNames[provider]} cannot run Ultracode here.`);
   // A chat started at a level of its own does not take on the starter's Ultracode.
@@ -105,6 +113,37 @@ export async function chatSettings(
   };
 }
 
+const EFFORT_ORDER = reasoningEffortSchema.options;
+
+/** The model's own highest level up to `wanted`, or its lowest. A model with no levels has only its own way. */
+function nearestEffort(model: ModelInfo | undefined, wanted: ReasoningEffort) {
+  if (!model) return wanted;
+  const offered = EFFORT_ORDER.filter((level) => model.supportedReasoningEfforts?.includes(level));
+  return (
+    offered.findLast((level) => EFFORT_ORDER.indexOf(level) <= EFFORT_ORDER.indexOf(wanted)) ??
+    offered.at(0) ??
+    model.defaultReasoningEffort
+  );
+}
+
+/** Auto starts at medium and caps agent asks at high; a picked teammate keeps its level as its most. */
+export function teammateEffort(ai: Teammate['ai'], asked: ReasoningEffort | undefined) {
+  if (!asked) return ai.use === 'auto' ? 'medium' : ai.effort;
+  const most = ai.use === 'auto' ? 'high' : (ai.effort ?? 'medium');
+  // The model decides at dynamic, which is no licence to ask for its highest.
+  const limit = most === 'dynamic' ? 'medium' : most;
+  return EFFORT_ORDER.indexOf(asked) <= EFFORT_ORDER.indexOf(limit) ? asked : most;
+}
+
+/** What an agent is told when a teammate runs at less than it asked for. */
+export function cappedNote(
+  { name, ai }: Pick<Teammate, 'name' | 'ai'>,
+  asked: ReasoningEffort | undefined,
+): string | undefined {
+  if (!asked || teammateEffort(ai, asked) === asked) return undefined;
+  return `${name} runs at this effort at most. Only the user can raise it, on the Teammates page.`;
+}
+
 /**
  * What a teammate's chat opens with: the model named with the task, else its
  * own, else the best for its work that has room. Only the folder comes from the
@@ -113,34 +152,23 @@ export async function chatSettings(
 export async function teammateSettings(
   { ai, autonomy, preset }: Teammate,
   { folder: callerFolder, harness: caller }: StarterDefaults,
-  { title, prompt, folder, worktree, harness, profile, model, effort }: ChatStartInput,
+  { title, prompt, folder, worktree, harness, profile, model, effort: asked }: ChatStartInput,
   catalogs: ChatCatalogs,
   limits: Pick<HarnessLimits, 'read'>,
 ) {
-  const start = (runs: Pick<ChatStartInput, 'harness' | 'profile' | 'model' | 'effort'>) =>
+  const effort = teammateEffort(ai, asked);
+  const start = (runs: Pick<ChatStartInput, 'harness' | 'profile' | 'model'>) =>
     chatSettings(
-      { autonomy, folder: callerFolder },
-      { title, prompt, folder, worktree, ...runs, effort: effort ?? runs.effort },
+      { autonomy, folder: callerFolder, nearestEffort: true },
+      { title, prompt, folder, worktree, ...runs, effort },
       catalogs,
     );
   if (harness || profile) return start({ harness: harness ?? 'droid', profile, model });
   if (!model && ai.use === 'picked')
-    return start({
-      harness: ai.harness,
-      profile: ai.droidProfile,
-      model: ai.model,
-      effort: ai.effort,
-    });
+    return start({ harness: ai.harness, profile: ai.droidProfile, model: ai.model });
   // A review is worth more from another model than wrote the work.
   const wrote = !model && preset === 'reviewer' ? caller?.modelId : undefined;
-  const good = goodModels(preset);
-  const offer = await firstOffered(
-    // A named one the guide lists still runs at the level that is best value for this work.
-    model ? [good.find((wish) => modelKey(wish.model) === modelKey(model)) ?? { model }] : good,
-    wrote,
-    catalogs,
-    limits,
-  );
+  const offer = await firstOffered(model ? [model] : goodModels(preset), wrote, catalogs, limits);
   if (offer) return start(offer);
   if (model) throw new Error(`No harness signed in here offers ${model} with room left.`);
   return start({ harness: caller?.provider, profile: caller?.droidProfile });

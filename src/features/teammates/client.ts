@@ -1,11 +1,13 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type {
   ServerEvent,
+  SessionSummary,
   SkillInfo,
   Teammate,
   TeammateMemoryLine,
   TeammatesCommand,
 } from '@droidex/protocol';
+import { loadBotAvatar } from '../../components/bots/LazyBotAvatar';
 import { useStoreSelector } from '../../hooks/useStore';
 import { teammateTag } from '../../lib/appTools';
 import { bridge } from '../../lib/bridge';
@@ -16,22 +18,41 @@ type Choice = Extract<ServerEvent, { type: 'teammates.choice' }>;
 
 interface TeammatesSnapshot {
   teammates: readonly Teammate[];
+  /** All ready-made teammates DROIDEX comes with. Saving one adds it; Reset goes back to it. */
+  presets: readonly Teammate[];
   /** False until the first list arrives. */
   loaded: boolean;
   /** The last answer of each chat the sidecar told of, by appSessionId. */
   replies: Readonly<Partial<Record<string, string>>>;
-  /** What each teammate whose settings were opened remembers, by its id. */
+  /** What each teammate remembers, by its id. */
   memories: Readonly<Partial<Record<string, readonly TeammateMemoryLine[]>>>;
-  /** What each teammate on Auto would run on, by its id. */
+  /** What each teammate on Auto, saved or only offered, would run on, by its id. */
   choices: Readonly<Partial<Record<string, Choice>>>;
   /** The clientRef of the message that last opened each teammate's conversation, by teammate id. */
   starts: Readonly<Partial<Record<string, string>>>;
+}
+
+let fromBot = false;
+
+/** The bot's chat opens the page, so Back leads there. */
+export function comeFromBot(): void {
+  fromBot = true;
+}
+
+/** Whether the bot's chat opened the page, until that visit has begun. */
+export function isFromBot(): boolean {
+  return fromBot;
+}
+
+export function forgetBot(): void {
+  fromBot = false;
 }
 
 const RESTARTED = 'DROIDEX restarted before this was done. Try again.';
 
 let snapshot: TeammatesSnapshot = {
   teammates: [],
+  presets: [],
   loaded: false,
   replies: {},
   memories: {},
@@ -64,11 +85,29 @@ export function watchTeammateTags(listener: (tags: SkillInfo[]) => void): () => 
   return subscribe(tell);
 }
 
-/** The teammate the page shows: the one opened last, or the first. */
+/** The ready-made teammates not yet on the user's team. */
+export function useOfferedTeammates(): readonly Teammate[] {
+  const teammates = useTeammates((all) => all.teammates);
+  const presets = useTeammates((all) => all.presets);
+  return useMemo(() => {
+    const onTeam = new Set(teammates.map(({ id }) => id));
+    return presets.filter(({ id }) => !onTeam.has(id));
+  }, [teammates, presets]);
+}
+
+/** The teammate the page shows: the one opened last, or the first. Nobody beside the work of one that is gone. */
 export function useShownTeammate(): Teammate | undefined {
   const teammates = useTeammates((all) => all.teammates);
   const id = useStoreSelector((state) => state.activeTeammateId);
-  return teammates.find((teammate) => teammate.id === id) ?? teammates.at(0);
+  const work = useShownWork();
+  return teammates.find((teammate) => teammate.id === id) ?? (work ? undefined : teammates.at(0));
+}
+
+/** The piece of work the page shows in place of a conversation, if one. */
+export function useShownWork(): SessionSummary | undefined {
+  return useStoreSelector(({ activeTeammateWorkId: id, sessions }) =>
+    id && Object.hasOwn(sessions, id) ? sessions[id] : undefined,
+  );
 }
 
 /** The last answer in a chat, asked for once. */
@@ -86,32 +125,46 @@ export function saveTeammate(teammate: Teammate): Promise<void> {
   return change({ type: 'teammates.save', requestId: newClientRef(), teammate });
 }
 
-/** Rewords a line a teammate remembers, or without a text removes it. */
-export function editMemory(id: string, lineId: string, text?: string): Promise<boolean> {
+/** Adds a note without `lineId`, rewords one with `lineId` and `text`, or removes one with `lineId` alone. */
+export function editMemory(
+  id: string,
+  lineId: string | undefined,
+  text?: string,
+): Promise<boolean> {
   return orToast(
     change({ type: 'teammates.editMemory', requestId: newClientRef(), id, lineId, text }),
   );
+}
+
+/** Asks now, and again of a sidecar that replaces the one asked. */
+function ask(send: () => void): () => void {
+  send();
+  return bridge.subscribeRuntimeReplaced(send);
 }
 
 /** What a teammate remembers, read again whenever memory changes. Undefined until it is known. */
 export function useMemory(id: string): readonly TeammateMemoryLine[] | undefined {
   useEffect(() => {
     const read = () => bridge.send({ type: 'teammates.readMemory', id });
-    read();
-    return bridge.subscribe((event) => {
+    const stopAsking = ask(read);
+    const stopWatching = bridge.subscribe((event) => {
       if (event.type === 'library.changed') read();
     });
+    return () => {
+      stopAsking();
+      stopWatching();
+    };
   }, [id]);
   return useTeammates(({ memories }) => memories[id]);
 }
 
-/** Saves a change made outside its settings. */
-export async function changeTeammate(teammate: Teammate): Promise<void> {
-  await orToast(saveTeammate(teammate));
+/** Saves one from outside its settings, where a toast says why it was refused. Says whether it was saved. */
+export function changeTeammate(teammate: Teammate): Promise<boolean> {
+  return orToast(saveTeammate(teammate));
 }
 
 /** For a change with no form to show a refusal in. Says whether it was made. */
-async function orToast(work: Promise<void>): Promise<boolean> {
+export async function orToast(work: Promise<void>): Promise<boolean> {
   try {
     await work;
     return true;
@@ -129,13 +182,14 @@ export function resetTeammate(id: string): Promise<void> {
   return change({ type: 'teammates.reset', requestId: newClientRef(), id });
 }
 
-/** What a teammate on Auto would run on, asked for each time its page has no chat to tell it. */
-export function useChoice({ id, ai }: Teammate, hasChat: boolean): Choice | undefined {
-  const asks = ai.use === 'auto' && !hasChat;
+/** What a teammate on Auto would run on, asked for whenever there is no chat to tell it. */
+export function useChoice(teammate: Teammate, hasChat = false): Choice | undefined {
+  const asks = teammate.ai.use === 'auto' && !hasChat;
   useEffect(() => {
-    if (asks) bridge.send({ type: 'teammates.choose', id });
-  }, [asks, id]);
-  return useTeammates(({ choices }) => (asks ? choices[id] : undefined));
+    if (!asks) return;
+    return ask(() => bridge.send({ type: 'teammates.choose', teammate }));
+  }, [asks, teammate]);
+  return useTeammates(({ choices }) => (asks ? choices[teammate.id] : undefined));
 }
 
 /** Opens a teammate's conversation with its first message. `onFailed` gives the message back. */
@@ -185,7 +239,9 @@ function initialize(): void {
 function handleEvent(event: ServerEvent): void {
   switch (event.type) {
     case 'teammates.items':
-      publish({ teammates: event.teammates, loaded: true });
+      publish({ teammates: event.teammates, presets: event.presets, loaded: true });
+      // Ahead of the first place that shows a face. Failing that, it loads there.
+      if (event.teammates.length > 0) loadBotAvatar().catch(() => undefined);
       settle(event.requestId);
       return;
     case 'teammates.memory':

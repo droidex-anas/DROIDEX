@@ -37,13 +37,21 @@ const readInput = z.object({
 });
 
 const sendInput = z.object({
-  sessionId,
+  sessionId: sessionId.describe(
+    "A saved teammate's name (the user sees its answer here in this chat), or an id from session_list only to message that one chat or go on with that one job.",
+  ),
   text: z
     .string()
     .max(8_192)
     .trim()
     .describe(
       'The message, written for that chat. May be empty when you only send images or answers.',
+    ),
+  report_back: z
+    .boolean()
+    .optional()
+    .describe(
+      'Required for a teammate, whose answer the user sees here without you. false does not send the answer back to you — use false when you have nothing left to do ("ask @A for X", "@A @B ..."). true wakes you with the answer — pass true whenever you need it for a next step ("ask @A ..., then ...", "have @Reviewer look at it, then fix what it finds").',
     ),
   answers: z
     .array(z.string().max(2_000))
@@ -128,14 +136,16 @@ export function sidebarTools(
       input.questionId,
       input.images,
       input.userSaid === undefined ? undefined : bot?.said(input.userSaid),
+      input.report_back,
     );
-    await bot?.sent(input.sessionId);
+    // A teammate answers in Bot's chat by itself, so Bot need not follow it.
+    if (!delivery.teammate) await bot?.sent(input.sessionId);
     return { ok: true, ...delivery };
   };
   return [
     sessionTool(
       'session_list',
-      "List other chats in the user's sidebar, most urgent first. Inside DROIDEX, also returns workspaceFolders to choose from when calling session_start, and needsYou: what chats you started wait on the user for, which only the user settles. nestedUnder names the chat one sits under in the sidebar, which is only its place there. Archived and Project chats never appear.",
+      "List other chats in the user's sidebar, most urgent first. Inside DROIDEX, also returns workspaceFolders to choose from when calling session_start, teammates with what each is doing now, and needsYou: what chats you started wait on the user for, which only the user settles. nestedUnder names the chat one sits under in the sidebar, which is only its place there. Archived and Project chats never appear.",
       listInput,
       async (input) => ({
         ok: true,
@@ -153,7 +163,7 @@ export function sidebarTools(
     ),
     sessionTool(
       'session_send',
-      'Message another sidebar chat. Starts a turn or steers a running one. Answer a question with its questionId and answers in order. Approvals, and questions from chats another chat started, stay with the user.',
+      "Message a saved teammate by passing its name as sessionId, or another sidebar chat by id to continue that job. The user sees a teammate's answer here without you, so pass report_back: false unless you then work with it. A message to a busy teammate waits for its own turn; other chats start a turn or steer a running one. Answer a question with its questionId and answers in order. Approvals, and questions from chats another chat started, stay with the user.",
       bot ? botSendInput : sendInput,
       send,
     ),

@@ -29,6 +29,7 @@ export function AddSkill({ harness, onPick }: Choice) {
         icon={Plus}
         aria-haspopup="dialog"
         aria-expanded={open}
+        className="-mr-2.5"
         onClick={() => {
           setOpen(!open);
         }}

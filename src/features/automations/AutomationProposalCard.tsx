@@ -5,13 +5,20 @@ import { AUTONOMY_LABELS } from '../../lib/autonomy';
 import { toast } from '../../lib/toast';
 import { BypassConfirmDialog } from '../../components/AutonomySelector';
 import { Button } from '../../components/ui/Button';
-import { ownTeammateId, type AutomationSchedule, type TranscriptEvent } from '@droidex/protocol';
+import {
+  automationTeammateId,
+  ownTeammateId,
+  type AutomationProposal,
+  type AutomationSchedule,
+  type TranscriptEvent,
+} from '@droidex/protocol';
 import {
   EditorRow,
   ScheduleControls,
   scheduleForKind,
   useInvalidScheduleInput,
 } from './ScheduleControls';
+import { AutomationOffer } from '../teammates/AutomationOffer';
 import { useTeammates } from '../teammates/client';
 import { AutomationModelPicker } from './AutomationModelPicker';
 import {
@@ -54,21 +61,10 @@ export function AutomationProposalCard({
   result?: TranscriptEvent;
   running: boolean;
 }) {
-  const reduceMotion = useReducedMotion();
-  const dispatch = useStoreDispatch();
   const snapshot = useAutomationSnapshot();
-  const models = useStoreSelector((state) => state.models);
-  const workspaceCwds = useStoreSelector((state) => state.workspaceCwds);
-  const [confirming, setConfirming] = useState(false);
-  const [confirmBypassIntent, setConfirmBypassIntent] = useState<
-    { kind: 'select' } | { kind: 'submit'; proposalId: string } | null
-  >(null);
-  const [acknowledgedBypassCallId, setAcknowledgedBypassCallId] = useState<string | null>(null);
-  // Local edits stay on the card until confirm; the server proposal only
-  // changes through confirmAutomationProposal, so there is one write path.
-  const [overrides, setOverrides] = useState<AutomationDraft | null>(null);
   const proposalId = automationProposalIdFromText(result?.text);
   const teammates = useTeammates((all) => all.teammates);
+  const loaded = useTeammates((all) => all.loaded);
   const chatTeammateId = useStoreSelector(({ sessions }) =>
     ownTeammateId(sessions[call.appSessionId]),
   );
@@ -85,13 +81,77 @@ export function AutomationProposalCard({
     () => findProposalForCall(snapshot.proposals, call, fallback, proposalId),
     [call, fallback, proposalId, snapshot.proposals],
   );
-  const bypassAcknowledged = acknowledgedBypassCallId === call.id;
   const draft = proposal?.draft ?? fallback;
+  const toolError = result?.isError ? compactError(result.text) : null;
+
+  useEffect(() => {
+    if (proposal || toolError) return;
+    // The card renders from the streamed call immediately, then asks twice for
+    // authoritative proposal state. The second bounded request covers a bridge
+    // reconnect or the small race where the tool call reaches the transcript a
+    // moment before AutomationManager finishes persisting its proposal.
+    requestAutomationSnapshot();
+    const retry = window.setTimeout(requestAutomationSnapshot, 420);
+    return () => {
+      window.clearTimeout(retry);
+    };
+  }, [call.toolUseId, proposal, proposalId, toolError]);
+
+  const teammateId = draft && automationTeammateId(draft.target);
+  // Until the team is here, one that is on it would read as removed.
+  if (teammateId && !loaded) return <div className="h-24" aria-busy="true" />;
+  if (draft && teammateId)
+    return (
+      <AutomationOffer
+        teammate={teammates.find(({ id }) => id === teammateId)}
+        draft={draft}
+        proposal={proposal}
+        error={toolError}
+      />
+    );
+  return (
+    <ProposalEditor
+      callId={call.id}
+      proposal={proposal}
+      draft={draft}
+      toolError={toolError}
+      running={running}
+    />
+  );
+}
+
+function ProposalEditor({
+  callId,
+  proposal,
+  draft,
+  toolError,
+  running,
+}: {
+  callId: string;
+  proposal: AutomationProposal | undefined;
+  draft: AutomationDraft | null;
+  toolError: string | null;
+  running: boolean;
+}) {
+  const reduceMotion = useReducedMotion();
+  const dispatch = useStoreDispatch();
+  const snapshot = useAutomationSnapshot();
+  const models = useStoreSelector((state) => state.models);
+  const workspaceCwds = useStoreSelector((state) => state.workspaceCwds);
+  const [confirming, setConfirming] = useState(false);
+  const [confirmBypassIntent, setConfirmBypassIntent] = useState<
+    { kind: 'select' } | { kind: 'submit'; proposalId: string } | null
+  >(null);
+  const [acknowledgedBypassCallId, setAcknowledgedBypassCallId] = useState<string | null>(null);
+  // Local edits stay on the card until confirm; the server proposal only
+  // changes through confirmAutomationProposal, so there is one write path.
+  const [overrides, setOverrides] = useState<AutomationDraft | null>(null);
+  const bypassAcknowledged = acknowledgedBypassCallId === callId;
   const workingDraft = overrides ?? draft;
   const [invalidInput, setInvalidInput] = useInvalidScheduleInput(
     workingDraft?.schedule,
     workingDraft?.timezone,
-    call.id,
+    callId,
   );
   const selectedModel = workingDraft?.modelId
     ? models.find((candidate) => candidate.id === workingDraft.modelId)
@@ -106,7 +166,6 @@ export function AutomationProposalCard({
   const displayModelIssue = modelDraft
     ? automationModelSelectionIssue(models, modelDraft.modelId, modelDraft.reasoningEffort)
     : null;
-  const toolError = result?.isError ? compactError(result.text) : null;
   const state = proposalState({
     running,
     proposal,
@@ -121,19 +180,6 @@ export function AutomationProposalCard({
   const validation = workingDraft
     ? (removed ?? validateAutomationDraft(workingDraft, models))
     : null;
-
-  useEffect(() => {
-    if (proposal || toolError) return;
-    // The card renders from the streamed call immediately, then asks twice for
-    // authoritative proposal state. The second bounded request covers a bridge
-    // reconnect or the small race where the tool call reaches the transcript a
-    // moment before AutomationManager finishes persisting its proposal.
-    requestAutomationSnapshot();
-    const retry = window.setTimeout(requestAutomationSnapshot, 420);
-    return () => {
-      window.clearTimeout(retry);
-    };
-  }, [call.toolUseId, proposal, proposalId, toolError]);
 
   const updateDraft = (patch: Partial<AutomationDraft>) => {
     if (!workingDraft) return;
@@ -350,7 +396,7 @@ export function AutomationProposalCard({
                       onConfirm={() => {
                         const intent = confirmBypassIntent;
                         setConfirmBypassIntent(null);
-                        setAcknowledgedBypassCallId(call.id);
+                        setAcknowledgedBypassCallId(callId);
                         if (intent.kind === 'submit') {
                           void runConfirm(intent.proposalId);
                         } else {

@@ -11,19 +11,22 @@ up a subscription, so read them as a rough guide.
 ## What a teammate on Auto usually runs on
 
 The first model below that a harness you are signed in to offers and has room for, on
-the login with the most room left. A Reviewer skips the model that wrote the work.
-The lists live in `sidecar/src/teammates/goodModels.ts`, and each goes on with the one
-for building.
+the login with the most room left. It runs at medium, or at the nearest lower level the
+model has. An agent can ask for a lower level on small work, or up to high when it pays
+off. Above high only you go, by picking a model and level on the Teammates page.
+A Reviewer skips the model that wrote
+the work. The lists live in `sidecar/src/teammates/goodModels.ts`, cheapest good one
+first, and each goes on with the one for building.
 
-| Work | In order | Why the first | Evidence |
+| Work | In order | Why the first | Evidence at medium |
 | --- | --- | --- | --- |
-| Building, and teammates you make | Opus 5.6 medium, Sonnet 5.6 high, GPT-6.2 Sol xhigh, GPT-6.3 Astra medium, Gemini 4 Neon medium | 57.6 on the [coding agent index][aa] for $1.64 a task | Strong |
-| Review | Sonnet 5.6 high, Gemini 4 Neon high, GPT-6.2 Sol high, Kimi K3.1 Pro high | Finds [74% of the serious bugs][vb] for $0.68 a review; Sol finds 67% for $0.57, Neon 50% but is [rarely wrong][capy] | Fair |
-| Bug triage | GPT-6.3 Astra high, GPT-6.2 Sol high, Opus 5.6 high | Found and fixed [60 of 105 hidden bugs][hunt], against 65 at max | Fair |
-| QA | GPT-6.1 Terra medium, Gemini Helium xhigh | Nearly the [most real bugs][qa] found by using web apps, at $0.53 each | Fair |
-| Design | Opus 5.6 high, Gemini Helium xhigh, GPT-6.3 Astra high | [Third in blind votes][web] at 40% of the leader's cost | Fair |
-| Research | Gemini Helium xhigh, GPT-6.2 Sol high, Gemini 4 Neon high | [91% on finding and checking sources][research], and says when it does not know | Fair |
-| Writing | Sonnet 5.6 medium, Gemini 4 Carbon medium | Close to the leaders in [blind votes][writing] for a quarter of the cost | Thin |
+| Building, and teammates you make | Sonnet 5.6, GPT-6.2 Sol, Gemini 4 Neon, GPT-6.1 Terra | 50.2 on the [coding agent index][aa] for $0.66 a task, against 57.6 for $1.64 with Opus 5.6 | Fair: Sol and Neon come from other boards, and Terra has no number here |
+| Review | Sonnet 5.6, Gemini 4 Neon, GPT-6.2 Sol, Kimi K3.1 Pro | Finds [68% of the serious bugs][vb] for $0.43 a review, against 72% for $0.68 at high. Sol finds [67% for $0.31][vb-all]. Neon is [rarely wrong][capy] | Fair for Sonnet and Sol. Thin for Neon and Kimi, which have no review number at medium |
+| Bug triage | GPT-6.1 Terra, Sonnet 5.6, GPT-6.2 Sol | The cheapest. Sorting reports is smaller work than fixing them | Thin: no test of triage at medium. The one [bug hunt][hunt] ran at high |
+| QA | GPT-6.1 Terra, Gemini Helium | Nearly the [most real bugs][qa] found by using web apps, at $0.53 each | Fair for Terra. Thin for Helium, which was not in that test |
+| Design | Opus 5.6, Gemini Helium, GPT-6.3 Astra | [Third in blind votes][web] at 40% of the leader's cost | Thin: the votes do not compare levels |
+| Research | Gemini Helium, GPT-6.2 Sol, Gemini 4 Neon | [91% on finding and checking sources][research], and says when it does not know | Thin: that number is for xhigh |
+| Writing | Sonnet 5.6, Gemini Helium | Close to the leaders in [blind votes][writing] for a quarter of the cost | Thin: nothing found measures technical writing |
 
 ## What more thinking buys
 

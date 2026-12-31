@@ -104,7 +104,7 @@ export function startAutomations(t: TestContext): void {
 /** A DROIDEX in which the user has no chat or Project of their own. */
 export const noChatsOrProjects: Pick<
   BotHomeHost,
-  'news' | 'projects' | 'leadSaid' | 'startUserChat'
+  'news' | 'teammateLook' | 'teammates' | 'projects' | 'leadSaid' | 'startUserChat'
 > = {
   news: {
     newsId: () => undefined,
@@ -112,6 +112,25 @@ export const noChatsOrProjects: Pick<
     lastAsked: () => undefined,
     isSeen: () => false,
     read: () => Promise.resolve(undefined),
+  },
+  teammateLook: {
+    chats: () => [],
+    organization: () => undefined,
+    isOwnChat: () => false,
+    isAutomationRun: () => Promise.resolve(false),
+    mayRead: () => false,
+    isEnabled: () => false,
+    teammates: () => [],
+    whenHistoryKnown: () => Promise.resolve(),
+    history: () => ({}),
+    liveSessionFile: () => undefined,
+  },
+  teammates: {
+    list: () => [],
+    remove: () => Promise.resolve(),
+    ask: () => Promise.reject(new Error('No teammates here.')),
+    onAnswer: () => undefined,
+    atWork: () => [],
   },
   projects: () => undefined,
   leadSaid: () => Promise.resolve(''),

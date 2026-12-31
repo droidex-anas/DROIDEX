@@ -9,11 +9,15 @@ import { promisify } from 'node:util';
 import type { Autonomy, ProviderKind, ProviderStatus, SessionSummary } from '@droidex/protocol';
 
 import type { ChatLaunch } from '../projects/sessions.js';
+import { PRESETS } from '../teammates/presets.js';
 import { TeammateStore } from '../teammates/TeammateStore.js';
 import { deferred } from '../testing/deferred.js';
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 import { sessionStartTool } from './sessionStartTool.js';
 import { SpawnedChats } from './spawnedChats.js';
+
+const teammates = new TeammateStore();
+for (const preset of PRESETS) await teammates.save(preset);
 
 const CATALOG: ProviderStatus[] = [
   {
@@ -101,7 +105,14 @@ function startedChats(owner: Partial<SessionSummary> = {}) {
           ],
         }),
     }),
-    teammates: new TeammateStore(),
+    teammates,
+    asks: () => ({
+      helping: () => undefined,
+      handoffsOf: (id) => {
+        const startedBy = sessions.get(id)?.startedBy;
+        return startedBy?.by === 'chat' ? (startedBy.handoffs ?? 0) : 0;
+      },
+    }),
     create: async (input, checkOwner, id) => {
       if (state.full) return null;
       assert.ok(id);
@@ -278,16 +289,23 @@ test('an outside start reads the access the user gives it when it launches, and 
   state.full = false;
   assert.equal((await chats.start(outside, where)).delivery, 'started');
 });
-test('of the chats another chat started, only a teammate starts chats, and none of them a teammate', async () => {
+test('a teammate can start another teammate up to 3 handoffs in a row, but never itself', async () => {
   const { chats } = startedChats();
   const { sessionId } = await chats.start('owner', task);
   await assert.rejects(chats.start(sessionId, task), /can't start chats of its own/);
-  const teammate = await chats.start('owner', { ...task, teammate: 'QA' });
-  const helper = await chats.start(teammate.sessionId, task);
+  const qa = await chats.start('owner', { ...task, teammate: 'QA' });
+  const helper = await chats.start(qa.sessionId, task);
   await assert.rejects(chats.start(helper.sessionId, task), /can't start chats of its own/);
   await assert.rejects(
-    chats.start(teammate.sessionId, { ...task, teammate: 'Reviewer' }),
-    /can't start a teammate/,
+    chats.start(qa.sessionId, { ...task, teammate: 'QA' }),
+    /can't start itself/,
+  );
+  const step1 = await chats.start(qa.sessionId, { ...task, teammate: 'Reviewer' });
+  const step2 = await chats.start(step1.sessionId, { ...task, teammate: 'QA' });
+  const step3 = await chats.start(step2.sessionId, { ...task, teammate: 'Reviewer' });
+  await assert.rejects(
+    chats.start(step3.sessionId, { ...task, teammate: 'QA' }),
+    /Too many teammate handoffs in a row/,
   );
 });
 

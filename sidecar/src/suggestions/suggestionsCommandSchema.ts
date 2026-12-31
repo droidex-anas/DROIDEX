@@ -23,6 +23,7 @@ export const suggestionsCommandSchema = z.discriminatedUnion('type', [
       .object({
         predictions: z.boolean(),
         botPredictions: z.boolean(),
+        suggestTeammates: z.boolean(),
         predictionModel: predictionModelSchema,
         learnHabits: z.boolean(),
         tasks: z.boolean(),

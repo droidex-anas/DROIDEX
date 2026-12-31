@@ -9,8 +9,17 @@ import {
   PanelSkeleton,
   UtilityPaneSkeleton,
 } from '../components/skeletons/WorkspaceSkeletons';
+import {
+  loadAutomationCard,
+  loadTeammateAnswer,
+  loadTeammateMessage,
+} from '../components/transcript/lazyCards';
 import { LazyBoundary } from '../components/ui/LazyBoundary';
 import { pushEscapeLayer } from '../components/ui/escapeStack';
+
+// The page and the list beside it are one file, and are ready together.
+const teammatesPage = () => import('../features/teammates/TeammatesPage');
+const teammatesList = named(teammatesPage, 'TeammatesList');
 
 export const LAZY_SURFACE_LOADERS = {
   settings: () => import('../components/SettingsPanel'),
@@ -35,10 +44,13 @@ export const LAZY_SURFACE_LOADERS = {
     mod.prewarmLibrarySnapshot();
     return { default: mod.LibraryRoute };
   },
-  teammates: named(() => import('../features/teammates/TeammatesPage'), 'TeammatesPage'),
-  teammatesList: named(() => import('../features/teammates/TeammatesPage'), 'TeammatesList'),
+  teammates: named(() => teammatesList().then(teammatesPage), 'TeammatesPage'),
+  teammateMessage: loadTeammateMessage,
+  teammateAnswer: loadTeammateAnswer,
+  automationCard: loadAutomationCard,
+  teammatesList,
   profile: named(() => import('../features/profile/ProfilePage'), 'ProfilePage'),
-  botChat: () => import('../components/bots/chat/BotChat'),
+  botChat: named(() => import('../components/bots/chat/BotChat'), 'default'),
   review: named(() => import('../components/environment/ReviewPanel'), 'ReviewPanel'),
   rightPanel: () => import('../components/RightPanel'),
   browser: named(

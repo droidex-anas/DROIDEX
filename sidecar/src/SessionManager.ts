@@ -96,6 +96,8 @@ import type { ProjectService } from './projects/ProjectService.js';
 import type { LibraryService } from './library/LibraryService.js';
 import { captureTurnFiles, SessionFiles } from './library/libraryCapture.js';
 import { resolveTurnAttachments } from './library/libraryTurnAttachments.js';
+import { promptWithoutWaitingReports } from './sidebar/reportBack.js';
+import { stripLeadingTeammateTags } from './teammates/teammateTags.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 import {
   claimImportedOrganizedChats,
@@ -116,6 +118,7 @@ import type { DesignReferences } from './design/designReferences.js';
 import {
   isUnattendedAutomationSession,
   knownAutomations,
+  removeTeammateAutomations,
 } from './automations/automationSessionLookup.js';
 import {
   canOpenSessionInBackground,
@@ -487,6 +490,7 @@ export class SessionManager {
     isAutoFixTurn: (id) => this.isAutoFixTurn(id),
     transcriptPage: (id, options) => this.timeline.page(id, options),
     startChat: (command) => this.startChat(command),
+    openIdle: (chat, id) => this.chatLaunches.openIdle(chat, id),
     liveChat: (id) => this.registry.getLive(id),
     memory: () => this.library?.memory,
     setAutonomy: async (id, autonomy) => {
@@ -502,6 +506,8 @@ export class SessionManager {
       this.prWatch?.remove(id);
       await this.retireSession(id).catch(() => undefined);
     },
+    removeAutomations: removeTeammateAutomations,
+    teammateRemoved: (id) => this.sidebarSessions.teammateRemoved(id),
     emit: (event) => {
       this.emit(event);
     },
@@ -519,6 +525,7 @@ export class SessionManager {
     failed: (appSessionId, message) => {
       this.emitError({ appSessionId, message });
     },
+    asks: () => this.teammateAsks,
     limits: () => this.harnessLimits,
     teammates: this.teammates,
   });
@@ -571,6 +578,7 @@ export class SessionManager {
     pendingQuestion: (appSessionId) => this.interactions.pendingQuestion(appSessionId),
     awaitingAnswer: (appSessionId) => this.interactions.isAwaitingAnswer(appSessionId),
     starts: this.spawnedChats,
+    conversations: this.teammateChats,
     summary: (appSessionId) => this.registry.resolveSummary(appSessionId),
     canOpenInBackground: (summary) =>
       canOpenSessionInBackground(summary, this.registry, this.lineage),
@@ -597,6 +605,7 @@ export class SessionManager {
     },
     isAutomationRun: (appSessionId) => isUnattendedAutomationSession(appSessionId),
     isBlocked: (appSessionId) => this.interactions.hasPending(appSessionId),
+    turnPrompt: (appSessionId) => this.registry.getLive(appSessionId)?.turn.typedTurn?.prompt ?? '',
     transcriptPage: (appSessionId, options) => this.timeline.page(appSessionId, options),
     searchChats: (query, shown) =>
       this.history.searchSessions(query, undefined, undefined, [
@@ -613,6 +622,10 @@ export class SessionManager {
       this.answerQuestion(appSessionId, requestId, answers),
     note: (appSessionId, text) => {
       this.timeline.appendStatus(appSessionId, text);
+    },
+    showReport: (appSessionId, text, touchActivity) => {
+      this.timeline.appendReport(appSessionId, text);
+      if (touchActivity) this.registry.touchActivity(appSessionId);
     },
     // Not the user's Stop, so it never holds a project the way theirs does.
     interrupt: (appSessionId) => this.handle({ type: 'session.interrupt', appSessionId }),
@@ -634,6 +647,7 @@ export class SessionManager {
     },
     teammates: () => this.teammates.list(),
   });
+  readonly teammateAsks = this.sidebarSessions.asks;
   private readonly sessionVoice: SessionVoice;
   private readonly outsideSyncs = new Map<string, Promise<void>>();
   private readonly historyQueries: SessionHistoryQueries;
@@ -805,7 +819,7 @@ export class SessionManager {
     );
     this.onSessionAvailable = (id) => {
       options.onSessionAvailable?.(id);
-      this.sidebarSessions.reports.available(id);
+      this.sidebarSessions.available(id);
     };
     this.library = options.library;
     this.projectForSession = options.projectForSession;
@@ -892,7 +906,7 @@ export class SessionManager {
         ),
       onSummaryUpdated: (summary) => {
         this.emit({ type: 'session.updated', session: summary });
-        if (!summary.streaming) this.sidebarSessions.reports.available(summary.appSessionId);
+        if (!summary.streaming) this.sidebarSessions.available(summary.appSessionId);
         this.adoption.observeSummary(summary);
         if (summary.streaming) this.agentProcesses.noteActivity();
         this.runtimeRetirement.arm();
@@ -929,8 +943,8 @@ export class SessionManager {
         summary.provider === 'droid'
           ? this.maxContextTokensForModel(summary.modelId)
           : summary.maxContextTokens,
-      noteContextWindow: (modelId, contextWindowTokens) => {
-        this.noteModelContextWindow(modelId, contextWindowTokens);
+      noteContextWindow: (id, tokens) => {
+        this.noteModelContextWindow(id, tokens);
       },
     });
     this.timeline = new SessionTimeline({
@@ -996,7 +1010,8 @@ export class SessionManager {
           });
       },
       teammates: {
-        isSaved: (name) => this.teammates.byName(name) !== undefined,
+        isSaved: this.teammates.has,
+        isConversation: (id) => !!this.teammates.byId(ownTeammateId(this.sessionSummary(id))),
         isOwn: (id, caller) => isOwnTeammate(this.sessionSummary(id), caller),
       },
     });
@@ -1008,11 +1023,11 @@ export class SessionManager {
       canvasTurns: this.canvasTurns,
       interactionsFor: (ref) => this.interactions.interactionsFor(ref),
       emitError,
-      observeProviderClosure: (liveSession) => {
-        this.lifecycle.observeProviderClosure(liveSession);
+      observeProviderClosure: (live) => {
+        this.lifecycle.observeProviderClosure(live);
       },
-      rebindProviderProcesses: (liveSession, previous) => {
-        this.lifecycle.rebindProviderProcesses(liveSession, previous);
+      rebindProviderProcesses: (live, prev) => {
+        this.lifecycle.rebindProviderProcesses(live, prev);
       },
       isShutdownStarted,
       getFactoryDefaults,
@@ -1218,6 +1233,7 @@ export class SessionManager {
     });
     this.lifecycle = new SessionLifecycle({
       whenSessionHistoryReady: whenBootReconciled,
+      isTeammate: this.teammates.has,
       onUserPrompt: userPrompted,
       teammateGuidance: (chat, cwd) => this.teammateChats.guidance(chat, cwd),
       refusedTurn: (requestedAppSessionId) => {
@@ -1233,7 +1249,7 @@ export class SessionManager {
         const failure =
           error ??
           (summary.phase === 'failed' ? (turn?.reportError ?? 'The turn failed.') : undefined);
-        this.sidebarSessions.reports.turnEnded(summary, reply, failure);
+        this.sidebarSessions.turnEnded(summary, reply, failure);
         this.teammateChats.turnEnded(summary, reply, failure);
         if (summary.botTools) this.botTurnEnded?.(summary.appSessionId, reply, failure);
         else this.suggestions.turnEnded(liveSession, !failure, turn);
@@ -1437,11 +1453,11 @@ export class SessionManager {
         this.timeline.readTranscript(appSessionId) ?? readProviderTranscript(appSessionId),
       updateModel: (appSessionId, settings) => this.modelSettings.update(appSessionId, settings),
       admitForkOpen: (cwd) => this.lifecycle.admitForkOpen(cwd),
-      beginForkOpen: (appSessionId) => {
-        this.lifecycle.beginForkOpen(appSessionId);
+      beginForkOpen: (id) => {
+        this.lifecycle.beginForkOpen(id);
       },
-      endForkOpen: (appSessionId) => {
-        this.lifecycle.endForkOpen(appSessionId);
+      endForkOpen: (id) => {
+        this.lifecycle.endForkOpen(id);
       },
       isCloseRequested: (appSessionId) => this.lifecycle.isCloseRequested(appSessionId),
       isShutdownStarted,
@@ -2002,8 +2018,8 @@ export class SessionManager {
           steerId: cmd.steerId,
           requestId: cmd.requestId,
           withdrawn: prompt !== undefined,
-          ...(prompt ? { text: prompt.text } : {}),
-          ...(prompt?.mentions ? { mentions: prompt.mentions } : {}),
+          text: prompt && promptWithoutWaitingReports(prompt.text),
+          mentions: prompt?.mentions,
         });
       },
       'session.interrupt': async (cmd) => {
@@ -2333,18 +2349,17 @@ export class SessionManager {
   ): Promise<void> {
     const { appSessionId, mentions, canvasContext, withoutSimulator } = cmd;
     const stops = this.lifecycle.stopCount(appSessionId);
-    // A harness takes a slash command by itself: a picture would only get in its way.
     const takesPicture = !withoutSimulator && !isSlashCommand(prompt);
     return this.simulator.sendWithPicture(appSessionId, takesPicture, async (picture) => {
-      // A Stop takes back whatever was about to be sent.
       if (this.lifecycle.stopCount(appSessionId) !== stops) return;
+      const carried = this.sidebarSessions.reports.carryWaiting(appSessionId, prompt, sender);
       await this.lifecycle.send(
         appSessionId,
-        prompt,
+        carried.prompt,
         mentions,
         'steerId' in cmd ? cmd.steerId : undefined,
         canvasContext,
-        sender,
+        carried.sender,
         picture ? [...files, picture] : files,
       );
     });
@@ -2985,11 +3000,12 @@ export class SessionManager {
   private applyEventSideEffects(appSessionId: string, n: NormalizedSideEffects): void {
     if (n.harnessModelSwitch)
       this.modelSettings.adoptHarnessModel(appSessionId, n.harnessModelSwitch);
+    const title = n.sessionTitle && stripLeadingTeammateTags(n.sessionTitle, this.teammates.has);
     // A name is not activity: it must not lift the chat in the sidebar.
-    if (n.sessionTitle)
+    if (title)
       this.registry.updateSummary(
         appSessionId,
-        { title: n.sessionTitle.slice(0, MAX_SESSION_TITLE_LENGTH) },
+        { title: title.slice(0, MAX_SESSION_TITLE_LENGTH) },
         { touchActivity: false },
       );
     if (n.failedMcpServers)

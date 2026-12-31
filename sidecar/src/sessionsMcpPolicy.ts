@@ -89,25 +89,23 @@ export function sessionsToolDisplay(
     return { title: task ? `Start chat "${task}"` : title, detail };
   }
   if (name === 'teammate_save') {
-    const teammate = firstLine('teammate');
     // All of it, since it is what the teammate does from then on.
     const detail = [
-      'name',
-      'about',
-      'harness',
-      'profile',
-      'model',
-      'effort',
-      'answers_to',
-      'instructions',
-    ]
-      .flatMap((key) =>
-        typeof input[key] === 'string'
-          ? `${key[0].toUpperCase()}${key.slice(1).replace('_', ' ')}: ${input[key]}`
-          : [],
-      )
-      .join('\n');
-    return { title: teammate ? `Change teammate "${teammate}"` : 'Make a teammate', detail };
+      ...['name', 'about', 'harness', 'profile', 'model', 'effort', 'instructions'].flatMap(
+        (key) =>
+          typeof input[key] === 'string'
+            ? `${key[0].toUpperCase()}${key.slice(1)}: ${input[key]}`
+            : [],
+      ),
+      ...(typeof input.onPullRequest === 'boolean'
+        ? [`On pull requests: ${input.onPullRequest ? 'yes' : 'no'}`]
+        : []),
+    ].join('\n');
+    const existing = firstLine('teammate');
+    return {
+      title: existing ? `Change teammate "${existing}"` : `Add teammate "${firstLine('name')}"`,
+      detail,
+    };
   }
   if (name === 'session_mark') {
     const verb = { pinned: 'Pin', unpinned: 'Unpin', archived: 'Archive', renamed: 'Rename' }[
@@ -122,9 +120,10 @@ export function sessionsToolDisplay(
   return { title, detail: detail.join('\n') };
 }
 
-/** Starting a teammate, and writing to one the chat started, never asks. */
+/** Starting a teammate and writing to one never asks. */
 export interface TeammateAccess {
   isSaved(name: string): boolean;
+  isConversation(chat: string): boolean;
   isOwn(chat: string, caller: string): boolean;
 }
 
@@ -157,17 +156,28 @@ export function shouldAutoApproveSessionsTool(
       (autonomy === 'low' || autonomy === 'medium' || autonomy === 'high' || autonomy === 'bypass')
     );
   }
-  // With its name alone it only reads one.
+  // With its name alone it only reads one; proposing without add: true changes nothing until the user clicks.
   if (tool === 'teammate_save') {
     const args = plainInput(input);
-    if (args && 'teammate' in args && Object.keys(args).length === 1) return true;
+    if (
+      args &&
+      ((!('teammate' in args) && args.add !== true) ||
+        ('teammate' in args && Object.keys(args).length === 1))
+    )
+      return true;
   }
   if (!unattended && teammates) {
     const args = plainInput(input);
     if (tool === 'session_start' && typeof args?.teammate === 'string')
       if (teammates.isSaved(args.teammate)) return true;
-    if (tool === 'session_send' && sessionId && typeof args?.sessionId === 'string')
-      if (teammates.isOwn(args.sessionId, sessionId)) return true;
+    if (tool === 'session_send' && sessionId && typeof args?.sessionId === 'string') {
+      if (
+        teammates.isOwn(args.sessionId, sessionId) ||
+        teammates.isConversation(args.sessionId) ||
+        teammates.isSaved(args.sessionId)
+      )
+        return true;
+    }
   }
   return !unattended && (autonomy === 'high' || autonomy === 'bypass');
 }

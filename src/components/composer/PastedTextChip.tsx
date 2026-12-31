@@ -3,10 +3,9 @@ import { lineCount, lineCountLabel, pastedTextSize } from '../../lib/pastedText'
 import { firstLine } from '../../lib/firstLine';
 import { ChipRemoveButton } from './ChipRemoveButton';
 import { CHIP_SURFACE } from './chipSurface';
+import { named } from '../../lib/lazyNamed';
 
-const PastedTextDialog = lazy(() =>
-  import('./PastedTextDialog').then((m) => ({ default: m.PastedTextDialog })),
-);
+const PastedTextDialog = lazy(named(() => import('./PastedTextDialog'), 'PastedTextDialog'));
 
 /**
  * A long paste as one quiet card: how it starts and how much there is.

@@ -11,10 +11,10 @@ its tools, and nothing in it runs until a tool is called.
 | Tool | What it does | Below High | One Always allow covers (except OpenCode) |
 | --- | --- | --- | --- |
 | `session_start` | Starts a sidebar chat for one task, or starts a saved teammate by name, optionally reporting back to the caller | asks (runs for a saved teammate) | the whole tool |
-| `teammate_save` | Makes a [teammate](#teammates) or changes one, on the user's request. With only its name it returns what is saved | asks, with everything it would save (runs when it only reads) | nothing, on OpenCode too |
-| `session_list` | Lists the sidebar's chats, workspace folders, saved teammates (`teammates`, only for a chat that can start one), and what the chats the caller started wait on the user for. `nestedUnder` gives the id and title of the chat one is nested under. `show` and `limit` narrow the chat list (30 chats by default, at most 100). | runs | never asks |
-| `session_read` | Reads one chat: its status, the approval or questions it waits on word for word with the question's id, its settings, the last 4,000 characters of its latest reply, and `nestedUnder` | runs | never asks |
-| `session_send` | Sends one chat a message, with `images` by absolute path if any, or `answers` to the question `questionId` names | asks (runs for a teammate chat this caller started) | that one chat |
+| `teammate_save` | Adds a new [teammate](#teammates) with `add: true`, proposes one on a card without it, or changes one on the user's request. With only its name it returns what is saved | asks for a change or `add: true`, with everything it would save (runs when it proposes or only reads) | nothing, on OpenCode too |
+| `session_list` | Lists the sidebar's chats, workspace folders, saved teammates with what each is doing `now` (`teammates`, excluding the caller itself), and what the chats the caller started wait on the user for. `nestedUnder` gives the id and title of the chat one is nested under. `show` and `limit` narrow the chat list (30 chats by default, at most 100). | runs | never asks |
+| `session_read` | Reads one chat: its status, the approval or questions it waits on word for word with the question's id, its settings, up to 12,000 characters (start and end) of its latest reply, and `nestedUnder` | runs | never asks |
+| `session_send` | Sends one chat, or a saved teammate by its name, a message, with `images` by absolute path if any, `answers` to the question `questionId` names, or for a teammate `report_back: false` so its answer shows to the user without waking this chat | asks (runs for a saved teammate, its own conversation, and a teammate chat this caller started) | that one chat |
 | `session_stop` | Stops the turn one chat is running and drops its queued messages | asks | that one chat |
 | `session_mark` | Pins, unpins, archives or renames one chat | asks | that one mark on that one chat |
 | `task_suggest` | Leaves the user a task with a full brief, shown under new chats in the repository ([suggestions](suggestions.md)). Absent where suggested tasks are off. Bot has it too, with the folder, a summary and the steps required, and where tasks are off it is there and says so. | runs | never asks |
@@ -59,13 +59,14 @@ row or else the main list, and it returns with the parent. `nestChats` in
 By default the caller follows the chat with `session_read` and `session_send`.
 With `report_back: true`, completed replies and failures go to the chat that
 started it. Reports wait for the starter to be idle and arrive in batches of
-up to five. After ten report wakes, further reports wait for the user's next
+up to five. After 30 report wakes, further reports wait for the user's next
 message to the starter. Messaging the started chat directly marks it co-piloted rather than ending its
 reports, and its reports note that the user also wrote there. The binding, wake
 count and undelivered reports survive a restart.
 
-A chat started this way cannot start one, except a teammate, which starts
-ordinary chats and never another teammate. One chat has at most eight it started
+A chat started this way cannot start one, except a teammate, which can start
+ordinary chats or hand work to another teammate (up to three handoffs in a row).
+One chat has at most eight it started
 still working, counting those starting. An ordinary
 started chat runs at the caller's autonomy, defaults to the same harness, and on
 that harness inherits the model and reasoning effort unless specified. A named
@@ -75,46 +76,75 @@ caller cancels a chat it is still starting.
 
 ### Teammates
 
-A teammate is a saved agent: a name, a face, instructions, a model or Auto, an
-autonomy level, and who acts on its answer. They live in `teammates.json` beside
-`chat-organization.json`, which starts with the six in
-`sidecar/src/teammates/presets.ts`. `session_start` with `teammate` starts one by
-name. A `harness`, `profile`, `model` or `effort` given with it holds for that
-task; a `model` alone runs on whichever harness offers it. Otherwise it runs on the
-model the user picked, or on Auto on the best value for its work that has room left
-([the model guide](model-guide.md)). An agent can choose another model or level for a
-task much smaller or harder than usual. It keeps its own `report_back` and autonomy:
-that level is the user's setting, so starting it, and writing with `session_send`
-to one the caller started, never asks. Only a turn Auto-fix woke below High still
+A teammate is a saved agent: a name, a face, instructions, a model or Auto, and an
+autonomy level. They live in `teammates.json` beside `chat-organization.json`. There
+are none at first: the six in `sidecar/src/teammates/presets.ts` are ready-made teammates, which
+`teammates.items` carries as `presets`.
+
+A teammate has one conversation. `session_send` with its name as `sessionId` puts a
+message there, opening the conversation when there is none; if it is busy, the message
+waits in line and gets a turn of its own. What it says at the end of that turn goes back to the
+chat that asked by itself, once, through the same store as `report_back`. With
+`report_back: false` from an ordinary chat (or when a teammate is stopped for an ordinary
+chat), its answer, failure or stop shows in the chat immediately without waking the chat's
+agent (advancing the chat's activity time, except when stopped), survives a restart, and
+goes along with the user's next message (pruned by age so idle chats do not pile up). When
+`session_send` carries word for word, minus leading tags, what the user wrote last in that
+chat, DROIDEX marks it as the user's own words from another chat while keeping its folder
+and `session_read` note.
+With `report_back: true` or omitted (and for teammate-to-teammate asks), the answer
+wakes the chat that asked so work that depends on it continues by itself. When a teammate
+set chats to work for that message, its answer after they are done is the one that goes
+back. Work it does for others never holds an answer up. If it is stopped, fails or is
+closed with DROIDEX, the chat that asked is told so. `TeammateAsks` holds what is open.
+A teammate can message another teammate up to three handoffs in a row, and cannot message itself. A chat's id always wins over a name.
+
+`session_start` with `teammate` gives it a piece of work in a chat of its own, for its
+own folder or beside other work. It always reports back. A `harness`, `profile` or
+`model` given with it holds for that task; a `model` alone runs on whichever harness
+offers it. Otherwise it runs on the model the user picked, or on Auto on the best value
+for its work that has room left ([the model guide](model-guide.md)). On a picked
+teammate an `effort` can be lower than its own and never higher; on Auto it defaults to
+medium and caps agent asks at high. When capped, the result has the level it runs on and
+a `note`. Its autonomy is the user's setting too, so
+starting it and writing to it never ask. Only a turn Auto-fix woke below High still
 does.
 
 Its instructions are read from the store each time its chat opens or reopens, so
-an edit reaches the chats it already has. Each teammate also has its own
-folderless conversation with the user (opened with `teammateId` on
-`session.create` with the first message), which `session_list` leaves out while
-`session_read` and friends still reach it by id; `session_list` marks a teammate's
+an edit reaches the chats it already has. Its conversation has no folder. Its page opens
+it with `teammateId` on `session.create`. `session_list` leaves it out, except for the
+teammate itself, while `session_read` still reaches it by id, and marks a teammate's
 jobs with `teammate`. Editing a teammate or what it [remembers](library-memory.md)
 updates its continuing conversation. Moving it to another harness opens a new chat
 under the same conversation, whose first message carries what was said before.
-Removing one deletes what it remembers, its own conversations and the chats they
-started, while leaving its jobs alone. A fork of its chat is an ordinary chat.
+Removing one deletes what it remembers and its scheduled automations, stops its running
+turns and ends its open asks, while leaving its chats in history. A fork of its chat is
+an ordinary chat.
 
-A teammate's answer waits while a chat it started is starting, working or about
-to report to it, so the chat that asked hears once, at the end. What such a chat
+The answer of a teammate's job waits while a chat it started is starting, working or about
+to report to it, so the chat that asked hears once, at the end. For a non-teammate chat,
+a reply the caller already read with `session_read` is not sent again; a teammate's report
+still delivers so the user sees its bubble. What such a chat
 asks the user is listed where the teammate was started. Stopping a teammate stops
 the chats it started and drops its undelivered reports. A message from the chat
 that started it restarts its count of report wakes.
 
-`teammate_save` sets its name, line, instructions, model and who gets its answer.
-A new one starts at High on Auto, as on the page. Its autonomy and whether it
-starts by itself are only on the page. Only a chat the user writes in can call it,
-not one that something else started. Bot has it too: it asks no approval, so it
-passes the user's words in `userSaid`, which DROIDEX looks for in what they wrote.
+`teammate_save` sets its name, line, instructions, model and `onPullRequest`, and for a
+new teammate can also carry tailored `habits` (up to 6) and `questions` (up to 2).
+Without `teammate`, `add: true` adds it at once when the user asked for it; without
+`add: true`, an ordinary chat saves nothing and returns the whole teammate as `proposed`,
+checked like a save, with `start`, `habits` and `questions`. Its autonomy is only on the
+page. Any ordinary chat can call it except a turn started by Auto-fix. Bot has it too: it
+asks no approval, and can add or change teammates only in turns answering the user.
+Without `teammate`, Bot's call writes or updates a `proposal` card in Bot's conversation
+(with Bot-only `proposal`, `chats` up to 8 checked own readable chats, and `tryOn`).
 
 Bot starts one the same way, with `teammate` in its own `session_start`: on the
 teammate's model and autonomy, but only on an account the user left on for Bot. It
-hears when that chat stops, as for every chat it starts. Tagging one with `@` in
-Bot's chat writes the name as plain words.
+hears when that chat stops, as for every chat it starts. An answer to a message it
+sent with `session_send` shows in its chat by itself, under the teammate's name. A
+message the user begins with the `@name` of one or more teammates there goes to each of
+them and not to Bot, which hears of both sides with its next turn.
 
 A teammate can also start by itself (`onPullRequest`). When a chat opens a pull
 request with `gh pr create`, `NewPullRequests` starts it for that chat once the
@@ -172,7 +202,7 @@ or secret it waits on, a running turn, a plan waiting, held reports, a failed or
 interrupted turn, and otherwise Recent. Unread and settled are the window's
 view of a chat and are not tracked here. The sidecar drops the caller and adds
 each chat's harness, folder, last activity, queued messages and settings; and
-for `session_read`, the end of the latest reply, folded from the newest 200
+for `session_read`, up to 12,000 characters (start and end) of the latest reply, folded from the newest 200
 stored transcript events.
 
 `session_list` puts Needs you first (an approval, a question, a plan, held
@@ -217,7 +247,7 @@ refuse an automation run.
 `session_send` is refused to a chat waiting on an approval or a plan, to one
 started by another chat while it waits on the user in Needs You, including what
 it asked before a restart (only the user approves or answers it), to one at a higher autonomy than the caller, and past
-ten messages to one chat in five minutes from any chats, because chats messaging
+20 messages between one pair of chats in five minutes, because chats messaging
 each other in a loop would keep it busy forever. Both chats' autonomy is read
 again as the message or the answers reach the chat, and while its delivery waits
 to start, so lowering the caller or raising the target during the call still
@@ -238,8 +268,9 @@ above the caller's autonomy.
 
 ## Answers, permissions and delivery
 
-Answering a question follows the managing chat's autonomy like any other send: a
-card below High, none at High. The answers reach the waiting call at once, after
+Answering a question follows the managing chat's autonomy like any other send (a
+card below High, none at High), except for a saved teammate's conversation or a
+teammate chat the caller started. The answers reach the waiting call at once, after
 any words sent with them, so a failed delivery leaves the question open. The
 answered chat's transcript names the chat that answered, and the window stops
 showing the question. Sidebar-chat permission requests stay with the user, and
@@ -251,7 +282,7 @@ harness takes it in at its own next step, and one the turn cannot take waits
 behind it. Until then the chat lists it as an unread steer the user can send
 now. Otherwise it starts a turn, loading a released chat only while fewer than
 eight are loaded. The tool never waits for the turn and reports `started`,
-`steered`, `answered` or `already-answered`. The chat reads the message as from
+`steered`, `waiting`, `answered` or `already-answered`. The chat reads the message as from
 another chat, never the user, and once taken in the window shows it as a notice
 led by "Message from" and that chat's name.
 

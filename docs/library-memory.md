@@ -16,8 +16,8 @@ DROIDEX Library Memory is a single, local-first shared memory store used across 
    Personal memories (including all `profile` entries and anything toggled as `personal`) are excluded from the automatic session header and excluded from default agent searches. An agent can only read a personal memory by passing `personal: true` together with a non-empty `reason`, and every personal read is recorded in the user-visible **Personal log**.
 5. **Facts are not instructions:**
    Agents can record verified workspace or team facts via `memory_note` (backed by evidence), and those facts are explicitly framed as non-instructional observations that must be verified before relying on them.
-6. **A teammate's memory is its own:**
-   What a [teammate](session-tools.md#teammates) saves with `memory_remember` carries its `teammate_id` unless the user means it for every chat (`forAllChats`), it is personal, or it replaces a shared entry. No header, search, list, count or tidy-up of the shared memory includes it. The teammate is told all of it with its instructions, at most 4,000 characters, on every harness; a job is told only what holds in its repository. The user corrects or removes it under **Remembers** in the teammate's settings. `memory_note` always writes to the shared memory.
+6. **A teammate has its own memory:**
+   Every `memory_remember` in a [teammate](session-tools.md#teammates)'s chat carries its `teammate_id`, so what is said to a teammate stays with it; no header, search, list, count or tidy-up of the shared memory includes it. The teammate is told all of it with its instructions, at most 4,000 characters, on every harness; a job is told only what holds in its repository. The user finds, adds, rewords and removes it under **Remembers** beside the teammate's conversation. `memory_note` still writes to the shared memory.
 
 ---
 

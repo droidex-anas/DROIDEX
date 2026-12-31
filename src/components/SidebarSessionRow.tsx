@@ -39,21 +39,18 @@ import { PrStateIcon } from './environment/GithubIcons';
 import { ModelIcon, type Provider } from './ModelIcon';
 import { AccountMark } from '../features/providers/AccountMark';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../features/providers/providerIdentity';
+import { named } from '../lib/lazyNamed';
 import type { PrKind } from '../lib/github';
 import type { GitDiffStat, PrChecksRollup } from '../types/vcs';
 import type { SessionWorkspaceContext } from '../lib/workspaces';
 // Fetched when the pointer first reaches a row, well before its card shows,
 // so the list itself stays light.
-const loadHoverCard = () => import('./SidebarSessionHoverCard');
-const SidebarSessionHoverCard = lazy(async () => {
-  const module = await loadHoverCard();
-  return { default: module.SidebarSessionHoverCard };
-});
+const loadHoverCard = named(() => import('./SidebarSessionHoverCard'), 'SidebarSessionHoverCard');
+const SidebarSessionHoverCard = lazy(loadHoverCard);
 
-const AutomationSessionBadge = lazy(async () => {
-  const module = await import('../features/automations/AutomationSessionBadge');
-  return { default: module.AutomationSessionBadge };
-});
+const AutomationSessionBadge = lazy(
+  named(() => import('../features/automations/AutomationSessionBadge'), 'AutomationSessionBadge'),
+);
 
 // Row controls are bare icons over the row: hover brightens the glyph instead
 // of adding a filled square on top of the row's own hover tint. The slot lets

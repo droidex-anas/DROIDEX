@@ -25,7 +25,7 @@ const startInput = z.object({
     .max(40)
     .optional()
     .describe(
-      "A saved teammate's name from session_list. Its own model, autonomy and report_back apply. Give model, effort or harness when the user named one for this task. One whose model is auto runs on the usual one for its work, so also give model and effort when this task is clearly smaller or harder than that, after reading modelGuide in check_limits. To go on with one you already started, use session_send.",
+      "A saved teammate's name from session_list. It runs on its own model and autonomy, and the user sees its answer here directly. Give model or harness when the user named one for this task; on Auto it starts at medium and you can ask for less on small work or up to high when it pays off (a deep review, a hard bug). To ask or tell it something, or to go on with a chat you started, use session_send.",
     ),
   harness: z.enum(PROVIDER_KINDS).optional().describe("Default: this chat's harness."),
   profile: z
@@ -85,7 +85,7 @@ const outsideStartInput = startInput.omit({ teammate: true }).extend({
 export function sessionStartTool(appSessionId: () => string, chats: SpawnedChats) {
   return sessionTool(
     'session_start',
-    "Start a separate sidebar chat for a decided task at this chat's autonomy, or a saved teammate at its own. For a task that needs a workspace, use this chat's folder or choose an absolute path from session_list's workspaceFolders. Ask it to report_back or use session_read. Pending reports survive a restart.",
+    "Start a separate sidebar chat for a decided task at this chat's autonomy, or a saved teammate at its own. With teammate it is for a piece of work that needs its own folder or runs beside others; to ask or tell a teammate something, use session_send with its name. For a task that needs a workspace, use this chat's folder or choose an absolute path from session_list's workspaceFolders. Ask it to report_back or use session_read. Pending reports survive a restart.",
     startInput,
     (input) => chats.start(appSessionId(), input),
   );

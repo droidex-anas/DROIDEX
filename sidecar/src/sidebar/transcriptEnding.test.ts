@@ -30,6 +30,12 @@ test("a stored transcript ends with its last turn's final reply", () => {
     event('text', 'The final answer'),
   ];
   assert.deepEqual(transcriptEnding(answered), { reply: 'The final answer', last: 'reply' });
+  const wroteOn = [
+    ...answered,
+    event('text', 'One more thing', { author: 'user', steered: true }),
+    event('text', 'That too'),
+  ];
+  assert.equal(transcriptEnding(wroteOn).reply, 'The final answer\n\nThat too');
   // A prompt still waiting on its reply shows no reply from an earlier turn.
   assert.deepEqual(
     transcriptEnding([...answered, event('text', 'And then?', { author: 'user' })]),

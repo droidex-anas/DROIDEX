@@ -368,7 +368,7 @@ export function AutomationEditor({
             {isDelivery
               ? 'Sends once, after any active turn finishes. Delivered means the conversation accepted the prompt, not that the agent finished its work. Attachments are saved copies.'
               : teammateId
-                ? `Every run is one of ${teammate?.name ?? 'the teammate'}’s jobs, on its own model, autonomy, instructions and memory.`
+                ? `${teammate?.name ?? 'The teammate'} does every run, and its answer comes as a message from it.`
                 : 'Every run opens as a background chat. Open it here to follow its progress.'}{' '}
             If DROIDEX is asleep or closed at the scheduled time, it catches up when available
             again.

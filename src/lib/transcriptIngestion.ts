@@ -117,14 +117,8 @@ export function ingestTranscriptEvents(
               text: textTarget.text,
               textUpdate: event.textUpdate,
               endTs: event.endTs ?? event.ts,
-              ...(event.forkPointId ? { forkPointId: event.forkPointId } : {}),
             }
-          : appendTranscriptText(
-              textTarget.previous,
-              textTarget.text,
-              event.endTs ?? event.ts,
-              event.forkPointId,
-            );
+          : appendTranscriptText(textTarget.previous, textTarget.text, event.endTs ?? event.ts);
       events = replaceChunkedSequenceAt(events, textTarget.index, merged);
       indexes = replaceIndexedEvent(indexes, textTarget.previous, merged, writableIndexes);
       recordChange(textTarget.index);
@@ -621,6 +615,7 @@ function textMergeTarget(
       ? textMessageKey(previous) === messageKey
       : previous.sourceSessionId === next.sourceSessionId) &&
     previous.textUpdate?.messageId === next.textUpdate?.messageId &&
+    (!next.forkPointId || next.forkPointId === previous.forkPointId) &&
     previous.author === next.author &&
     (next.kind === 'text' || next.kind === 'thinking') &&
     typeof next.text === 'string' &&

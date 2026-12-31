@@ -542,6 +542,9 @@ function storedStarter(value: unknown): Pick<SessionSummary, 'startedBy'> {
           ...('teammateId' in starter && typeof starter.teammateId === 'string'
             ? { teammateId: starter.teammateId }
             : {}),
+          ...('handoffs' in starter && typeof starter.handoffs === 'number'
+            ? { handoffs: starter.handoffs }
+            : {}),
           ...('pullRequest' in starter && typeof starter.pullRequest === 'string'
             ? { pullRequest: starter.pullRequest }
             : {}),

@@ -7,13 +7,14 @@ import { droidexHistoryDir } from '../droidexPaths.js';
 import { errMsg } from '../errors.js';
 import { writeFileAtomically } from '../projects/atomicWrite.js';
 import { paragraphs } from '../toolGuide.js';
-import { PRESETS } from './presets.js';
 
 const FIRST_LINE = 'These are your current instructions. They replace earlier ones.';
+const SHARED_INSTRUCTIONS =
+  'Decide small things yourself and state your assumptions. session_list shows every chat you are working in; check it before saying what you are working on.';
 const COMMON_INSTRUCTIONS =
-  "Decide small things yourself and say what you assumed. Don't use a question tool. If you can't go on, end your answer with the question. Your last message is your answer and goes back by itself: begin with the result, keep it under 3,000 characters, and say which commit or state you checked. Put pictures in the folder DROIDEX gives you for outputs and name each by its full path.";
+  "Don't use a question tool; if blocked, end with the question. Your last message goes back as your answer: result first, and short, naming the commit or state you checked. Save pictures to DROIDEX's outputs folder and name each full path.";
 const OWN_COMMON_INSTRUCTIONS =
-  'This is your own conversation with the user. You have no folder here: work in the one they name, and session_list lists theirs. Jobs other chats gave you are chats of their own: session_list marks them with your name, and session_read tells you how one went. What they want done on a schedule you set up at once with automation_create, and each run is a job of yours, listed beside this chat. Decide small things yourself and say what you assumed. Answer like a text message, with the result first.';
+  'This is your own conversation. You have no folder here: when asked about "my changes" or "this project", take the folder the user worked in last from session_list (workspaceFolders) and go ahead; if none, ask which folder, and never name your own chat\'s folder. When you start report_back chats for a message from another chat, your answer goes back after they finish; session_read checks your jobs. Each scheduled run is a job beside this chat. Reply like a text message: result first, and short.';
 
 /** The user's saved teammates, in teammates.json. */
 export class TeammateStore {
@@ -26,14 +27,16 @@ export class TeammateStore {
     return this.load();
   }
 
-  byId(id: string): Teammate | undefined {
-    return this.load().find((item) => item.id === id);
+  byId(id: string | undefined): Teammate | undefined {
+    return id === undefined ? undefined : this.load().find((item) => item.id === id);
   }
 
   byName(name: string): Teammate | undefined {
-    const key = name.trim().toLowerCase();
+    const key = name.trim().replace(/^@/, '').toLowerCase();
     return this.load().find((item) => item.name.toLowerCase() === key);
   }
+
+  readonly has = (name: string): boolean => this.byName(name) !== undefined;
 
   /** The teammate an agent asked for, or an error that tells it who there is. */
   named(name: string): Teammate {
@@ -50,20 +53,28 @@ export class TeammateStore {
   instructionsFor(id: string, own?: boolean, memory?: string): string | undefined {
     const teammate = this.byId(id);
     if (!teammate) return undefined;
-    const common = own ? OWN_COMMON_INSTRUCTIONS : COMMON_INSTRUCTIONS;
-    return paragraphs([FIRST_LINE, teammate.instructions, memory ?? '', common].join('\n')).join(
-      '\n',
-    );
+    const about = teammate.about.trim();
+    const who = about ? `You are ${teammate.name}. ${about}` : `You are ${teammate.name}.`;
+    const common = `${own ? OWN_COMMON_INSTRUCTIONS : COMMON_INSTRUCTIONS} ${SHARED_INSTRUCTIONS}`;
+    return paragraphs(
+      [FIRST_LINE, who, common, memory ?? '', teammate.instructions].join('\n'),
+    ).join('\n');
+  }
+
+  /** The teammate as it would be saved, or an error that says why it cannot be. */
+  checked(input: Teammate, among: readonly Teammate[] = this.load()): Teammate {
+    const { success, data, error } = teammateSchema.safeParse(input);
+    if (!success) throw new Error(error.issues.map(({ message }) => message).join(' '));
+    const key = data.name.toLowerCase();
+    if (among.some((item) => item.id !== data.id && item.name.toLowerCase() === key))
+      throw new Error(`A teammate named "${data.name}" already exists.`);
+    return data;
   }
 
   /** `previous` is what this write replaced, whatever else was being saved. */
   save(input: Teammate): Promise<{ previous?: Teammate; saved: Teammate }> {
     return this.mutate((current) => {
-      const parsed = teammateSchema.parse(input);
-      const key = parsed.name.toLowerCase();
-      if (current.some((item) => item.id !== parsed.id && item.name.toLowerCase() === key)) {
-        throw new Error(`A teammate named "${parsed.name}" already exists.`);
-      }
+      const parsed = this.checked(input, current);
       const previous = current.find((item) => item.id === parsed.id);
       const next = previous
         ? current.map((item) => (item.id === parsed.id ? parsed : item))
@@ -107,7 +118,7 @@ export class TeammateStore {
           console.error(`Could not read teammates file: ${errMsg(error)}`);
         }
       }
-      this.items = [...PRESETS];
+      this.items = [];
     }
     return this.items;
   }

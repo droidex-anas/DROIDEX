@@ -7,7 +7,7 @@ export function modelAnswersTo(model: ModelInfo, wanted: string): boolean {
 }
 
 /** What two spellings of one name share. */
-export function modelKey(value: string): string {
+function modelKey(value: string): string {
   return value
     .replace(/^custom:/, '')
     .replace(/\[.*$/, '')

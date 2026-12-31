@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { bot } from '../../features/bot/bot';
 import { isChatSeen, openChat } from '../../hooks/useFinishNotifications';
 import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
+import { TeammateFace } from '../../features/teammates/TeammateFace';
 import { notify } from '../../lib/desktop';
 import { isAppInForeground } from '../../lib/appFocus';
 import { loadFinishNotificationSettings, noticePlace } from '../../lib/finishNotifications';
@@ -52,12 +53,13 @@ export function BotNewsTeller({ cards }: { cards: boolean }) {
         isChatSeen(store.getState(), BOT_CHAT),
         isAppInForeground(),
       );
-      const { name } = readBotStatus();
+      const { from } = news;
+      const name = from?.name ?? readBotStatus().name;
       if (place === 'card') {
         if (!cards) return;
         pushChatCard(name, {
           appSessionId: BOT_CHAT,
-          from: { face: <Face /> },
+          from: { face: from ? <TeammateFace look={from.look} size={40} /> : <Face /> },
           body: news.body,
           ...(news.needsYou ? { status: 'input' as const } : {}),
           open: () => {
@@ -68,7 +70,7 @@ export function BotNewsTeller({ cards }: { cards: boolean }) {
         notify(name, news.body, {
           silent: !settings.playSound,
           appSessionId: BOT_CHAT,
-          picture: picture.current,
+          picture: from ? undefined : picture.current,
         }).catch(() => undefined);
       }
     });

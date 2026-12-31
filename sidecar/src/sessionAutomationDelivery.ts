@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { AutomationDeliveryReceipt } from './automations/types.js';
+import type { TurnReport } from './PrimaryTurnState.js';
 import type {
   LiveSession,
   ScheduledTurnOptions,
@@ -31,7 +32,7 @@ export interface ScheduledTurnDelivery {
   isCurrent: () => boolean;
   /** True once a Stop landed for the target chat after this delivery began. */
   wasStopped?: () => boolean;
-  accepted: () => void;
+  accepted: (turn?: TurnReport) => void;
   /** 'stale' and 'failed' decline dispatch; 'stopped' declines because a Stop
       landed before dispatch (cancels receipted deliveries, reports target busy
       to ordinary callers unless they withdrew); 'unknown' requires review
@@ -184,6 +185,7 @@ export async function dispatchTurn(
 ): Promise<AutomationDeliveryReceipt> {
   type DispatchOutcome = 'accepted' | 'stale' | 'failed' | 'stopped' | 'unknown';
   let acknowledge: (outcome: DispatchOutcome) => void = () => undefined;
+  let turn: TurnReport | undefined;
   const acknowledgement = new Promise<DispatchOutcome>((resolve) => {
     acknowledge = resolve;
   });
@@ -192,7 +194,8 @@ export async function dispatchTurn(
     ...(deliveryId ? { deliveryId } : {}),
     isCurrent: turnIsCurrent,
     ...(wasStopped ? { wasStopped } : {}),
-    accepted: () => {
+    accepted: (by) => {
+      turn = by;
       acknowledge('accepted');
     },
     declined: (reason) => {
@@ -208,7 +211,7 @@ export async function dispatchTurn(
     },
   );
   const outcome = await acknowledgement;
-  if (outcome === 'accepted') return { status: 'accepted', settled };
+  if (outcome === 'accepted') return { status: 'accepted', settled, turn };
   if (outcome === 'stopped')
     return deliveryId || !isCurrent()
       ? { status: 'cancelled' }

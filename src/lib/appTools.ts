@@ -62,7 +62,7 @@ export function taggedConnector({ filePath }: SkillInfo): string | null {
   return filePath.startsWith(CONNECTOR_SCHEME) ? filePath.slice(CONNECTOR_SCHEME.length) : null;
 }
 
-/** A saved teammate, tagged in a prompt so that the agent starts it for the work. */
+/** A saved teammate, tagged in a prompt so that the agent passes the words on to it. */
 export function teammateTag({ name, about }: Pick<Teammate, 'name' | 'about'>): SkillInfo {
   return appTool(name, about, `teammate/${name}`);
 }
@@ -79,7 +79,8 @@ const plainName = (label: string) => label.replace(/["'`@\s]+/g, ' ').trim();
 // and line breaks, which would stop the sidecar from reading an app permission
 // in the same message.
 function requestFor(row: SkillInfo): string {
-  if (taggedTeammate(row) !== null) return `Use the teammate ${row.name} (session_start) for this.`;
+  if (taggedTeammate(row) !== null)
+    return `Message for the teammate ${row.name} (session_send with sessionId ${row.name}, not a chat id).`;
   const connector = taggedConnector(row);
   if (connector === null) {
     return `Use the DROIDEX ${row.name} tools (droidex-${row.name.toLowerCase()}) for this.`;
@@ -91,7 +92,7 @@ function requestFor(row: SkillInfo): string {
 }
 const CONNECTOR_REQUEST =
   /^Use the connected (.+?) tools \(([\w.-]+)(?:, ([\w.-]+))?\) for this\.\s*/;
-const TEAMMATE_REQUEST = /^Use the teammate (\S+) \(session_start\) for this\.\s*/;
+const TEAMMATE_REQUEST = /^Message for the teammate (\S+) \([^)]*\)\.\s*/;
 
 // A harness reads a command only at the start of a prompt, so a request follows it.
 function splitCommand(text: string): [command: string, rest: string] {
@@ -110,8 +111,12 @@ export function promptTextWithTools(text: string, rows: SkillInfo[]): string {
   return [command.trim(), ...requests, rest].filter(Boolean).join(' ');
 }
 
-/** Takes the tags back out: the user's own words and the tools they tagged. */
-export function promptTools(text: string): { text: string; tools: SkillInfo[] } {
+/** Takes the tags back out: the user's own words, the tools they tagged and the teammates their words name. */
+export function promptTools(text: string): {
+  text: string;
+  tools: SkillInfo[];
+  teammates: string[];
+} {
   const [command, words] = splitCommand(text);
   let rest = words;
   const tools = APP_TOOLS.filter((tool) => {
@@ -120,13 +125,16 @@ export function promptTools(text: string): { text: string; tools: SkillInfo[] } 
     rest = rest.slice(request.length).trimStart();
     return true;
   });
-  const take = (request: RegExp, tagOf: (found: RegExpExecArray) => SkillInfo) => {
+  const teammates: string[] = [];
+  const take = (request: RegExp, add: (found: RegExpExecArray) => unknown) => {
     for (let found = request.exec(rest); found; found = request.exec(rest)) {
-      tools.push(tagOf(found));
+      add(found);
       rest = rest.slice(found[0].length);
     }
   };
-  take(CONNECTOR_REQUEST, ([, label, name, host]) => connectorTag({ label, name, host }));
-  take(TEAMMATE_REQUEST, ([, name]) => teammateTag({ name, about: '' }));
-  return { text: tools.length > 0 ? command + rest : text, tools };
+  take(CONNECTOR_REQUEST, ([, label, name, host]) =>
+    tools.push(connectorTag({ label, name, host })),
+  );
+  take(TEAMMATE_REQUEST, ([, name]) => teammates.push(name));
+  return { text: rest === words ? text : command + rest, tools, teammates };
 }

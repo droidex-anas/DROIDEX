@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, type PointerEvent, type ReactNode } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
-import type { BotSnapshot } from '@droidex/protocol';
+import { addressees, type BotSnapshot } from '@droidex/protocol';
 import { bot, useBot } from '../../../features/bot/bot';
+import { useTeammates } from '../../../features/teammates/client';
 import { useComposerFileDrop } from '../../../hooks/useComposerFileDrop';
 import { useWidth } from '../../../hooks/useWidth';
 import { toast } from '../../../lib/toast';
@@ -122,19 +123,29 @@ function Conversation({
   const doing = useBot(doingOf);
   const page = useOpenPage(snapshot.home.activeAppSessionId);
   const app = inApp?.since ?? null;
-  const { activity: jobs, decisions } = snapshot;
+  const teammates = useTeammates((all) => all.teammates);
+  const { activity: jobs, decisions, home } = snapshot;
   const entries = useMemo(
     () =>
       threadEntries({
-        messages: [...saved, ...sending],
+        // One on its way says already whom it is for, so nothing moves once it is saved.
+        messages: [
+          ...saved,
+          ...sending.map((one) => {
+            if (one.kind !== 'user') return one;
+            const to = addressees(one.text, teammates).map(({ id }) => id);
+            return to.length > 0 ? { ...one, to } : one;
+          }),
+        ],
         jobs,
         decisions,
         settled,
         page,
         app,
+        atWork: teammates.filter(({ id }) => home.teammates?.includes(id)),
         doing,
       }),
-    [saved, sending, jobs, decisions, settled, page, app, doing],
+    [saved, sending, jobs, decisions, settled, page, app, home.teammates, teammates, doing],
   );
 
   // Left from under them, such as by a notification, neither waits for your return.
@@ -177,7 +188,7 @@ function Conversation({
           {/* The chat runs up under the bot's face and fades out before the window's edge. */}
           <div
             aria-hidden="true"
-            className="bot-face-fade pointer-events-none absolute inset-x-0 top-0 z-10 h-32 bg-gradient-to-b from-bg from-50% to-transparent"
+            className="bot-face-fade pointer-events-none absolute inset-x-0 top-0 z-10 h-32 bg-gradient-to-b from-bg from-75% to-transparent"
           />
           {/* The rest is here before you meet, behind the welcome, so the bot's
               flight from there to here has nothing else to wait for. */}

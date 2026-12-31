@@ -1,21 +1,21 @@
-import { lazy, Suspense, useLayoutEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import {
   continuesIn,
   type ProviderKind,
   type SessionSummary,
   type Teammate,
+  type TranscriptEvent,
 } from '@droidex/protocol';
 import PromptInput, { type ChatStart } from '../../components/PromptInput';
-import { WorkingIndicator } from '../../components/transcript/primitives';
-import { UserBubble } from '../../components/transcript/UserBubble';
+import { isToolsStatus } from '../../components/transcript/chatNoticeText';
 import {
-  shallowEqual,
   useStoreApi,
   useStoreDispatch,
   useStoreSelector,
   type AppState,
 } from '../../hooks/useStore';
 import { isAppTool } from '../../lib/appTools';
+import { bridge } from '../../lib/bridge';
 import { sessionIsLive } from '../../lib/sessions';
 import {
   composerDraftIsEmpty,
@@ -28,17 +28,28 @@ import { stagedLibraryArtifacts, stageLibraryArtifacts } from '../library/staged
 import { LeadSwitch } from '../projects/LeadSwitch';
 import { readToStart, shownTranscripts } from '../projects/projectFeed';
 import { SessionFeed, type FeedNote, type FeedPart } from '../projects/SessionFeed';
-import { ChatReply } from './ChatReply';
+import { useAutomationSnapshot } from '../automations/client';
+import { AutomationMessage, type Run } from './AutomationMessage';
 import { changeTeammate, startConversation, useChoice, useTeammates } from './client';
 import { NamedFace } from './NamedFace';
 import { TeammateBubble } from './TeammateBubble';
 import { runsOn, TeammateModelChip } from './TeammateModelChip';
+import { failedStarts } from './teammateNews';
+import { useRead } from './useRead';
+import { useStanding } from './useStanding';
 import { useTeammateChats } from './useTeammateChats';
 
 const NeedsYouList = lazy(() => import('../../components/NeedsYouList'));
 
 // The app's reading frame, with room at its side for the teammate's face.
 export const COLUMN = 'mx-auto w-full max-w-4xl px-12';
+
+const STOPPED = (
+  <p className="flex h-4 select-none items-center pl-3.5 text-caption text-muted">Stopped</p>
+);
+
+/** A message nothing was heard of for this long is not on its way. */
+const GIVES_UP_MS = 60_000;
 
 /**
  * The lasting conversation with a teammate. It is one ordinary chat, opened by
@@ -54,7 +65,7 @@ export function Conversation({
 }) {
   const { getState } = useStoreApi();
   const dispatch = useStoreDispatch();
-  const { own, jobs } = useTeammateChats(teammate.id);
+  const { own, runs } = useTeammateChats(teammate.id);
   const chat = own.at(-1);
   const current = chat && continuesIn(teammate, chat) ? chat : undefined;
   const live = chat !== undefined && sessionIsLive(chat);
@@ -76,14 +87,17 @@ export function Conversation({
       ),
     [own, seenAtFirst],
   );
-  const cards = useJobCards(jobs, parts);
   const choice = useChoice(teammate, current !== undefined);
   const provider = useStoreSelector((state) => runsOn(state, teammate.ai, choice).provider);
-  const { start, sent } = useStart(teammate, provider);
+  const waits = useWaits(chat?.appSessionId, live);
+  const { start, sent } = useStart(teammate, provider, waits);
+  const working = live || start.starting;
+  const { status } = useStanding(chat);
+  const notes = useNotes(teammate.id, runs, parts, !working && status === 'stopped');
   const quiet = useStoreSelector(
     (state) =>
       !sent &&
-      jobs.length === 0 &&
+      notes.length === 0 &&
       isWhole(state, parts) &&
       own.every(({ appSessionId }) => !eventsOf(state, appSessionId)?.length),
   );
@@ -91,8 +105,12 @@ export function Conversation({
   // Only the chat its next message goes to has a composer, so what waits in
   // another one's comes along.
   const currentId = current?.appSessionId;
+  const fresh: ComposerDraftKey = `teammate:${teammate.id}`;
+  // Its box turns to that chat together with the draft, so what is being typed keeps its caret.
+  const isDraftThere = useStoreSelector(({ composerDrafts }) =>
+    composerDraftIsEmpty(composerDrafts[fresh] ?? EMPTY_COMPOSER_DRAFT),
+  );
   useLayoutEffect(() => {
-    const fresh: ComposerDraftKey = `teammate:${teammate.id}`;
     const to: ComposerDraftKey = currentId ? `chat:${currentId}` : fresh;
     const move = (from: ComposerDraftKey, isLeftHarness: boolean) => {
       const left = getState().composerDrafts[from];
@@ -109,7 +127,7 @@ export function Conversation({
       if (currentId)
         dispatch({ type: 'MOVE_QUEUE', fromAppSessionId: appSessionId, toAppSessionId: currentId });
     }
-  }, [own, teammate.id, currentId, dispatch, getState]);
+  }, [own, fresh, currentId, isDraftThere, dispatch, getState]);
 
   return (
     <section
@@ -119,33 +137,25 @@ export function Conversation({
       {/* The chat runs up under its face and fades out before the window's edge. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 z-10 h-32 bg-gradient-to-b from-bg from-50% to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 z-10 h-32 bg-gradient-to-b from-bg from-75% to-transparent"
       />
-      <NamedFace teammate={teammate} mood={live ? 'working' : 'idle'} onClick={onSettings} />
+      <NamedFace teammate={teammate} mood={working ? 'working' : 'idle'} onClick={onSettings} />
       <SessionFeed
         parts={parts}
-        live={live}
+        live={working}
+        opening={sent}
         cwd={chat?.cwd}
         className={`${COLUMN} min-w-0 pb-6 pt-32`}
         empty=""
         bubble={TeammateBubble}
-        notes={cards}
+        notes={notes}
+        hides={isToolsNote}
         tail={
-          <>
-            {sent && (
-              <div className="mx-auto flex w-full max-w-transcript flex-col gap-6 pt-2">
-                <div className="prompt-enter">
-                  <UserBubble event={sent} />
-                </div>
-                <WorkingIndicator />
-              </div>
-            )}
-            <Suspense fallback={null}>
-              {own.map(({ appSessionId }) => (
-                <NeedsYouList key={appSessionId} parentAppSessionId={appSessionId} />
-              ))}
-            </Suspense>
-          </>
+          <Suspense fallback={null}>
+            {own.map(({ appSessionId }) => (
+              <NeedsYouList key={appSessionId} parentAppSessionId={appSessionId} />
+            ))}
+          </Suspense>
         }
       />
       {quiet && (
@@ -156,7 +166,7 @@ export function Conversation({
       )}
       <div className="shrink-0 pb-2">
         <PromptInput
-          appSessionId={currentId ?? null}
+          appSessionId={currentId && isDraftThere ? currentId : null}
           start={start}
           placeholder={`Message ${teammate.name}`}
           messaging
@@ -168,22 +178,39 @@ export function Conversation({
 }
 
 /** What its message box needs to open the conversation, and the message that is doing so. */
-function useStart(teammate: Teammate, provider: ProviderKind) {
+function useStart(teammate: Teammate, provider: ProviderKind, waits: boolean) {
   const { getState } = useStoreApi();
   const dispatch = useStoreDispatch();
   const clientRef = useTeammates(({ starts }) => starts[teammate.id]);
-  const sent = useStoreSelector((state) =>
+  const pending = useStoreSelector((state) =>
     clientRef ? state.pendingCompose[clientRef] : undefined,
+  );
+  const sent = useMemo(
+    (): TranscriptEvent | undefined =>
+      pending && {
+        id: 'sent',
+        appSessionId: '',
+        sourceSessionId: 'user',
+        role: 'primary',
+        ts: Date.now(),
+        kind: 'text',
+        author: 'user',
+        text: pending.text,
+        skills: pending.skills,
+        files: pending.files,
+      },
+    [pending],
   );
   const draftKey: ComposerDraftKey = `teammate:${teammate.id}`;
   const start: ChatStart = {
     draftKey,
+    teammate: teammate.name,
     provider,
     autonomy: teammate.autonomy,
     onAutonomy: (autonomy) => {
       void changeTeammate({ ...teammate, autonomy });
     },
-    starting: sent !== undefined,
+    starting: waits || sent !== undefined,
     send: () => {
       const draft = getState().composerDrafts[draftKey];
       const libraryFiles = stagedLibraryArtifacts(draftKey);
@@ -197,6 +224,43 @@ function useStart(teammate: Teammate, provider: ProviderKind) {
     },
   };
   return { start, sent };
+}
+
+/**
+ * From a message to a chat until its turn runs, which is a moment later. Without it
+ * the chat would settle in between, and its last lines would drop and come back.
+ */
+function useWaits(id: string | undefined, live: boolean): boolean {
+  const [openedAt] = useState(Date.now);
+  const [taken, setTaken] = useState<string>();
+  const asked = useStoreSelector((state) => {
+    const last = id ? eventsOf(state, id)?.at(-1) : undefined;
+    return last?.kind === 'text' && last.author === 'user' && last.ts > openedAt
+      ? last.id
+      : undefined;
+  });
+  if (live && asked !== taken) setTaken(asked);
+  const waits = asked !== undefined && asked !== taken;
+  useEffect(() => {
+    if (!waits) return;
+    const settle = () => {
+      setTaken(asked);
+    };
+    const timer = window.setTimeout(settle, GIVES_UP_MS);
+    const stops = [
+      bridge.subscribe((event) => {
+        if (event.type === 'error' && event.appSessionId === id) settle();
+      }),
+      bridge.subscribeRuntimeReplaced(settle),
+    ];
+    return () => {
+      window.clearTimeout(timer);
+      stops.forEach((stop) => {
+        stop();
+      });
+    };
+  }, [waits, asked, id]);
+  return waits;
 }
 
 /** What was left unsent goes before the draft. */
@@ -213,55 +277,75 @@ const withDraft =
     nextSequence: Math.max(left.nextSequence, draft.nextSequence),
   });
 
-/** Something it did for another chat. */
-function Job({ job }: { job: SessionSummary }) {
-  return (
-    <div className="mx-auto flex w-full max-w-transcript pb-2">
-      <ChatReply chat={job} />
-    </div>
-  );
-}
-
-/** Its latest jobs, each where the conversation was when it began. */
-function useJobCards(jobs: readonly SessionSummary[], parts: readonly FeedPart[]): FeedNote[] {
-  const places = useStoreSelector((state) => placesOf(state, jobs, parts), shallowEqual);
-  return useMemo(
-    () =>
-      jobs.flatMap((job): FeedNote[] =>
-        job.appSessionId in places
-          ? [
-              {
-                key: job.appSessionId,
-                after: places[job.appSessionId],
-                node: <Job job={job} />,
-              },
-            ]
-          : [],
-      ),
-    [jobs, places],
-  );
-}
-
-/** The event each job began after. One from before the loaded history has no place yet. */
-function placesOf(
-  state: AppState,
-  jobs: readonly SessionSummary[],
+/**
+ * What its automations came to, each where the conversation was when it started. Of one that
+ * ran again with nothing said in between only the newest answer shows. Before them, that you
+ * stopped its last turn.
+ */
+function useNotes(
+  teammateId: string,
+  chats: readonly SessionSummary[],
   parts: readonly FeedPart[],
-): Record<string, string | undefined> {
-  const whole = isWhole(state, parts);
-  // Only what the feed shows: an earlier chat it still waits for has no row to stand after.
-  const chats = Object.values(shownTranscripts(state, parts)).reverse();
-  const places: Record<string, string | undefined> = {};
-  for (const { appSessionId, createdAt } of jobs) {
-    let after: string | undefined;
-    for (const events of chats) {
-      if (!events?.length || events[0].ts > createdAt) continue;
-      after = events.findLast(({ ts }) => ts <= createdAt)?.id;
-      if (after) break;
+  stopped: boolean,
+): FeedNote[] {
+  const { runs } = useAutomationSnapshot();
+  useRead(chats.map(({ appSessionId }) => appSessionId));
+  const said = useStoreSelector((state) => promptsOf(state, parts), sameEvents);
+  const from = useStoreSelector((state) => readFrom(state, parts));
+  return useMemo(() => {
+    const started: Run[] = [
+      ...chats.map((chat) => ({
+        title: chat.title,
+        at: chat.createdAt,
+        chat,
+        error: runs.find(({ appSessionId }) => appSessionId === chat.appSessionId)?.error,
+      })),
+      ...failedStarts(runs, teammateId).map(({ automation, requestedAt, error }) => ({
+        title: automation.title,
+        at: requestedAt,
+        error,
+      })),
+    ];
+    const messages = new Map<
+      string,
+      { after: string | undefined; run: Run; before: SessionSummary | undefined }
+    >();
+    for (const run of started.sort((one, other) => one.at - other.at)) {
+      if (run.at < from) continue;
+      const after = said.findLast(({ ts }) => ts <= run.at)?.id;
+      const key = `${after ?? ''} ${run.title}`;
+      const before = messages.get(key)?.run.chat;
+      messages.delete(key);
+      messages.set(key, { after, run, before });
     }
-    if (after || whole) places[appSessionId] = after;
-  }
-  return places;
+    const last = said.at(-1)?.id;
+    return [
+      ...(stopped && last ? [{ key: 'stopped', after: last, node: STOPPED }] : []),
+      ...[...messages].map(([key, { after, run, before }]) => ({
+        key,
+        after,
+        node: <AutomationMessage run={run} before={before} />,
+      })),
+    ];
+  }, [teammateId, chats, runs, said, from, stopped]);
+}
+
+/** What the user said in the chats the feed shows, oldest first. */
+function promptsOf(state: AppState, parts: readonly FeedPart[]): TranscriptEvent[] {
+  return Object.values(shownTranscripts(state, parts)).flatMap(
+    (events) => events?.filter(({ kind, author }) => kind === 'text' && author === 'user') ?? [],
+  );
+}
+
+function sameEvents(left: readonly TranscriptEvent[], right: readonly TranscriptEvent[]) {
+  return left.length === right.length && left.every((event, index) => event === right[index]);
+}
+
+/** Since when the feed shows all there was: its first message once that is loaded, or nothing yet. */
+function readFrom(state: AppState, parts: readonly FeedPart[]): number {
+  if (isWhole(state, parts)) return 0;
+  const events = Object.values(shownTranscripts(state, parts)).find((shown) => shown?.length);
+  return events?.[0].ts ?? Infinity;
 }
 
 /** Every chat of the conversation is loaded back to its first message. */
@@ -275,6 +359,10 @@ function isWhole(state: AppState, parts: readonly FeedPart[]): boolean {
     }),
   );
 }
+
+/** Which of the user's tools did not start says nothing about what they talk of here. */
+const isToolsNote = ({ kind, text = '' }: TranscriptEvent) =>
+  kind === 'status' && isToolsStatus(text);
 
 const eventsOf = ({ transcripts }: AppState, id: string) =>
   Object.hasOwn(transcripts, id) ? transcripts[id] : undefined;

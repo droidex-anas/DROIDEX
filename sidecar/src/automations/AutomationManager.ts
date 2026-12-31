@@ -3,17 +3,18 @@ import { AutomationDeliveries, type DeliverAutomationMessage } from './automatio
 import { automationCommandSchema } from '@droidex/protocol/wire';
 import { join } from 'node:path';
 import { errMsg } from '../errors.js';
-import type {
-  ServerEvent,
-  Automation,
-  AutomationBridgeCommand,
-  AutomationBridgeEvent,
-  AutomationInput,
-  AutomationPatch,
-  AutomationProposal,
-  AutomationReasoningEffort,
-  AutomationRun,
-  AutomationSnapshot,
+import {
+  automationTeammateId,
+  type ServerEvent,
+  type Automation,
+  type AutomationBridgeCommand,
+  type AutomationBridgeEvent,
+  type AutomationInput,
+  type AutomationPatch,
+  type AutomationProposal,
+  type AutomationReasoningEffort,
+  type AutomationRun,
+  type AutomationSnapshot,
 } from '@droidex/protocol';
 import type { TeammateStore } from '../teammates/TeammateStore.js';
 import { AutomationCatalog } from './automationCatalog.js';
@@ -49,7 +50,7 @@ interface AutomationManagerOptions {
   dataDir: string;
   emit: (event: AutomationBridgeEvent) => void;
   launchSession: (command: SessionCreateCommand, teammateId: string | undefined) => Promise<void>;
-  teammates: Pick<TeammateStore, 'byId' | 'named'>;
+  teammates: Pick<TeammateStore, 'byId' | 'has' | 'named'>;
   deliverMessage?: DeliverAutomationMessage;
   closeSession?: (appSessionId: string) => Promise<void>;
   prepareWorkspace?: AutomationWorkspacePreparer;
@@ -259,6 +260,22 @@ export class AutomationManager {
       }
       this.catalog.discard(id);
       this.proposals.unlinkAutomation(id, this.now());
+    });
+  }
+
+  /** Removes every automation assigned to a deleted teammate. */
+  async removeForTeammate(teammateId: string): Promise<void> {
+    await this.ready;
+    await this.commit(() => {
+      const ids = this.store.automations
+        .filter((automation) => automationTeammateId(automation.target) === teammateId)
+        .map((automation) => automation.id);
+      if (ids.length === 0) return;
+      const now = this.now();
+      for (const id of ids) {
+        this.catalog.discard(id);
+        this.proposals.unlinkAutomation(id, now);
+      }
     });
   }
 

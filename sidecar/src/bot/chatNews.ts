@@ -1,4 +1,4 @@
-import type { ServerEvent } from '@droidex/protocol';
+import { ownTeammateId, type ServerEvent } from '@droidex/protocol';
 import { clip } from '../clipText.js';
 import { gateAsk, type ProjectService } from '../projects/ProjectService.js';
 import type { SessionManager } from '../SessionManager.js';
@@ -279,9 +279,11 @@ export function chatNewsHost(
     const { title, status, label, permission, question } = chat;
     const subject = `Chat "${title}" (${id})`;
     if (status === 'ready') {
-      const starter = manager.sessionSummary(id)?.startedBy;
+      const summary = manager.sessionSummary(id);
+      const starter = summary?.startedBy;
       const reportsElsewhere = starter?.by === 'chat' && starter.reportBack;
-      if (reportsElsewhere && !isAwaited) return undefined;
+      // What a teammate says in its own conversation goes to whoever wrote to it there.
+      if ((reportsElsewhere || ownTeammateId(summary)) && !isAwaited) return undefined;
       // It may wait for an answer beside them, so their work holds nothing back.
       const hasAgents = chats.isWorking(id);
       const state = hasAgents ? 'Its turn ended, its own agents go on' : 'Its turn ended';

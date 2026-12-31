@@ -168,6 +168,15 @@ export class ProjectSessions implements ProjectPort {
     return { session: launch.session, receipt: await receipt };
   }
 
+  /** Opens a chat that waits for its first message, on a runtime another idle one may give up. */
+  async openIdle(chat: Omit<ChatLaunch, 'prompt'>, appSessionId: string): Promise<void> {
+    await this.host.lifecycle.makeAutomaticRuntimeRoom(appSessionId);
+    if (!(await this.launch(chat, '', {}, appSessionId, {})))
+      throw new Error(
+        'DROIDEX already has as many chats open as it opens on its own. Try again once one finishes.',
+      );
+  }
+
   /** Opens a reserved Bot child through the same create-error correlation as Project chats. */
   async createBotChild(
     command: SessionCreateCommand,

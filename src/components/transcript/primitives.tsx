@@ -328,7 +328,9 @@ export function WorkingIndicator({
   const elapsed = useElapsed(startTs, true);
   const suffix = startTs != null && elapsed >= 1000 ? ` ${formatDuration(elapsed)}` : '';
   const cue = (
-    <span className="shimmer-text inline-block min-w-0 break-words text-body-strong tabular-nums">
+    <span
+      className={`shimmer-text inline-block min-w-0 break-words tabular-nums ${Bubble ? 'text-prose' : 'text-body-strong'}`}
+    >
       <span aria-live="polite">{label}</span>
       <span aria-hidden="true">{suffix}…</span>
     </span>

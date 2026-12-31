@@ -452,7 +452,7 @@ function staysTopLevel(
       it.events.some(
         (event) =>
           isAutomationProposalCall(event) ||
-          isSpawnCall(event) ||
+          isSpawnCall(event, it.events) ||
           isTeammateSaveCall(event) ||
           (!updatesFold && isProjectUpdateCall(event)),
       )
@@ -520,7 +520,11 @@ function collapseRun(
       if (reply.steps) foldables.push({ index: i, item: reply.steps });
     } else if (answer?.absorbed.has(i)) {
       if (i === answer.index) survivors.push(answer.message);
-    } else if (staysTopLevel(it, running, update !== undefined, project)) {
+    } else if (
+      staysTopLevel(it, running, update !== undefined, project) ||
+      // It had answered when the user wrote on.
+      (!project && i + 1 < run.length && isSteer(run[i + 1]) && isAnswerCandidate(it, specContent))
+    ) {
       survivors.push(it);
     } else if (it.type === 'message' && isSpecBody(it.event.text, specContent)) {
       // The pinned spec card already shows it.
@@ -551,8 +555,10 @@ function collapseRun(
   // A steer does not end the step, since the running fold moves below it.
   const tail = foldables.at(-1);
   const step =
-    running && tail && run.slice(tail.index + 1).every(isSteer) ? liveStep(tail.item) : undefined;
-  const fold = workedFold(foldKey, [...foldables, ...markers], running, step);
+    running && tail && run.slice(tail.index + 1).every(isSteer)
+      ? (liveStep(tail.item) ?? 'Working')
+      : undefined;
+  const fold = workedFold(foldKey, [...foldables, ...markers], running, step, final);
   // Markers moved into the fold; drop their provisional top-level copies.
   const rest = survivors.filter((it) => !isCompactionMarker(it));
   // Loaded history can open at a steer, which stays above the work it asked for.
@@ -560,7 +566,7 @@ function collapseRun(
   // While the turn runs, its fold sits below the user's latest steer, right
   // above whatever the agent says next.
   if (running) foldAt = rest.findLastIndex(isSteer) + 1;
-  rest.splice(foldAt, 0, fold);
+  rest.splice(foldAt, 0, foldAt < rest.length ? { ...fold, isAbove: true } : fold);
   return rest;
 }
 
@@ -580,9 +586,12 @@ function workedFold(
   entries: { index: number; item: FeedItem }[],
   running: boolean,
   step: string | undefined,
-): FeedItem {
+  /** Counted too, or the time would fall back as the turn ends. */
+  answer: FeedItem | undefined,
+): Extract<FeedItem, { type: 'worked' }> {
   const items = entries.sort((a, b) => a.index - b.index).map((entry) => entry.item);
-  const { start, end } = spanOf(items);
+  const { start } = spanOf(items);
+  const { end } = spanOf(answer ? [...items, answer] : items);
   return {
     type: 'worked',
     key,

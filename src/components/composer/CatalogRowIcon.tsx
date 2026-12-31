@@ -11,6 +11,7 @@ import {
 import { ModelIcon } from '../ModelIcon';
 import { PROVIDER_MARKS } from '../../features/providers/providerIdentity';
 import { ConnectorMark } from '../../features/mcp-servers/connectors/ConnectorMark';
+import { loadTaggedFace } from '../../features/teammates/lazyFaces';
 import { isAppTool, taggedConnector, taggedTeammate } from '../../lib/appTools';
 import { faviconUrl } from '../../lib/linkPresentation';
 import { useToolSourceMark } from '../transcript/toolSourceMark';
@@ -27,7 +28,7 @@ const missingIcons = new Set<string>();
 
 const SLOT = 'h-4 w-4 shrink-0';
 
-const TaggedFace = lazy(() => import('../../features/teammates/TaggedFace'));
+const TaggedFace = lazy(loadTaggedFace);
 
 /** The marks of DROIDEX's own tools, the ones they have everywhere else in the app. */
 const APP_TOOL_ICONS: Record<string, IconComponent> = {

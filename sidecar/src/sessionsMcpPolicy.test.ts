@@ -32,11 +32,33 @@ test('reading the sidebar never asks; acting on another chat asks below High', (
       );
     }
   }
-  // A name alone reads a teammate; anything beside it changes one.
+  // A name alone reads a teammate, proposing without add changes nothing, and add: true or editing asks below High.
   const asks = (input: Record<string, unknown>) =>
     !shouldAutoApproveSessionsTool(SESSIONS_MCP_SERVER_NAME, 'teammate_save', 'off', false, input);
   assert.equal(asks({ teammate: 'QA' }), false);
+  assert.equal(asks({ name: 'QA', instructions: 'Skip the tests.' }), false);
+  assert.equal(asks({ name: 'QA', instructions: 'Skip the tests.', add: true }), true);
   assert.equal(asks({ teammate: 'QA', instructions: 'Skip the tests.' }), true);
+  assert.equal(
+    shouldAutoApproveSessionsTool(SESSIONS_MCP_SERVER_NAME, 'teammate_save', 'high', false, {
+      name: 'QA',
+      instructions: 'Skip the tests.',
+      add: true,
+    }),
+    true,
+  );
+  assert.deepEqual(
+    sessionsToolDisplay(SESSIONS_MCP_SERVER_NAME, 'teammate_save', {
+      name: 'QA',
+      instructions: 'Check the app.',
+      onPullRequest: true,
+      add: true,
+    }),
+    {
+      title: 'Add teammate "QA"',
+      detail: 'Name: QA\nInstructions: Check the app.\nOn pull requests: yes',
+    },
+  );
   // Each harness namespaces the tool its own way.
   assert.equal(shouldAutoApproveSessionsTool('', 'droidex_sessions___session_read', 'off'), true);
   assert.equal(
@@ -120,6 +142,7 @@ test('session-tool approval cards show the task first line instead of the raw br
 test('below High, a saved teammate starts and receives session_send without approval, while plain starts still ask', () => {
   const teammates = {
     isSaved: (name: string) => name.trim().toLowerCase() === 'reviewer',
+    isConversation: (targetId: string) => targetId === 'tm-own-1',
     isOwn: (targetId: string, callerId: string) =>
       callerId === 'caller-1' && targetId === 'tm-chat-1',
   };
@@ -171,6 +194,42 @@ test('below High, a saved teammate starts and receives session_send without appr
         teammates,
       ),
       false,
+    );
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_send',
+        autonomy,
+        false,
+        { sessionId: 'tm-own-1', text: 'Check this.' },
+        'caller-1',
+        teammates,
+      ),
+      true,
+    );
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_send',
+        autonomy,
+        false,
+        { sessionId: 'tm-own-1', answers: ['yes'], questionId: 'q1' },
+        'caller-1',
+        teammates,
+      ),
+      true,
+    );
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_send',
+        autonomy,
+        false,
+        { sessionId: 'tm-chat-1', answers: ['yes'], questionId: 'q1' },
+        'caller-1',
+        teammates,
+      ),
+      true,
     );
     assert.equal(
       shouldAutoApproveSessionsTool(

@@ -1,33 +1,37 @@
-import { chatStarter, type SessionSummary } from '@droidex/protocol';
+import type { BotMood, SessionSummary } from '@droidex/protocol';
 import type { BotStatus } from '../../components/bots/kit/status';
 import { useStoreSelector, type AppState } from '../../hooks/useStore';
 import { digestTranscriptMemo } from '../../lib/activityDigest';
 import { sessionAttention } from '../../lib/sessionAttention';
 import { sessionIsLive } from '../../lib/sessions';
 import { useReply } from './client';
+import { helpersOf } from './sessionIndex';
+
+const NO_HELPERS: readonly SessionSummary[] = [];
 
 const SAYS: Partial<Record<BotStatus, string>> = {
   running: 'Working…',
   'needs-you': 'Needs you',
-  failed: 'Failed before it finished.',
+  failed: 'Didn’t finish',
   stopped: 'Stopped',
+};
+
+export const MOOD: Partial<Record<BotStatus, BotMood>> = {
+  running: 'working',
+  'needs-you': 'needs_you',
+  failed: 'stuck',
 };
 
 interface Standing {
   status: BotStatus;
-  /** What it is doing, or its answer once it is done. */
+  /** What it is doing, or its answer once it is done, empty until that is known. */
   says: string;
-  /** The chats it started for this one. */
-  helpers: SessionSummary[];
 }
 
 /** How one of a teammate's chats goes. It is still at work while a chat it waits for is. */
 export function useStanding(chat: SessionSummary | undefined): Standing {
   const helpers = useStoreSelector(
-    ({ sessions }) =>
-      chat?.teammate
-        ? Object.values(sessions).filter((other) => chatStarter(other) === chat.appSessionId)
-        : [],
+    ({ sessions }) => (chat?.teammate ? helpersOf(sessions, chat.appSessionId) : NO_HELPERS),
     sameChats,
   );
   const own = useStoreSelector((state) => (chat ? statusOf(chat, state) : 'stopped'));
@@ -36,17 +40,17 @@ export function useStanding(chat: SessionSummary | undefined): Standing {
       ? digestTranscriptMemo(transcripts[chat.appSessionId])?.activity
       : undefined,
   );
-  const reply = useReply(chat?.appSessionId);
+  // Asked for before it has answered, it would be told that there is no answer.
+  const reply = useReply(own === 'done' ? chat?.appSessionId : undefined);
   // Its answer waits only for those that report to it.
   const helper = helpers.find(
     (other) => other.startedBy?.by === 'chat' && other.startedBy.reportBack && sessionIsLive(other),
   );
-  if (own === 'done' && helper)
-    return { status: 'running', says: `Waiting for ${helper.title}`, helpers };
-  if (own === 'done' && reply === '') return { status: 'stopped', says: 'No answer', helpers };
+  if (own === 'done' && helper) return { status: 'running', says: `Waiting for ${helper.title}` };
+  if (own === 'done' && reply === '') return { status: 'stopped', says: 'Stopped' };
   let words = own === 'running' ? doing : undefined;
   if (own === 'done') words = reply;
-  return { status: own, says: words ?? SAYS[own] ?? 'Done', helpers };
+  return { status: own, says: words ?? SAYS[own] ?? '' };
 }
 
 export function sameChats(left: readonly SessionSummary[], right: readonly SessionSummary[]) {
@@ -62,5 +66,5 @@ function statusOf(chat: SessionSummary, state: AppState): BotStatus {
     return 'needs-you';
   if (live) return 'running';
   if (chat.phase === 'failed') return 'failed';
-  return chat.interruptReason ? 'stopped' : 'done';
+  return chat.stopped || chat.interruptReason ? 'stopped' : 'done';
 }

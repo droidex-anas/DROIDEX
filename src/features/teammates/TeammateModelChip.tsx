@@ -3,8 +3,9 @@ import type { SessionSummary, Teammate } from '@droidex/protocol';
 import { ModelIcon } from '../../components/ModelIcon';
 import { Chip } from '../../components/ui/Chip';
 import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
+import { capitalize } from '../../lib/reasoningEffort';
 import { newChatSettings } from '../../lib/sideChats';
-import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
+import { PROVIDER_MARKS } from '../providers/providerIdentity';
 import { effectiveProvider } from '../providers/providerDraft';
 import { changeTeammate } from './client';
 import { TeammateModelPicker, useRunsModel, type Runs } from './TeammateModelPicker';
@@ -23,6 +24,17 @@ export function runsOn(state: AppState, ai: Teammate['ai'], choice?: Runs): Runs
   );
 }
 
+/** What a teammate runs on, and what to call it. A picked one shows before its chat has turned to it. */
+export function useRuns(ai: Teammate['ai'], choice?: Runs) {
+  const runs = useStoreSelector((state) => runsOn(state, ai, choice), shallowEqual);
+  const { model, name } = useRunsModel(runs);
+  if (!choice && ai.use === 'auto')
+    return { runs, settled: false, name: 'Auto', effort: undefined };
+  if (ai.use === 'auto') return { runs, settled: true, name: `Auto · ${name}`, effort: undefined };
+  const effort = runs.reasoningEffort ?? model?.defaultReasoningEffort;
+  return { runs, settled: true, name, effort: effort && capitalize(effort) };
+}
+
 /**
  * The model chip of a teammate's composer, which picks its model and level. Another one
  * carries on in the chat it has; another harness opens a new one.
@@ -31,25 +43,19 @@ export function TeammateModelChip({
   teammate,
   chat,
   choice,
+  onPick = (ai) => void changeTeammate({ ...teammate, ai }),
 }: {
   teammate: Teammate;
   /** The chat its next message goes to. */
-  chat: SessionSummary | undefined;
+  chat?: SessionSummary | undefined;
   /** What Auto would open that chat with. */
   choice: Runs | undefined;
+  /** For one that is not saved yet. */
+  onPick?: ((ai: Teammate['ai']) => void) | undefined;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const runs = useStoreSelector(
-    (state) => chat ?? runsOn(state, teammate.ai, choice),
-    shallowEqual,
-  );
-  const model = useRunsModel(runs);
-  const unsettled = !chat && !choice && teammate.ai.use === 'auto';
-  const name = unsettled ? 'Auto' : model.name;
-  const effort = unsettled
-    ? undefined
-    : (runs.reasoningEffort ?? model.model?.defaultReasoningEffort);
+  const { runs, settled, name, effort } = useRuns(teammate.ai, chat ?? choice);
 
   return (
     <>
@@ -57,9 +63,9 @@ export function TeammateModelChip({
         ref={anchor}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={`Model: ${name}${effort ? `, reasoning ${effort}` : ''}`}
+        title={`Model: ${name}${effort ? `, reasoning ${effort.toLowerCase()}` : ''}`}
         icon={
-          unsettled ? undefined : <ModelIcon provider={PROVIDER_MARKS[runs.provider]} size={14} />
+          settled ? <ModelIcon provider={PROVIDER_MARKS[runs.provider]} size={14} /> : undefined
         }
         className="max-w-52"
         onClick={() => {
@@ -67,7 +73,7 @@ export function TeammateModelChip({
         }}
       >
         <span className="truncate text-primary">{name}</span>
-        {effort && <span className="shrink-0 capitalize text-muted">{effort}</span>}
+        {effort && <span className="shrink-0 text-muted">{effort}</span>}
       </Chip>
       <TeammateModelPicker
         ai={teammate.ai}
@@ -75,14 +81,7 @@ export function TeammateModelChip({
         open={open}
         anchorRef={anchor}
         placement="top-end"
-        noteFor={(harness) =>
-          chat && harness !== runs.provider
-            ? `Pick a model to go on with ${teammate.name} in ${PROVIDER_LABELS[harness]}, in a new chat below this one.`
-            : `${teammate.name}’s jobs run on it, too.`
-        }
-        onPick={(ai) => {
-          void changeTeammate({ ...teammate, ai });
-        }}
+        onPick={onPick}
         onClose={() => {
           setOpen(false);
         }}

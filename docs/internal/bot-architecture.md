@@ -924,6 +924,22 @@ user" settings block on the next delivered turn when the revision changed.
   words, which `session_send` and `session_start` take in `userSaid` and DROIDEX checks against
   what they told Home (`userWords`) before it quotes them. The label is an instruction to the
   agent, not a gate: approvals stay where 4.4 puts them.
+- **Teammate proposals live in Home's conversation** (`B/teammateProposal.ts`,
+  `B/teammateLook.ts`). Bot's `teammate_save` without `teammate` writes or updates one open
+  `proposal` card (`offer`, `reading`, `ready`, `declined`; adding saves via `teammates.save`
+  with the proposal's `teammate.id`). `bot.proposal.answer` drives `setUp` (DROIDEX reads what
+  the user typed in the offer's non-left-out chats via `typedIn` and hands Bot one note),
+  `stop` (back to `offer`, capturing the reading id so a late turn cannot flip the card),
+  `notNow` (declines for 30 days and tells Bot quietly), and `undo`. Restarts and failed or
+  unfinished reading turns return `reading` to `offer`.
+- **Teammates write in Home's chat too** (`B/teammateTalk.ts`). A message of the user's that
+  opens with one or more teammates' `@name` tags (`addressees` in the protocol) goes to each
+  named teammate's own conversation once, takes no turn of Home and is no consent to anything
+  of Bot's. Each answer is a `teammate` message, and `home.teammates` lists those at work
+  meanwhile. Home hears both
+  sides as a `quiet` inbox item, which goes along with its next turn and starts none. A tag
+  later in a message is Home's: it asks with `session_send`, and that answer shows in the same
+  way but wakes Home, since something may wait on it. Pausing Bot holds none of this up.
 - **A Design session is started for the user too** (`B/userChats.ts`). It is
   a session like one they open: in their sidebar, with its canvas beside it, on a new canvas
   or one of theirs that Bot names. Its agent draws, not Bot, which has no canvas tools. Bot
@@ -953,6 +969,7 @@ sidecar/src/bot/childBase.ts            what a child starts from, and what the w
 sidecar/src/bot/childMessages.ts        messages to a child: when they go in, their quota check and receipts
 sidecar/src/bot/childDeliveries.ts      what a child was handed, and whether it answered
 sidecar/src/bot/homeNews.ts             what Home may hear now, with done and ready as one
+sidecar/src/bot/teammateTalk.ts         what the user and Home write to teammates, and their answers
 sidecar/src/bot/childSteps.ts           which of a writer's steps run without the user
 sidecar/src/bot/checkoutGit.ts          Git with a checkout's own hooks and programs off
 sidecar/src/bot/prReply.ts              a writer's answer in a review thread
@@ -1053,6 +1070,7 @@ flowchart LR
 | Boot | `whenSessionsKnown`, then `BotService.open` | Reconcile intents (deliveries by id, launches, Library saves), claimed inbox items, `settling` decisions, open native decisions to `stale`, in-flight counts, then `botTimers`. Nothing dispatches until this ends. |
 | Home or child created or resumed | `startLocalMcpServers` and the provider options by `botTools`; `SessionLifecycle` resume asks Bot | Role scope and manifest, guide, current profile revision; only the active Home and running children resume; a Codex hash mismatch goes to 4.12. |
 | User message to Home | bridge `bot.home.send` | Stored, then delivered before background items, even over the quota line. |
+| User message that begins with a teammate's `@name` | bridge `bot.home.send` | Stored with `to`, then asked through `TeammateAsks`. Its answer comes back by `onBotAnswer`, once, also after a restart. |
 | Child report, ask, gate | child tools; `SessionInteractions` | Inbox item, but progress only shows on the job; escalations allowed, gated or "cannot be checked" per 4.3. |
 | Child turn ends | `SessionManager.botTurnEnded` | With a report or an open question: that is the word on it. Without one, or with an error: one inbox item, with its last words or the error. Never treated as done. |
 | PR change | `PrWatchService.observe` | Record the reading; send the writer what needs a fix; wake Home only for the kinds in 5.7. |
@@ -1072,10 +1090,11 @@ by the ledger.
 | `bot.open` | `bot.snapshot`; creates the Bot on first call (4.12) |
 | `bot.snapshot` | `bot.snapshot` (below) |
 | `bot.home.read { before? }` | `bot.home.page { messages, nextCursor }` across segments, with dividers |
-| `bot.home.send { text, task? }`, with `task` the suggested task it hands over | `bot.home.queued { messageId }`; later the message's delivery state in a batch. An attached file travels as an `@path` mention |
+| `bot.home.send { text, task? }`, with `task` the suggested task it hands over | `bot.home.queued { messageId }`; later the message's delivery state in a batch. An attached file travels as an `@path` mention. One that begins with a teammate's `@name` goes to that teammate |
 | `bot.home.withdraw { messageId }` | `bot.result`; only while Home has not been given the message |
 | `bot.home.stop` | `bot.result` |
 | `bot.home.react { messageId, reaction or null }` | `bot.result`; only on a message Bot wrote |
+| `bot.proposal.answer { messageId, answer }` | `bot.result`; `setUp`, `stop`, `notNow` or `undo` on a teammate proposal card |
 | `bot.home.updateSettings { expectedGeneration, expectedRevision, changes, interrupt? }` | `bot.home.settings { requestId, fields, confirmed }`, then field settles in batches |
 | `bot.activity.list { status? }` | `bot.activity.rows { seq, rows }`, every row, no pagination in the beta |
 | `bot.activity.read { commitmentId }` | `bot.activity.detail { seq, … }` |

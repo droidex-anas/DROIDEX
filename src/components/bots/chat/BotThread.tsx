@@ -1,4 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowDown } from '@droidex/icons';
 import type { BotSnapshot } from '@droidex/protocol';
@@ -20,6 +29,7 @@ import { dayName, formatTime } from './chatTime';
 import { DecisionItem } from './DecisionItem';
 import { JobCard } from './JobCard';
 import { SentFiles } from './MessageFiles';
+import { OfferItem } from './OfferItem';
 import { LiveApp } from './LiveApp';
 import { LivePage } from './LivePage';
 import { opensToRead } from './reading';
@@ -31,7 +41,8 @@ import {
   type AsideMessage,
   type ThreadEntry,
 } from './thread';
-import { DoingBubble } from './DoingBubble';
+import { DOING_PX, DoingBubble } from './DoingBubble';
+import { AtWork, NoAnswer, ReadHere, SpeakerFace, SpeakerName, type Speaker } from './TeammateTurn';
 import { Unfold } from './Unfold';
 
 /** A gap this long between two messages gets a time header, as in Messages. */
@@ -41,10 +52,12 @@ const PIN_SLACK_PX = 24;
 /** This close to the top, the messages before these are fetched. */
 const OLDER_AHEAD_PX = 400;
 
-type Side = 'you' | 'bot' | 'aside';
+type Side = 'you' | 'bot' | 'teammate' | 'aside';
 
 interface Run {
   side: Side;
+  /** Which teammate's, on that side. */
+  speaker?: Speaker;
   entries: ThreadEntry[];
   /** "Today 7:48" above the run, when time passed before it. */
   header: string | null;
@@ -55,11 +68,19 @@ const SIDE: Record<ThreadEntry['kind'], Side> = {
   bots: 'bot',
   job: 'bot',
   decision: 'bot',
+  offer: 'bot',
   page: 'bot',
   app: 'bot',
   doing: 'bot',
+  teammate: 'teammate',
+  'at-work': 'teammate',
   aside: 'aside',
 };
+
+function speakerOf(entry: ThreadEntry): Speaker | undefined {
+  if (entry.kind === 'teammate') return entry.message.teammate;
+  return entry.kind === 'at-work' ? entry.teammate : undefined;
+}
 
 function toRuns(entries: readonly ThreadEntry[]): Run[] {
   const now = Date.now();
@@ -73,18 +94,33 @@ function toRuns(entries: readonly ThreadEntry[]): Run[] {
         : null;
     if (at !== null) previousAt = at;
     const side = SIDE[entry.kind];
+    const speaker = speakerOf(entry);
     const run = runs.at(-1);
-    if (run?.side === side && header === null) run.entries.push(entry);
-    else runs.push({ side, entries: [entry], header });
+    if (run?.side === side && run.speaker?.id === speaker?.id && header === null)
+      run.entries.push(entry);
+    else runs.push({ side, speaker, entries: [entry], header });
   }
   // The bot's place at the end is always there, for its typing to come and go in.
-  if (runs.at(-1)?.side !== 'bot') runs.push({ side: 'bot', entries: [], header: null });
+  const end = runs.findLastIndex(({ entries: [first] }) => first.kind !== 'at-work') + 1;
+  if (end === 0 || runs[end - 1].side !== 'bot')
+    runs.splice(end, 0, { side: 'bot', entries: [], header: null });
   return runs;
 }
 
-/** By what it follows, so the reply keeps the place its typing had. The first goes by what it holds. */
-function keyOf(runs: readonly Run[], index: number): string {
-  return index > 0 ? `after ${runs[index - 1].entries[0].id}` : (runs[0].entries.at(0)?.id ?? '');
+/** By what of yours it follows, so a reply keeps the place its typing had while others write around it. */
+function keysOf(runs: readonly Run[]): string[] {
+  let yours = '';
+  let who: string[] = [];
+  return runs.map(({ side, speaker, entries }) => {
+    if (side === 'you') {
+      yours = entries[0].id;
+      who = [];
+      return yours;
+    }
+    const whose = speaker?.id ?? side;
+    who.push(whose);
+    return `${whose} ${String(who.filter((one) => one === whose).length)} after ${yours}`;
+  });
 }
 
 /** The thread, read like a Messages conversation: runs of bubbles, the bot's face beside its latest. */
@@ -110,6 +146,8 @@ export function BotThread({
   const { reading } = useBotUi();
 
   const runs = toRuns(entries);
+  const keys = keysOf(runs);
+  const latest = runs.findLastIndex(({ side }) => side === 'bot');
   const lastYou = entries.findLast((entry) => entry.kind === 'yours');
   const receipts = withReceipt(entries);
   // Only the newest open question takes the number keys, so one press answers one question.
@@ -180,7 +218,7 @@ export function BotThread({
         ref={scrollRef}
         onScroll={onScroll}
         data-keyboard-motion="pin"
-        className="bot-thread scrollbar-while-scrolling h-full overflow-y-auto overscroll-contain"
+        className="bot-thread scrollbar-while-scrolling h-full overflow-y-auto overflow-x-hidden overscroll-contain"
       >
         {/* Re-centres with a glide when the panel opens or closes beside it. */}
         <motion.div
@@ -189,17 +227,19 @@ export function BotThread({
           transition={SPRING.panel}
           className="bot-measure flex flex-col pb-6 pt-24"
         >
-          {runs.map((run, index) => (
-            <RunView
-              key={keyOf(runs, index)}
-              run={run}
-              latest={index === runs.length - 1}
-              snapshot={snapshot}
-              openedAt={openedAt}
-              answering={answering?.id}
-              receipts={receipts}
-            />
-          ))}
+          <Pinned value={pinned}>
+            {runs.map((run, index) => (
+              <RunView
+                key={keys[index]}
+                run={run}
+                latest={index === latest}
+                snapshot={snapshot}
+                openedAt={openedAt}
+                answering={answering?.id}
+                receipts={receipts}
+              />
+            ))}
+          </Pinned>
           <Holdup snapshot={snapshot} />
         </motion.div>
       </motion.div>
@@ -302,13 +342,22 @@ function RunView({
   const { look, mood } = useBotStatus();
   const now = run.entries.at(-1);
   const typing = now?.kind === 'doing' && now.doing === 'typing';
+  const atWork = now?.kind === 'at-work';
+  const { speaker } = run;
   const isArriving = ({ at }: ThreadEntry) => at === null || at > openedAt;
+  const followed = useFollowed(run.entries);
   const bubbles = (
-    <AnimatePresence>
+    <AnimatePresence custom={followed !== undefined}>
+      {speaker && (
+        <Unfold key="name" arriving={isArriving(run.entries[0])}>
+          <SpeakerName speaker={speaker} atWork={atWork} />
+        </Unfold>
+      )}
       {run.entries.map((entry, index) => (
         <Unfold
           key={entry.id}
           arriving={isArriving(entry)}
+          from={entry.id === followed ? DOING_PX : 0}
           className={cn(
             run.side === 'you' ? 'items-end' : 'items-start',
             index > 0 && spaceBetween(run.entries[index - 1], entry),
@@ -328,8 +377,22 @@ function RunView({
     </AnimatePresence>
   );
 
+  let face: ReactNode;
+  if (speaker) face = <SpeakerFace speaker={speaker} atWork={atWork} />;
+  else if (run.side === 'bot')
+    face = (
+      <BotAvatar
+        look={look}
+        mood={latest ? mood : 'idle'}
+        size={28}
+        badge={false}
+        botId={latest ? BOT_ID : undefined}
+        talking={latest && typing}
+        followPointer={latest}
+      />
+    );
   let body = bubbles;
-  if (run.side === 'bot')
+  if (face)
     body = (
       <div className="flex items-end gap-3">
         {/* It takes no height of its own, so the room is all the bubbles'. */}
@@ -340,20 +403,12 @@ function RunView({
           <AnimatePresence>
             {run.entries.length > 0 && (
               <motion.span key="face" exit={{ opacity: 0, transition: TRANSITION.move }}>
-                <BotAvatar
-                  look={look}
-                  mood={latest ? mood : 'idle'}
-                  size={28}
-                  badge={false}
-                  botId={latest ? BOT_ID : undefined}
-                  talking={latest && typing}
-                  followPointer={latest}
-                />
+                {face}
               </motion.span>
             )}
           </AnimatePresence>
         </span>
-        <div className="min-w-0 flex-1">{bubbles}</div>
+        <div className="relative min-w-0 flex-1">{bubbles}</div>
       </div>
     );
   return (
@@ -372,7 +427,25 @@ function RunView({
   );
 }
 
-const CARDS = new Set<ThreadEntry['kind']>(['job', 'decision', 'page', 'app']);
+/** The entry that came where a bubble showed it at work. It takes over that room, so nothing above dips. */
+function useFollowed(entries: readonly ThreadEntry[]): string | undefined {
+  const last = entries.at(-1);
+  const waits = last?.kind === 'doing' || last?.kind === 'at-work';
+  const count = entries.length;
+  const [seen, setSeen] = useState<{ waits: boolean; count: number; followed?: string }>({
+    waits,
+    count,
+  });
+  if (seen.waits !== waits || seen.count !== count)
+    setSeen({
+      waits,
+      count,
+      ...(seen.waits && !waits && count >= seen.count && { followed: last?.id }),
+    });
+  return seen.followed;
+}
+
+const CARDS = new Set<ThreadEntry['kind']>(['job', 'decision', 'offer', 'page', 'app']);
 const isCard = ({ kind }: ThreadEntry) => CARDS.has(kind);
 
 function spaceBetween(above: ThreadEntry, entry: ThreadEntry): string {
@@ -410,6 +483,26 @@ function EntryView({
           <LiveApp />
         </Card>
       );
+    case 'at-work':
+      return <AtWork speaker={entry.teammate} first={placement.first} />;
+    case 'teammate': {
+      const { message, id, at } = entry;
+      const onReply = () => {
+        setBotUi({ replyTo: id });
+      };
+      if (message.failed) return <NoAnswer message={message} />;
+      return (
+        <BubbleRow
+          id={id}
+          at={at}
+          from="bot"
+          tools={{ onReply, onOpen: openerOf({ text: message.text, message }) }}
+        >
+          <ReadHere message={message} />
+          <BotTextBubble {...placement} text={message.text} />
+        </BubbleRow>
+      );
+    }
     case 'aside':
       return <Aside message={entry.message} snapshot={snapshot} />;
     case 'job':
@@ -436,6 +529,14 @@ function EntryView({
         </BubbleRow>
       );
     }
+    case 'offer':
+      return (
+        <BubbleRow id={entry.id} at={entry.at} from="bot" wide>
+          <Card arriving={placement.arriving}>
+            <OfferItem message={entry.message} asked={entry.asked} name={nameOf(snapshot)} />
+          </Card>
+        </BubbleRow>
+      );
     case 'yours': {
       const { message, id, at } = entry;
       const { quote, text, pasted, files, library } = readMessage(message.text);
@@ -518,8 +619,11 @@ function toolsForYours(id: string, { home }: BotSnapshot): BubbleTools {
 
 /** A card in the chat rises in like a bubble does. */
 function Card({ arriving, children }: { arriving: boolean; children: ReactNode }) {
+  const card = useRef<HTMLDivElement>(null);
+  useHeldPlace(card);
   return (
     <motion.div
+      ref={card}
       initial={arriving && !prefersReducedMotion() ? { opacity: 0, y: 8, scale: 0.98 } : false}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={SPRING.press}
@@ -529,6 +633,43 @@ function Card({ arriving, children }: { arriving: boolean; children: ReactNode }
       {children}
     </motion.div>
   );
+}
+
+/** Whether the chat stays at its end by itself. */
+const Pinned = createContext<{ readonly current: boolean }>({ current: true });
+
+/** A card that begins above what you see grows and folds upwards, so what you read from there on stays put. */
+function useHeldPlace(card: RefObject<HTMLElement | null>) {
+  const pinned = useContext(Pinned);
+  useEffect(() => {
+    const scroller = card.current?.closest('.bot-thread');
+    if (!card.current || !scroller) return;
+    let height = card.current.offsetHeight;
+    let changedAt = 0;
+    let upwards = false;
+    // The scroll moves by whole pixels, a card by parts of one.
+    let owed = 0;
+    const observer = new ResizeObserver(([{ target, borderBoxSize }]) => {
+      const now = performance.now();
+      // The same way for as long as one change takes.
+      if (now - changedAt > 100) {
+        upwards = target.getBoundingClientRect().top < scroller.getBoundingClientRect().top;
+        owed = 0;
+      }
+      changedAt = now;
+      const { blockSize } = borderBoxSize[0];
+      owed += blockSize - height;
+      height = blockSize;
+      if (!upwards || pinned.current) return;
+      const from = scroller.scrollTop;
+      scroller.scrollTop = from + owed;
+      owed -= scroller.scrollTop - from;
+    });
+    observer.observe(card.current);
+    return () => {
+      observer.disconnect();
+    };
+  }, [card, pinned]);
 }
 
 /** What a text replies to, quoted small and faded above it. */

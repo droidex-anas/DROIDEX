@@ -5,6 +5,7 @@ import { useProject } from '../../../features/projects/client';
 import { projectIsBusy, projectSessionIds } from '../../../features/projects/projectActivity';
 import { workerPermissions } from '../../../features/projects/workerPermissions';
 import { PROVIDER_LABELS } from '../../../features/providers/providerIdentity';
+import { comeFromBot } from '../../../features/teammates/client';
 import { TeammateFace } from '../../../features/teammates/TeammateFace';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../../../hooks/useStore';
 import { chatDisplayTitle } from '../../../lib/chatMetadata';
@@ -82,6 +83,7 @@ export function useUserChat(id: string): UserChat | undefined {
       status,
       standing: standing(updatedAt),
       open: () => {
+        if (teammate) comeFromBot();
         dispatch({ type: 'SET_ACTIVE_SESSION', id });
         // It may be the one already open behind this chat, where nothing else would move.
         closeBotChat();

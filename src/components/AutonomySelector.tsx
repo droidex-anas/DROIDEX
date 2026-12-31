@@ -12,6 +12,7 @@ import type { BypassConfirmDialogProps } from './BypassConfirmDialog';
 import { Chip } from './ui/Chip';
 import { cn } from './ui/cn';
 import { Menu } from './ui/Menu';
+import type { SelectField } from './ui/Select';
 
 export type AutonomyScope = 'draft' | 'session' | 'settings' | 'teammate';
 export type BypassConfirmScope = AutonomyScope | 'automation' | 'bot';
@@ -23,16 +24,6 @@ export const SHORT_LABELS: Record<Autonomy, string> = {
   medium: 'Auto',
   high: 'Full',
   bypass: 'Bypass',
-};
-
-// In the composer the pill already says which chat it belongs to; only the
-// settings copy needs to say what its choice applies to.
-const CHAT_HEADING = 'When should the agent ask first?';
-const HEADINGS: Record<AutonomyScope, string> = {
-  draft: CHAT_HEADING,
-  session: CHAT_HEADING,
-  settings: 'Default for new sessions',
-  teammate: 'When should it ask first?',
 };
 
 // Full access takes the warning colour; Bypass permissions skips safety
@@ -66,6 +57,7 @@ export default function AutonomySelector({
   onSelect,
   placement,
   compact = false,
+  field: Field,
 }: {
   scope: AutonomyScope;
   value: Autonomy;
@@ -78,6 +70,8 @@ export default function AutonomySelector({
    * when its field (an inline-size container) is under 330px, and a touch-sized
    * hit area. */
   compact?: boolean;
+  /** In a form it opens from the field its neighbours have. */
+  field?: typeof SelectField;
 }) {
   const [open, setOpen] = useState(false);
   const [confirmBypassOpen, setConfirmBypassOpen] = useState(false);
@@ -133,37 +127,44 @@ export default function AutonomySelector({
     : `${AUTONOMY_LABELS[value]} — ${AUTONOMY_DESCRIPTIONS[value]}`;
 
   const consequence = autonomyConsequence(provider, value);
+  const toggle = () => {
+    setOpen((v) => !v);
+  };
 
   return (
     <>
-      <Chip
-        ref={buttonRef}
-        onClick={() => {
-          setOpen((v) => !v);
-        }}
-        disabled={pending}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-busy={pending}
-        aria-label={`Autonomy: ${AUTONOMY_LABELS[value]}`}
-        title={title}
-        className={compact ? 'touch-target shrink-0' : undefined}
-      >
-        {compact ? (
+      {Field ? (
+        <Field
+          ref={buttonRef}
+          label="Access"
+          text={AUTONOMY_LABELS[value]}
+          open={open}
+          haspopup="menu"
+          onClick={toggle}
+        />
+      ) : (
+        <Chip
+          ref={buttonRef}
+          onClick={toggle}
+          disabled={pending}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-busy={pending}
+          aria-label={`Autonomy: ${AUTONOMY_LABELS[value]}`}
+          title={title}
+          className={compact ? 'touch-target shrink-0' : undefined}
+        >
           <span
             className={cn(
-              'truncate [@container(max-width:329px)]:hidden',
+              'truncate',
+              compact && '[@container(max-width:329px)]:hidden',
               !pending && levelTone(value),
             )}
           >
-            {SHORT_LABELS[value]}
+            {(compact ? SHORT_LABELS : AUTONOMY_LABELS)[value]}
           </span>
-        ) : (
-          <span className={cn('truncate', !pending && levelTone(value))}>
-            {AUTONOMY_LABELS[value]}
-          </span>
-        )}
-      </Chip>
+        </Chip>
+      )}
 
       <Menu
         open={open && !pending}
@@ -176,7 +177,11 @@ export default function AutonomySelector({
         width={400}
         onKeyDown={pickByNumber}
       >
-        <Menu.Label>{HEADINGS[scope]}</Menu.Label>
+        {/* In the composer the pill already says which chat it belongs to; only the
+            settings copy needs to say what its choice applies to. */}
+        <Menu.Label>
+          {scope === 'settings' ? 'Default for new sessions' : 'When should the agent ask first?'}
+        </Menu.Label>
         {AUTONOMY_LEVELS.map((level) => (
           <Fragment key={level}>
             {level === 'bypass' && <Menu.Divider />}

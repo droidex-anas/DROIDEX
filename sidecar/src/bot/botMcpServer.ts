@@ -34,6 +34,7 @@ import { RawArgsMcpServer, toolInputFailure } from '../mcpToolUtils.js';
 import type { StartedLocalMcpResources } from '../SessionLifecycle.js';
 import { SESSIONS_MCP_SERVER_NAME } from '../sessionsMcpPolicy.js';
 import { userSaidInput, type BotSends } from '../sidebar/sidebarMcpTools.js';
+import type { BotTeammatePropose } from '../teammates/teammateTools.js';
 import { objectValue } from '../values.js';
 import { NO_HOME_HERE, runsHome } from './botRoles.js';
 import { MESSAGE_TIMES } from './childDeliveries.js';
@@ -421,7 +422,7 @@ const HOME_TOOLS = [
   ),
   declare(
     'session_start',
-    'Open a normal chat for the user in their sidebar, on any account, model and effort, or have a saved teammate of theirs do the task in a chat of its own, and send its first message. It is theirs, to read and go on with. Work of a commitment goes to chat_start instead.',
+    'Open a normal chat for the user in their sidebar, on any account, model and effort, or give a saved teammate of theirs a piece of work in a chat of its own, and send its first message. It is theirs, to read and go on with. Work of a commitment goes to chat_start instead, and what you only ask or tell a teammate to session_send with its name.',
     {
       title: text(120).describe('Its title in the sidebar.'),
       prompt: text(8_192).describe('The first message, with all its agent has to know.'),
@@ -429,7 +430,7 @@ const HOME_TOOLS = [
       teammate: text(40)
         .optional()
         .describe(
-          'The name of a teammate from session_list. It runs on its own model and autonomy; give login, model or effort only when the user named one for this task.',
+          'The name of a teammate from session_list. It runs on its own model and autonomy; give login or model only when the user named one, and effort up to high on Auto for hard work like a deep review or hard bug.',
         ),
       login: botLoginSchema.optional().describe('Required without a teammate.'),
       model: text(200).optional().describe('A model id from models. Its default when left out.'),
@@ -777,7 +778,11 @@ export function createBotMcpServer(
 /** What a Bot session opens with: its system prompt and its tools' handlers. */
 export interface BotSessionServe {
   /** Bot itself, which also gets the rest of DROIDEX. */
-  home?: BotSends & { name: () => string };
+  home?: BotSends & {
+    name: () => string;
+    isUserTurn: () => boolean;
+    propose: BotTeammatePropose;
+  };
   guidance: string;
   handlers: Partial<Record<string, BotToolHandler>>;
   validateWorkspace?: (cwd: string) => Promise<void>;

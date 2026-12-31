@@ -88,12 +88,6 @@ const memoryRememberShape = {
     .describe('Optional condition describing when this rule applies.'),
   topics: z.array(z.string()).max(6).optional(),
   personal: z.boolean().optional(),
-  forAllChats: z
-    .boolean()
-    .optional()
-    .describe(
-      "In a teammate's chat, what you save is that teammate's alone, unless it is personal or replaces a shared memory. True only when the user says every chat should know it.",
-    ),
   quote: z
     .string()
     .min(3)
@@ -190,14 +184,9 @@ export function createLibraryMcpServer(
       teammate: info?.teammate,
     };
   };
-  /** Whose a new memory is: the calling teammate's, unless it is about the user or for all, or replaces a shared one. */
-  const ownerOf = (
-    args: z.infer<typeof memoryRememberSchema>,
-    teammate: LibrarySessionContextLookup['teammate'],
-  ) => {
-    if (!teammate || args.forAllChats || args.personal || args.scope === 'profile')
-      return undefined;
-    if (args.replaces) return library.memory.find(args.replaces)?.teammateId;
+  /** The active teammate for this chat, or undefined in an ordinary chat. */
+  const ownerOf = (teammate: LibrarySessionContextLookup['teammate']) => {
+    if (!teammate) return undefined;
     if (teammate.removed)
       throw new Error('This teammate was removed, so it remembers nothing new.');
     return teammate.id;
@@ -391,12 +380,18 @@ export function createLibraryMcpServer(
       {
         name: 'memory_remember',
         description:
-          'Save a standing user preference, workspace or team rule, or profile memory into DROIDEX shared memory. When the user asks you to remember something, call it right away: asking is their yes. When they only state a lasting preference or rule, ask first and call this on their yes. It is active at once and applies from the next session. Always quote the user; a file:line shows where a rule came from, not that they want it saved. Pass `replaces` with the id of an existing entry when this one supersedes it. The user sees every change and can undo it.',
+          'Save a standing user preference, workspace or team rule, or profile memory into DROIDEX shared memory. When the user asks you to remember something, call it right away: asking is their yes. When they only state a lasting preference or rule, ask first and call this on their yes (in a teammate\'s chat, "always" and "from now on" need no asking: save right away for that teammate alone and say so in one line). It is active at once and applies from the next session. Always quote the user; a file:line shows where a rule came from, not that they want it saved. Pass `replaces` with the id of an existing entry when this one supersedes it. The user sees every change and can undo it.',
         inputSchema: memoryRememberShape,
         handler: (raw) => {
           refuseWhileTidying();
           const args = memoryRememberSchema.parse(raw);
           const info = ctx();
+          const teammateId = ownerOf(info.teammate);
+          const replacesId =
+            args.replaces &&
+            (!teammateId || library.memory.find(args.replaces)?.teammateId === teammateId)
+              ? args.replaces
+              : undefined;
           const { entry, duplicate, replaced } = library.memory.remember({
             scope: args.scope,
             kind: args.kind,
@@ -411,8 +406,8 @@ export function createLibraryMcpServer(
             sourceLabel: agentLabel(info.sessionTitle),
             sourceSessionId: info.appSessionId,
             sourceQuote: args.quote,
-            replacesId: args.replaces,
-            teammateId: ownerOf(args, info.teammate),
+            replacesId,
+            teammateId,
           });
           return Promise.resolve(
             jsonReply({

@@ -14,6 +14,7 @@ import type {
   ProviderKind,
 } from '@droidex/protocol';
 import { DEFAULT_PROVIDER } from './providers/providerKind.js';
+import { stripLeadingTeammateTags } from './teammates/teammateTags.js';
 import { normalizeAutonomy, stringValue } from './values.js';
 
 function classifySession(
@@ -176,6 +177,7 @@ interface BuildResumedSessionInput {
   providerSessionId: string;
   defaults: FactoryDefaultSettings;
   maxContextTokensForModel: (modelId?: string) => number | undefined;
+  isTeammate: (name: string) => boolean;
   now: number;
 }
 
@@ -236,8 +238,9 @@ function resumedLocation(
     stringValue(input.init.session?.sessionTitle),
     historical?.title,
   );
+  const clean = title.length > 0 ? stripLeadingTeammateTags(title, input.isTeammate) : '';
   return {
-    title: title.length > 0 ? title : `Session ${input.providerSessionId.slice(0, 8)}`,
+    title: clean.length > 0 ? clean : `Session ${input.providerSessionId.slice(0, 8)}`,
     goal: historical?.goal ?? '',
     cwd,
     workspaceKind: cwd ? 'folder' : (historical?.workspaceKind ?? 'none'),

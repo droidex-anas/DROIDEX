@@ -15,11 +15,14 @@ import {
   latestAssistantSnippet,
   loadFinishNotificationSettings,
   noticePlace,
+  notificationSnippet,
 } from '../lib/finishNotifications';
 import { isAppInForeground } from '../lib/appFocus';
 import { dismissChatCards, pushChatCard } from '../lib/toast';
 import { useStoreApi, useStoreDispatch, type Action, type AppState } from './useStore';
+import { chatNotices, isFromChat } from '../components/transcript/chatNoticeText';
 import { isChatInView } from '../features/tabs/tabStrip';
+import { spawnedChat } from '../lib/tools';
 import { isListedChat, isProjectLead, isProjectWorker } from '../lib/listedChats';
 import { waitingRequests, type WaitingRequest } from '../lib/waitingRequests';
 import { OUTSIDE_SECRETS_NOTIFICATION } from '../lib/secrets';
@@ -204,11 +207,33 @@ export function useFinishNotifications(enabled: boolean): void {
 
       for (const session of finished) {
         const { appSessionId } = session;
+        const rows = store.getState().transcripts[appSessionId] ?? [];
+        const asked = rows.findLastIndex(({ author }) => author === 'user');
+        const question = rows.at(asked)?.text;
+        // Asked in another chat, it answers there, and that chat tells you. Where the
+        // question is not on hand, the dot on the teammate is enough.
+        if (session.teammate?.own && (asked < 0 || isFromChat(question))) continue;
+        // It passed something on to a teammate, whose answer can come without a turn.
+        if (
+          session.phase !== 'failed' &&
+          rows.some(
+            ({ kind, text }, at) =>
+              at > asked && kind === 'tool_result' && spawnedChat(text)?.teammate,
+          )
+        ) {
+          stillWorking.add(appSessionId);
+          continue;
+        }
+        const answer =
+          asked === rows.length - 1 && chatNotices(question)?.findLast(({ report }) => report);
+        if (answer && answer.report === 'stopped') continue;
         const decision = decideFinishNotification({
           settings,
           session,
           isActiveSession: isChatSeen(store.getState(), appSessionId),
-          assistantSnippet: latestAssistantSnippet(store.getState().transcripts[appSessionId]),
+          assistantSnippet: answer
+            ? notificationSnippet(answer.body)
+            : latestAssistantSnippet(rows),
           appInForeground,
         });
         if (decision.kind === 'skip') continue;

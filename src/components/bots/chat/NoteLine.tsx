@@ -62,9 +62,10 @@ export function NoteLine({
     }
   };
   return (
-    <div className="group -mx-3 flex gap-3 rounded-md px-3 py-1.5 text-prose transition-colors duration-quick focus-within:bg-elevated hover:bg-elevated">
+    <div className="group -mx-3 flex gap-3 rounded-md px-3 py-1.5 transition-colors duration-quick focus-within:bg-elevated hover:bg-elevated">
       <span
-        className="mt-1 flex size-icon-md shrink-0 items-center justify-center"
+        className="flex w-icon-md shrink-0 items-center justify-center"
+        style={{ height: '1lh' }}
         aria-hidden="true"
       >
         {text ? (
@@ -119,7 +120,7 @@ export function NoteLine({
       )}
       {onForget && (
         <span
-          className="-my-0.5 flex opacity-0 transition-opacity duration-quick focus-within:opacity-100 group-hover:opacity-100 phone:opacity-100"
+          className="-my-0.5 flex opacity-0 transition-opacity duration-quick focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
           // Leaving a line you are writing in saves it, and two changes at once would collide.
           onMouseDown={(event) => {
             event.preventDefault();

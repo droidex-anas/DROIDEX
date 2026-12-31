@@ -40,6 +40,7 @@ import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { SAMPLE_AGENTS, SAMPLE_BOTS, SAMPLE_PLAN } from './sampleBots';
 import { SamplePage, type SamplePageState } from './SamplePage';
 import { Section, Specimen } from './Specimen';
+import { TeammateOffer } from './TeammateOffer';
 
 const [RELEASE, REVIEW, TRIAGE] = SAMPLE_BOTS;
 const nothing = () => undefined;
@@ -71,6 +72,9 @@ export function CardsPage({ snapshot }: { snapshot: BotSnapshot }) {
       <Section title="Asking you" description="The bot proposes, you decide.">
         <Specimen name="ApprovalCard" from="bots/kit/DecisionCards.tsx">
           <Approvals />
+        </Specimen>
+        <Specimen name="OfferCard" from="../features/teammates/OfferCard.tsx">
+          <TeammateOffer />
         </Specimen>
         <Specimen name="DelegationCard" from="bots/kit/DelegationCard.tsx" unused>
           <Plan />

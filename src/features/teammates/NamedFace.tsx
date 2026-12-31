@@ -20,10 +20,10 @@ export function NamedFace({
         type="button"
         aria-label={`${teammate.name}’s settings`}
         onClick={onClick}
-        className="no-drag group pointer-events-auto flex flex-col items-center rounded-lg"
+        className="no-drag pointer-events-auto flex flex-col items-center rounded-lg"
       >
         <TeammateFace look={teammate.look} size={44} mood={mood} />
-        <span className="-mt-1 flex h-control-sm max-w-72 items-center gap-2 rounded-full bg-raised pl-3 pr-2 text-label text-primary shadow-sm transition-colors duration-quick ease-out group-hover:bg-raised-hover">
+        <span className="-mt-1 flex h-control-sm max-w-72 items-center gap-2 rounded-full bg-raised pl-3 pr-2 text-label text-primary shadow-sm transition-colors duration-quick ease-out hover:bg-raised-hover">
           <span className="truncate">{teammate.name}</span>
           <MoodMark mood={mood} />
           <span className="-ml-1 flex">

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useIsPresent } from 'framer-motion';
 import { SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import { cn } from '../../ui/cn';
 
@@ -23,6 +23,7 @@ export function SidePanel({
   children: ReactNode;
 }) {
   const still = prefersReducedMotion();
+  const leaves = !useIsPresent();
   return (
     <motion.aside
       aria-label={label}
@@ -33,6 +34,8 @@ export function SidePanel({
           ? { opacity: 0, transition: TRANSITION.close }
           : { x: width, transition: { ...SPRING.panel, stiffness: 520 } }
       }
+      // While it leaves, its room is the chat's already, so the chat moves once and with it.
+      style={{ marginLeft: leaves ? -width : 0 }}
       className={cn(
         'z-20 flex h-full shrink-0 flex-col overflow-hidden bg-bg',
         overlay

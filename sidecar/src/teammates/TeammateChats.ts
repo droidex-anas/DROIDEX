@@ -1,7 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   continuesIn,
-  chatStarter,
   newTeammate,
   ownChats,
   teammateOf,
@@ -19,13 +19,20 @@ import type { SessionSummaryPatch } from '../SessionRegistry.js';
 import { branchConversation, BRANCH_CONTEXT_EVENTS, formatBranchPrompt } from '../branchPrompt.js';
 import { errMsg } from '../errors.js';
 import type { LibraryMemory } from '../library/LibraryMemory.js';
+import type { ChatLaunch } from '../projects/sessions.js';
 import { isSlashCommand } from '../providers/catalog.js';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
 import { DEFAULT_PROVIDER } from '../providers/providerKind.js';
 import type { ProviderModelSettings } from '../providers/session.js';
 import { isHidden } from '../sidebar/chatOrganization.js';
-import { transcriptEnding } from '../sidebar/transcriptEnding.js';
-import { chatSettings, teammateSettings, type ChatCatalogs } from '../sidebar/chatSettings.js';
+import { isReportEvent, transcriptEnding } from '../sidebar/transcriptEnding.js';
+import {
+  cappedNote,
+  chatSettings,
+  teammateEffort,
+  teammateSettings,
+  type ChatCatalogs,
+} from '../sidebar/chatSettings.js';
 import { PRESETS } from './presets.js';
 import type { TeammateSaveInput } from './teammateTools.js';
 import type { TeammateStore } from './TeammateStore.js';
@@ -34,9 +41,14 @@ const REPLY_TAIL_EVENTS = 200;
 
 type Memory = Pick<
   LibraryMemory,
-  'teammateEntries' | 'teammateLines' | 'removeTeammate' | 'update' | 'delete'
+  'teammateEntries' | 'teammateLines' | 'removeTeammate' | 'remember' | 'update' | 'delete'
 >;
 type ErrorPayload = Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>;
+
+export interface PreparedProposal {
+  proposed: Teammate;
+  note?: string;
+}
 
 export interface TeammateChatsHost extends ChatCatalogs {
   whenChatsKnown(): Promise<void>;
@@ -50,33 +62,65 @@ export interface TeammateChatsHost extends ChatCatalogs {
     options: { limit: number; fullText: true },
   ): Promise<{ events: TranscriptEvent[] }>;
   startChat(command: SessionCreateCommand): Promise<void>;
+  /** Opens a chat that waits for its first message. Throws when it could not. */
+  openIdle(chat: Omit<ChatLaunch, 'prompt'>, appSessionId: string): Promise<void>;
   liveChat(appSessionId: string): Pick<LiveSession, 'restartBeforeNextTurn'> | undefined;
   memory(): Memory | undefined;
   setAutonomy(appSessionId: string, autonomy: Autonomy): Promise<void>;
   updateModel(appSessionId: string, settings: ProviderModelSettings): Promise<boolean>;
   patchChat(appSessionId: string, patch: SessionSummaryPatch): void;
   deleteChat(appSessionId: string): Promise<void>;
+  removeAutomations(teammateId: string): Promise<void>;
+  teammateRemoved(teammateId: string): Promise<void>;
   emit(event: ServerEvent): void;
   emitError(error: ErrorPayload): void;
 }
 
-/** The newest turn's answer that says something, so a stopped turn hides no earlier one. */
+/** The newest turn's answer that says something, for a live turn whose new prompt has none yet. */
 function lastAnswer(events: readonly TranscriptEvent[]): string | undefined {
   let end = events.length;
   while (end > 0) {
     const { reply } = transcriptEnding(events.slice(0, end));
     if (reply.trim()) return reply;
     end = events.findLastIndex(
-      ({ role, author, steered }, index) =>
-        index < end && role === 'primary' && author === 'user' && !steered,
+      (event, index) =>
+        index < end &&
+        event.role === 'primary' &&
+        event.author === 'user' &&
+        !event.steered &&
+        !isReportEvent(event),
     );
   }
   return undefined;
 }
 
+/** A teammate with what an agent asked for in place of what it was. */
+const drawnUp = (
+  current: Teammate,
+  {
+    name = current.name,
+    about = current.about,
+    instructions = current.instructions,
+    onPullRequest,
+  }: TeammateSaveInput,
+  ai = current.ai,
+): Teammate => {
+  const { onPullRequest: prev, ...rest } = current;
+  const runsOnPr = onPullRequest ?? prev === true;
+  return { ...rest, name, about, instructions, ai, ...(runsOnPr && { onPullRequest: true }) };
+};
+
+const ownChatOf = ({ id, name, look }: Teammate): SessionSummary['teammate'] => ({
+  id,
+  name,
+  look,
+  own: true,
+});
+
 /** Owns the Teammates page commands, own-conversation creation, and live sync. */
 export class TeammateChats {
-  private readonly creating = new Set<string>();
+  /** Settles once a conversation being opened is there, by teammate id. */
+  private readonly creating = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly store: TeammateStore,
@@ -94,7 +138,7 @@ export class TeammateChats {
         await this.readReply(cmd.appSessionId);
         return;
       case 'teammates.choose':
-        await this.choose(cmd.id);
+        await this.choose(cmd.teammate);
         return;
       case 'teammates.readMemory':
         this.sendMemory(cmd.id);
@@ -113,11 +157,16 @@ export class TeammateChats {
         return;
       }
       case 'teammates.remove':
-        await this.store.remove(cmd.id);
-        this.host.memory()?.removeTeammate(cmd.id);
-        this.sendItems(cmd.requestId);
-        await this.deleteOwnChats(cmd.id);
+        await this.remove(cmd.id, cmd.requestId);
     }
+  }
+
+  async remove(id: string, requestId?: string): Promise<void> {
+    await this.store.remove(id);
+    this.host.memory()?.removeTeammate(id);
+    await this.host.removeAutomations(id);
+    await this.host.teammateRemoved(id);
+    this.sendItems(requestId);
   }
 
   /** What a teammate's chat is told each time it opens. A job hears only of what holds in its folder. */
@@ -133,7 +182,16 @@ export class TeammateChats {
       this.failCreate(cmd.clientRef, 'This teammate is already opening its conversation.');
       return;
     }
-    this.creating.add(teammateId);
+    await this.opening(teammateId, () => this.open(cmd, teammateId));
+  }
+
+  private opening<T>(teammateId: string, open: () => Promise<T>): Promise<T> {
+    const opened = open().finally(() => this.creating.delete(teammateId));
+    this.creating.set(teammateId, opened);
+    return opened;
+  }
+
+  private async open(cmd: SessionCreateCommand, teammateId: string): Promise<void> {
     try {
       await this.host.whenChatsKnown();
       const teammate = this.store.byId(teammateId);
@@ -156,14 +214,50 @@ export class TeammateChats {
         ...cmd,
         ...settings,
         prompt: await this.handedOver(cmd.goal, conversation),
-        teammate: { id: teammate.id, name: teammate.name, look: teammate.look, own: true },
+        teammate: ownChatOf(teammate),
       });
-      if (!this.store.byId(teammateId)) await this.deleteOwnChats(teammateId);
     } catch (error) {
       this.failCreate(cmd.clientRef, errMsg(error));
-    } finally {
-      this.creating.delete(teammateId);
     }
+  }
+
+  /**
+   * The one conversation a message from elsewhere goes to, opened as its page
+   * would when there is none to go on in. `prompt` comes back with what was said
+   * before when a new chat has to be told.
+   */
+  async reach(teammateId: string, prompt: string): Promise<{ chat: string; prompt: string }> {
+    await this.host.whenChatsKnown();
+    for (;;) {
+      const opening = this.creating.get(teammateId);
+      if (opening) {
+        await opening.catch(() => undefined);
+        continue;
+      }
+      const teammate = this.named(teammateId);
+      const conversation = this.conversation(teammateId);
+      const last = conversation.at(-1);
+      // One at work goes on where it is, whatever it was set to run on meanwhile.
+      if (last && (last.streaming || continuesIn(teammate, last)))
+        return { chat: last.appSessionId, prompt };
+      const chat = randomUUID();
+      const first = await this.opening(teammateId, async () => {
+        const settings = await this.settings(teammate, { title: teammate.name, prompt });
+        const handedOver = await this.handedOver(prompt, conversation);
+        this.named(teammateId);
+        await this.host.openIdle({ ...settings, teammate: ownChatOf(teammate) }, chat);
+        return handedOver ?? prompt;
+      });
+      if (!this.store.byId(teammateId)) await this.host.deleteChat(chat);
+      this.named(teammateId);
+      return { chat, prompt: first };
+    }
+  }
+
+  private named(id: string): Teammate {
+    const teammate = this.store.byId(id);
+    if (!teammate) throw new Error('That teammate was removed.');
+    return teammate;
   }
 
   /** An automation's run: a job of its own, on what the teammate is set to as it starts. */
@@ -199,9 +293,7 @@ export class TeammateChats {
     );
   }
 
-  private async choose(id: string): Promise<void> {
-    const teammate = this.store.byId(id);
-    if (!teammate) return;
+  private async choose(teammate: Teammate): Promise<void> {
     // With nothing to run on, the page says Auto and its first message gets the reason.
     const chosen = await this.settings(teammate, { title: teammate.name, prompt: '' }).catch(
       () => undefined,
@@ -210,7 +302,7 @@ export class TeammateChats {
     const { provider, droidProfile, modelId, reasoningEffort } = chosen;
     this.host.emit({
       type: 'teammates.choice',
-      id,
+      id: teammate.id,
       provider,
       droidProfile,
       modelId,
@@ -226,6 +318,7 @@ export class TeammateChats {
     this.host.emit({
       type: 'teammates.items',
       teammates: [...this.store.list()],
+      presets: [...PRESETS],
       ...(requestId ? { requestId } : {}),
     });
   }
@@ -258,25 +351,36 @@ export class TeammateChats {
   }
 
   private sendMemory(id: string, requestId?: string): void {
-    const entries = this.host.memory()?.teammateEntries(id) ?? [];
-    this.host.emit({
-      type: 'teammates.memory',
-      id,
-      lines: entries.map(({ id: lineId, text, scope, workspaceLabel }) => ({
+    const lines = (this.host.memory()?.teammateEntries(id) ?? []).map(
+      ({ id: lineId, text, updatedAt, scope, workspaceLabel }) => ({
         id: lineId,
         text,
+        at: updatedAt,
         ...(scope === 'workspace' && workspaceLabel ? { where: workspaceLabel } : {}),
-      })),
-      ...(requestId ? { requestId } : {}),
-    });
+      }),
+    );
+    this.host.emit({ type: 'teammates.memory', id, lines, ...(requestId ? { requestId } : {}) });
   }
 
-  private editMemory(id: string, lineId: string, text: string | undefined): void {
+  private editMemory(id: string, lineId: string | undefined, text: string | undefined): void {
     const memory = this.host.memory();
-    if (!memory?.teammateEntries(id).some((entry) => entry.id === lineId))
-      throw new Error('It no longer remembers this.');
-    if (text === undefined) memory.delete(lineId);
-    else memory.update({ id: lineId, text });
+    if (lineId === undefined) {
+      if (!memory || !this.store.byId(id))
+        throw new Error('This teammate is no longer on your team.');
+      if (text === undefined) throw new Error('Memory text cannot be empty.');
+      memory.remember({
+        scope: 'preference',
+        kind: 'rule',
+        text,
+        sourceKind: 'user',
+        teammateId: id,
+      });
+    } else {
+      if (!memory?.teammateEntries(id).some((entry) => entry.id === lineId))
+        throw new Error('It no longer remembers this.');
+      if (text === undefined) memory.delete(lineId);
+      else memory.update({ id: lineId, text });
+    }
     const chat = this.conversation(id).at(-1);
     if (chat) this.restartBeforeNextTurn(chat.appSessionId);
   }
@@ -287,18 +391,6 @@ export class TeammateChats {
     if (live) live.restartBeforeNextTurn = true;
   }
 
-  private async deleteOwnChats(teammateId: string): Promise<void> {
-    const active = this.host
-      .listChats()
-      .filter((chat) => this.host.organization(chat.appSessionId)?.deletedAt === undefined);
-    for (const { appSessionId: own } of ownChats(active, teammateId)) {
-      await this.host.deleteChat(own);
-      // Only that conversation led to the chats it started.
-      for (const chat of active)
-        if (chatStarter(chat) === own) await this.host.deleteChat(chat.appSessionId);
-    }
-  }
-
   private async readReply(appSessionId: string): Promise<void> {
     const chat = this.host.chat(appSessionId);
     if (!chat || !teammateOf(chat)) return;
@@ -306,77 +398,126 @@ export class TeammateChats {
       limit: REPLY_TAIL_EVENTS,
       fullText: true,
     });
+    const current = this.host.chat(appSessionId);
+    if (!current || !teammateOf(current)) return;
+    const latest = transcriptEnding(events).reply;
+    const text = current.streaming ? (lastAnswer(events) ?? '') : latest.trim() ? latest : '';
     // Empty says it was read and holds no answer, as a chat stopped early does.
-    this.host.emit({ type: 'teammates.reply', appSessionId, text: lastAnswer(events) ?? '' });
+    this.host.emit({ type: 'teammates.reply', appSessionId, text });
   }
 
-  /** For the agent of a chat the user writes in, so no job, and no turn that a pull request started. */
+  /** For any chat's agent, except a turn Auto-fix woke (whose input comes from strangers on GitHub). */
   async saveFor(appSessionId: string, input: TeammateSaveInput) {
-    const chat = this.host.chat(appSessionId);
-    const isJob = chat?.startedBy ?? (chat?.teammate && !chat.teammate.own);
-    if (!chat || isJob || this.host.isAutoFixTurn(appSessionId))
+    if (!this.host.chat(appSessionId)) throw new Error('Session is no longer available.');
+    if (this.host.isAutoFixTurn(appSessionId))
       throw new Error(
-        'Only a chat the user writes in can change teammates. Say in your answer what should change.',
+        'A turn started by Auto-fix cannot change teammates. Say in your answer what should change.',
       );
     return this.saveAsked(input);
   }
 
-  /** Makes or changes one on the user's word. Its name alone changes nothing. */
-  async saveAsked({ teammate, answers_to: answersTo, ...input }: TeammateSaveInput) {
-    if (teammate === undefined && input.name === undefined)
-      throw new Error('name is required for a new teammate.');
-    const id = teammate === undefined ? undefined : this.store.named(teammate).id;
-    const ai = await this.aiFor(input, id);
+  /** Changes one, adds a new one at once with add: true, or proposes one on a card. Its name alone changes nothing. */
+  async saveAsked({ teammate, start, add, ...input }: TeammateSaveInput) {
+    if (teammate === undefined) return this.propose(input, start, add === true);
+    if (add !== undefined) throw new Error('add is for a new teammate; leave teammate out.');
+    const before = this.store.named(teammate);
+    const { id } = before;
+    const note = cappedNote(before, input.effort);
+    const ai = await this.aiFor(input, before.ai);
     // Read after the wait, so what the user changed meanwhile stays.
-    const current = id === undefined ? newTeammate() : this.store.byId(id);
-    if (!current) throw new Error('That teammate was removed.');
-    const {
-      name = current.name,
-      about = current.about,
-      instructions = current.instructions,
-    } = input;
-    const wanted = {
-      ...current,
-      name,
-      about,
-      instructions,
-      ai: ai ?? current.ai,
-      answersTo: answersTo ?? current.answersTo,
-    };
+    const current = this.named(id);
+    const wanted = drawnUp(current, input, ai);
     const saved = !isDeepStrictEqual(wanted, current);
     if (saved) await this.save(wanted);
+    const { name, about, instructions } = wanted;
     return {
       ok: true,
-      ...(saved && { saved: id === undefined ? 'new' : 'changed' }),
-      teammateId: wanted.id,
+      ...(saved && { saved: 'changed' }),
+      teammateId: id,
       name,
       about,
       instructions,
       ai: wanted.ai,
-      answers_to: wanted.answersTo,
+      onPullRequest: wanted.onPullRequest === true,
+      ...(note ? { note } : {}),
       ...(saved && {
         next: 'The user sees it. Say in a sentence what it does now, without ids or setting names.',
       }),
     };
   }
 
+  /** Builds and validates a proposed teammate (new or updating an open proposal). */
+  async prepareProposal(
+    input: Omit<TeammateSaveInput, 'teammate' | 'start' | 'add'>,
+    existing?: Teammate,
+  ): Promise<PreparedProposal> {
+    let base: Teammate;
+    if (existing) {
+      base = existing;
+    } else {
+      if (input.name === undefined) throw new Error('name is required for a new teammate.');
+      const key = input.name.toLowerCase();
+      const suggested = PRESETS.find(
+        ({ id, name }) => name.toLowerCase() === key && !this.store.byId(id),
+      );
+      base = suggested ?? { ...newTeammate(this.store.list()), name: input.name };
+    }
+    const note = cappedNote(base, input.effort);
+    const name = existing ? (input.name ?? existing.name) : base.name;
+    const proposed = this.store.checked(
+      drawnUp(base, { ...input, name }, await this.aiFor(input, base.ai)),
+    );
+    if (!proposed.instructions.trim())
+      throw new Error('instructions is required: say how it works.');
+    return { proposed, ...(note ? { note } : {}) };
+  }
+
+  /** One DROIDEX comes with is offered as it is, but for what the agent says of it. */
+  private async propose(
+    input: Omit<TeammateSaveInput, 'teammate' | 'start' | 'add'>,
+    start: string | undefined,
+    add: boolean,
+  ) {
+    const { habits, questions } = input;
+    const { proposed, note } = await this.prepareProposal(input);
+    if (add) await this.save(proposed);
+    return {
+      ok: true,
+      ...(add ? { saved: 'added', teammateId: proposed.id } : {}),
+      proposed,
+      ...(habits && habits.length > 0 ? { habits } : {}),
+      ...(questions && questions.length > 0 ? { questions } : {}),
+      ...(start ? { start } : {}),
+      ...(note ? { note } : {}),
+      next: add
+        ? `${proposed.name} is on the team now and the user sees its card here. You can use it right away, or tell the user in a line.`
+        : `Nothing is saved yet. The user sees ${proposed.name} on a card here and adds it with one click. Say in a sentence why it would help, then go on without it.`,
+    };
+  }
+
   /** What it is to run on, with what was left out as it is now. Undefined when nothing was named. */
   private async aiFor(
     { harness, profile, model, effort }: TeammateSaveInput,
-    id: string | undefined,
+    now: Teammate['ai'],
   ): Promise<Teammate['ai'] | undefined> {
     if (model === 'auto') return { use: 'auto' };
     if (!harness && !profile && !model && !effort) return undefined;
-    const now = id === undefined ? undefined : this.store.byId(id)?.ai;
-    const own = now?.use === 'picked' && {
+    const own = now.use === 'picked' && {
       provider: now.harness,
       droidProfile: now.droidProfile,
       modelId: now.model,
       reasoningEffort: now.effort,
     };
     const chosen = await chatSettings(
-      { autonomy: 'high', folder: '', ...(own && { harness: own }) },
-      { title: '', prompt: '', harness, profile, model, effort },
+      { autonomy: 'high', folder: '', nearestEffort: true, ...(own && { harness: own }) },
+      {
+        title: '',
+        prompt: '',
+        harness,
+        profile,
+        model,
+        effort: teammateEffort(now, effort),
+      },
       this.host,
     );
     return {
@@ -388,11 +529,11 @@ export class TeammateChats {
     };
   }
 
-  private async save(wanted: Teammate, requestId?: string): Promise<void> {
+  async save(wanted: Teammate, requestId?: string): Promise<void> {
     const { previous, saved } = await this.store.save(wanted);
     this.sendItems(requestId);
     if (!previous) return;
-    const { id, name, look, instructions, autonomy, ai } = saved;
+    const { id, name, about, look, instructions, autonomy, ai } = saved;
     if (previous.name !== name || !isDeepStrictEqual(previous.look, look))
       for (const { appSessionId, teammate } of this.host.listChats())
         if (teammate?.id === id)
@@ -404,7 +545,14 @@ export class TeammateChats {
     const chat = this.conversation(id).at(-1);
     if (!chat || !continuesIn(saved, chat)) return;
     const { appSessionId } = chat;
-    if (previous.instructions !== instructions) this.restartBeforeNextTurn(appSessionId);
+    const direct = (level: Autonomy) => level === 'high' || level === 'bypass';
+    if (
+      previous.name !== name ||
+      previous.about !== about ||
+      previous.instructions !== instructions ||
+      direct(previous.autonomy) !== direct(autonomy)
+    )
+      this.restartBeforeNextTurn(appSessionId);
     if (previous.autonomy !== autonomy) await this.host.setAutonomy(appSessionId, autonomy);
     if (ai.use === 'picked' && !isDeepStrictEqual(previous.ai, ai))
       await this.host.updateModel(appSessionId, {

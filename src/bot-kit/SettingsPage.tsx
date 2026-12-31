@@ -1,7 +1,7 @@
 import type { BotSnapshot } from '@droidex/protocol';
 import { accountUsage } from '../components/bots/accounts';
 import { AccentPicker } from '../components/bots/chat/AccentPicker';
-import { Notes } from '../components/bots/chat/Notes';
+import { BotNotes } from '../components/bots/chat/Notes';
 import { Reminders } from '../components/bots/chat/Reminders';
 import { ThinksWith } from '../components/bots/chat/ThinksWith';
 import { BotCard } from '../components/bots/kit/BotCard';
@@ -16,7 +16,7 @@ export function SettingsPage({ snapshot }: { snapshot: BotSnapshot }) {
           <Reminders snapshot={snapshot} />
         </Specimen>
         <Specimen name="Notes" from="bots/chat/Notes.tsx">
-          <Notes snapshot={snapshot} />
+          <BotNotes snapshot={snapshot} />
         </Specimen>
       </Section>
       <Section title="What you can change" description="The accent colours your side of this kit.">

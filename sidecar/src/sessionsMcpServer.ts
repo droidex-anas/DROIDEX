@@ -22,7 +22,11 @@ import type { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { SpawnedChats } from './sidebar/spawnedChats.js';
 import { botTaskTools, taskTools, type TaskSuggester } from './suggestions/tasks/taskTools.js';
 import type { TeammateChats } from './teammates/TeammateChats.js';
-import { botTeammateSaveTool, teammateSaveTool } from './teammates/teammateTools.js';
+import {
+  botTeammateSaveTool,
+  teammateSaveTool,
+  type BotTeammatePropose,
+} from './teammates/teammateTools.js';
 
 function checkLimitsTool(limits: HarnessLimits) {
   return sessionTool(
@@ -95,7 +99,7 @@ export function createBotSessionsMcpServer(
     secrets: Pick<SecretToolsHost, 'channel'> & { scope: () => SecretScope };
     tasks: TaskSuggester;
   },
-  sends: BotSends,
+  sends: BotSends & { isUserTurn: () => boolean; propose: BotTeammatePropose },
 ) {
   return sessionsServer([
     checkLimitsTool(app.limits),

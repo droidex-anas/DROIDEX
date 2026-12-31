@@ -11,15 +11,10 @@ import { worktreeName } from '../../lib/git';
 import { toast } from '../../lib/toast';
 import { resolveMainCheckout, type ChatExecutionMode } from '../../lib/chatWorkspace';
 import { workspaceName } from '../../lib/workspaces';
+import { named } from '../../lib/lazyNamed';
 
-const loadStartLocationMenu = async () => {
-  const module = await import('./StartLocationMenu');
-  return { default: module.StartLocationMenu };
-};
-const loadStartBranchMenu = async () => {
-  const module = await import('./StartBranchMenu');
-  return { default: module.StartBranchMenu };
-};
+const loadStartLocationMenu = named(() => import('./StartLocationMenu'), 'StartLocationMenu');
+const loadStartBranchMenu = named(() => import('./StartBranchMenu'), 'StartBranchMenu');
 const LazyStartLocationMenu = lazy(loadStartLocationMenu);
 const LazyStartBranchMenu = lazy(loadStartBranchMenu);
 

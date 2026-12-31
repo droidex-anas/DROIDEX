@@ -1,5 +1,5 @@
 import { Automation as AutomationMark, Chat, Plus, Search } from '@droidex/icons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkspaceScope } from '../../lib/workspaces';
 import { useDocumentVisible } from '../../hooks/useDocumentVisible';
 import { useViewportLayout } from '../../hooks/useViewportLayout';
@@ -8,13 +8,17 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Field';
 import { Page, PageHeader } from '../../components/ui/Page';
-import type {
-  ModelInfo,
-  ReasoningEffort,
-  SessionSummary,
-  Automation,
-  AutomationSnapshot,
+import {
+  automationTeammateId,
+  type ModelInfo,
+  type ReasoningEffort,
+  type SessionSummary,
+  type Teammate,
+  type Automation,
+  type AutomationSnapshot,
 } from '@droidex/protocol';
+import { AutomationDialog } from '../teammates/AutomationDialog';
+import { useTeammates } from '../teammates/client';
 import { AutomationEditorPane } from './AutomationEditorPane';
 import { AutomationList } from './AutomationList';
 import type { AutomationEditorRequest } from '../../hooks/useStore';
@@ -76,6 +80,10 @@ export function AutomationsView({
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [editor, setEditor] = useState<AutomationEditorState | null>(null);
+  // A teammate's has the dialog it has on the teammate's page.
+  const [itsOwn, setItsOwn] = useState<{ automation: Automation; teammate: Teammate } | null>(null);
+  const teammates = useTeammates((all) => all.teammates);
+  const teammatesLoaded = useTeammates((all) => all.loaded);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [followManualRunId, setFollowManualRunId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -128,18 +136,34 @@ export function AutomationsView({
   );
   const latestRuns = useMemo(() => latestRunsByAutomation(snapshot.runs), [snapshot.runs]);
 
+  const editAutomation = useCallback(
+    (automation: Automation) => {
+      const id = automationTeammateId(automation.target);
+      const teammate = teammates.find((one) => one.id === id);
+      if (teammate) setItsOwn({ automation, teammate });
+      else setEditor(editAutomationState(automation, modelDefaults));
+    },
+    [teammates, modelDefaults],
+  );
+
   // A proposal card can send the user here to edit one automation; the snapshot
   // may still be in flight when this mounts, so the request stays pending until
   // its automation appears (route changes clear it).
   useEffect(() => {
-    if (!editorRequest) return;
+    if (!editorRequest || !teammatesLoaded) return;
     const automation = snapshot.automations.find(
       (candidate) => candidate.id === editorRequest.automationId,
     );
     if (!automation) return;
-    setEditor(editAutomationState(automation, modelDefaults));
+    editAutomation(automation);
     onEditorRequestHandled(editorRequest.requestId);
-  }, [editorRequest, modelDefaults, onEditorRequestHandled, snapshot.automations]);
+  }, [
+    editorRequest,
+    editAutomation,
+    teammatesLoaded,
+    onEditorRequestHandled,
+    snapshot.automations,
+  ]);
 
   useEffect(() => {
     if (!followManualRunId) return;
@@ -185,10 +209,6 @@ export function AutomationsView({
       },
       pastedTexts: [],
     });
-  };
-
-  const editAutomation = (automation: Automation) => {
-    setEditor(editAutomationState(automation, modelDefaults));
   };
 
   const deleteRow = async (automation: Automation) => {
@@ -405,6 +425,14 @@ export function AutomationsView({
         workspaceScopes={workspaceScopes}
         workspaceScopesReady={workspaceScopesReady}
       />
+      {itsOwn && (
+        <AutomationDialog
+          {...itsOwn}
+          onClose={() => {
+            setItsOwn(null);
+          }}
+        />
+      )}
     </div>
   );
 }

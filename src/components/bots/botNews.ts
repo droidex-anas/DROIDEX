@@ -1,3 +1,4 @@
+import type { SessionTeammate } from '@droidex/protocol';
 import type { BotClientState } from '../../features/bot/client';
 import { notificationSnippet } from '../../lib/finishNotifications';
 import { markdownToPlainText } from '../../lib/markdownText';
@@ -8,6 +9,8 @@ export interface BotNews {
   body: string;
   /** A question of its waits for you, whether or not this is it. */
   needsYou: boolean;
+  /** The teammate that said it in the bot's chat. */
+  from?: Pick<SessionTeammate, 'name' | 'look'>;
 }
 
 /** What it asked, said or ran into between two states of its client. */
@@ -21,8 +24,21 @@ export function newsSince(before: BotClientState, now: BotClientState): BotNews 
     const question = asks.subject.kind === 'user-choice' ? snippet(asks.subject.question) : '';
     return { body: question || 'Needs your approval before it goes on.', needsYou };
   }
+  // A card changes in place, so it is never the latest message for it.
+  for (const card of now.homeMessages) {
+    if (card.kind !== 'proposal' || card.step !== 'ready') continue;
+    const was = before.homeMessages.find(({ id }) => id === card.id);
+    if (was?.kind === 'proposal' && was.step === 'reading')
+      return { body: `${card.teammate.name} is ready. Have a look before you add it.`, needsYou };
+  }
   const latest = now.homeMessages.at(-1);
   if (!latest || before.homeMessages.some(({ id }) => id === latest.id)) return null;
+  if (latest.kind === 'teammate')
+    return { body: snippet(latest.text), needsYou, from: latest.teammate };
+  if (latest.kind === 'proposal') {
+    const { name, about } = latest.teammate;
+    return { body: snippet(`A teammate for you: ${name}. ${about}`), needsYou };
+  }
   // A notice about a setting answers what you just asked for yourself.
   const isNews = latest.kind === 'bot' || (latest.kind === 'notice' && !latest.newSetting);
   return isNews ? { body: snippet(latest.text), needsYou } : null;

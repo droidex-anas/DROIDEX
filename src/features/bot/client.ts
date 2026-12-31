@@ -787,6 +787,12 @@ export class BotClient {
     return this.sendResultCommand('bot.home.react', input);
   }
 
+  answerProposal(
+    input: CommandInput<'bot.proposal.answer'>,
+  ): Promise<BotCommandOutcome<{ seq: number }>> {
+    return this.sendResultCommand('bot.proposal.answer', input);
+  }
+
   async updateHomeSettings(
     input: CommandInput<'bot.home.updateSettings'>,
   ): Promise<BotCommandOutcome<BotHomeSettingsReceipt>> {
@@ -1468,14 +1474,14 @@ export class BotClient {
   }
 
   private handleBotBatch(batch: BotBatch): void {
-    if (this.snapshotInFlight) {
-      this.bufferedBatches.push(batch);
-      return;
-    }
+    const reading = this.snapshotInFlight;
+    if (reading) this.bufferedBatches.push(batch);
     const current = this.state.snapshot;
-    if (!current) return;
+    // Opening can wait long for Home to wake, and what happens meanwhile shows at once.
+    if (!current || reading?.resync) return;
     const applied = this.applyBatches(this.state, current, [batch]);
     if (applied.state !== this.state) this.publish(applied.state);
+    if (reading) return;
     if (applied.remaining.length > 0) this.triggerResync(applied.remaining);
     else this.rereadChangedDetails();
   }

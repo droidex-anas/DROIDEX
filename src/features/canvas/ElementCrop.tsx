@@ -7,6 +7,7 @@
 import { lazy, Suspense } from 'react';
 import { MousePointerSquareDashed } from '@droidex/icons';
 import type { ElementPin } from './elementPins';
+import { named } from '../../lib/lazyNamed';
 
 const TILE_HEIGHT_PX = 24;
 const MAX_TILE_WIDTH_PX = 48;
@@ -15,9 +16,7 @@ const MIN_BOX_PX = 4;
 
 // An element is picked on the canvas, so the drawing loads with the canvas code,
 // not the entry; the tile keeps its size meanwhile, so the chip does not move.
-const CropCanvas = lazy(() =>
-  import('./ElementCropCanvas').then((module) => ({ default: module.ElementCropCanvas })),
-);
+const CropCanvas = lazy(named(() => import('./ElementCropCanvas'), 'ElementCropCanvas'));
 
 export function ElementCrop({ pin }: { pin: ElementPin }) {
   const box = pin.element.text?.box ?? pin.element.box;

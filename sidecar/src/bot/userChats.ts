@@ -12,7 +12,7 @@ import { repositoryRoot } from '../gitWorktrees.js';
 import { createThreadWorkspace } from '../projects/threadWorkspace.js';
 import type { SessionManager } from '../SessionManager.js';
 import { botMessage } from '../sidebar/botMessage.js';
-import { chatSettings, teammateSettings } from '../sidebar/chatSettings.js';
+import { cappedNote, chatSettings, teammateSettings } from '../sidebar/chatSettings.js';
 import { discardWorktree } from '../sidebar/spawnedChats.js';
 import { botName } from './botStore.js';
 import { branchBase } from './childBase.js';
@@ -60,6 +60,9 @@ interface StartedChat {
   sessionId: string;
   /** Its own checkout. */
   worktree?: { folder: string; branch: string; startsAt: string };
+  /** The effort a teammate runs at, and why that is less than Bot asked for. */
+  effort?: ReasoningEffort;
+  note?: string;
 }
 
 /** Opens it, with `prompt` sent as it is. `requireCurrent` also refuses an account Bot may not use. */
@@ -134,7 +137,13 @@ export function userChatStarter(
         throw new Error(
           'DROIDEX could not open another session now. Try again once one of the open ones finishes.',
         );
-      return { sessionId: session.appSessionId };
+      if (!teammate) return { sessionId: session.appSessionId };
+      const note = cappedNote(teammate, effort);
+      return {
+        sessionId: session.appSessionId,
+        ...(settings.reasoningEffort && { effort: settings.reasoningEffort }),
+        ...(note !== undefined && { note }),
+      };
     };
     const { cwd } = settings;
     if (!worktree) return open(cwd);
@@ -147,8 +156,8 @@ export function userChatStarter(
     const base = { base: commit, withoutHooks: true } as const;
     const checkout = await createThreadWorkspace({ cwd, title, branch, ...base });
     try {
-      const { sessionId } = await open(checkout.cwd);
-      return { sessionId, worktree: { folder: checkout.cwd, branch: checkout.branch, startsAt } };
+      const started = await open(checkout.cwd);
+      return { ...started, worktree: { folder: checkout.cwd, branch: checkout.branch, startsAt } };
     } catch (error) {
       await discardWorktree(cwd, checkout);
       throw error;

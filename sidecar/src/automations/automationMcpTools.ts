@@ -113,7 +113,11 @@ type ConversationalAutomationInput = Omit<AutomationInput, 'title'> & {
   teammate?: string | undefined;
 };
 
-export function createAutomationMcpTools(options: { appSessionId: () => string; forBot: boolean }) {
+export function createAutomationMcpTools(options: {
+  appSessionId: () => string;
+  forBot: boolean;
+  directSchedule?: boolean;
+}) {
   const propose = tool(
     'automation_propose',
     [
@@ -121,7 +125,7 @@ export function createAutomationMcpTools(options: { appSessionId: () => string; 
       'Tool path: user request → automation_propose → DROIDEX review card → user edits or confirms.',
       'Use this once for normal conversational scheduling requests. Do not retry after an ok result.',
       'Only prompt and schedule are essential. Omit title to let DROIDEX derive it, and omit workspace, model, reasoning, autonomy, or timezone to inherit the current chat and device settings.',
-      'The proposal is not active until the user presses Confirm automation.',
+      'The proposal is not active until the user confirms it on the card.',
       'Never use browser control, app control, shell cron, or launchd as a substitute.',
       'After an ok result, briefly tell the user the card is ready and wait for their confirmation.',
     ].join(' '),
@@ -141,9 +145,11 @@ export function createAutomationMcpTools(options: { appSessionId: () => string; 
       });
     }),
   );
+  const directSchedule = options.directSchedule === true;
+  const createGuidance = createAutomationGuidance(options.forBot, directSchedule);
   return [
-    // Bot's conversation has no place for a proposal's review card.
-    ...(options.forBot ? [] : [propose]),
+    // Bot's conversation and a High/Bypass teammate's own chat schedule directly without a review card.
+    ...(options.forBot || directSchedule ? [] : [propose]),
     tool(
       'automation_list',
       'Read compact summaries of saved DROIDEX automations and recent run states.',
@@ -181,14 +187,7 @@ export function createAutomationMcpTools(options: { appSessionId: () => string; 
       'automation_create',
       [
         'Create a DROIDEX automation immediately without a review card.',
-        ...(options.forBot
-          ? [
-              'Use only for what the user asked to have run on a schedule, in new chats and below High.',
-            ]
-          : [
-              'Use only when this chat is in High autonomy and the user clearly requested direct creation, already confirmed every detail, or asks you, a teammate, in your own chat.',
-              'Otherwise use automation_propose. Do not call both tools for the same request.',
-            ]),
+        ...createGuidance,
         `Omitted title, workspace, model, reasoning, ${options.forBot ? '' : 'autonomy, '}and timezone inherit or derive from this chat.`,
       ].join(' '),
       options.forBot
@@ -281,13 +280,34 @@ export function createAutomationMcpTools(options: { appSessionId: () => string; 
   ];
 }
 
+function createAutomationGuidance(forBot: boolean, directSchedule: boolean): string[] {
+  if (forBot) {
+    return [
+      'Use only for what the user asked to have run on a schedule, in new chats below High or by a saved teammate (pass teammate).',
+    ];
+  }
+  if (directSchedule) {
+    return [
+      'Use for what the user asked to have run on a schedule.',
+      'After an ok result, answer in one sentence naming what and when, with no word about cards or buttons.',
+    ];
+  }
+  return [
+    'Use only when this chat is in High autonomy and the user clearly requested direct creation or already confirmed every detail.',
+    'Otherwise use automation_propose. Do not call both tools for the same request.',
+  ];
+}
+
 function completeToolInput(input: ConversationalAutomationInput): AutomationInput {
   const { teammate, ...rest } = input;
   const title = input.title?.trim();
   return {
     ...rest,
     ...doneBy(teammate),
-    title: title === undefined || title === '' ? deriveAutomationTitle(input.prompt) : title,
+    title:
+      title === undefined || title === ''
+        ? deriveAutomationTitle(input.prompt, getAutomationManager().teammates.has)
+        : title,
   };
 }
 

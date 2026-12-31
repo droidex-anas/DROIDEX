@@ -63,6 +63,7 @@ import {
   WorkingIndicator,
 } from './transcript/primitives';
 import { CardHeader } from './transcript/CardHeader';
+import { MessageBubble } from './transcript/messageBubble';
 import { TimeDivider, turnBreakTime } from './transcript/TimeDivider';
 
 const QuoteSelection = lazy(() => import('./transcript/QuoteSelection'));
@@ -332,11 +333,13 @@ export function MessageFeed({
   // marker, and the turn can run on behind it for minutes before streaming.
   const tailIsReply = last?.type === 'message' && last.event.author !== 'user';
   const tailText = tailIsReply ? (last.event.text ?? '') : '';
+  const messaging = useContext(MessageBubble) !== null;
   const tailSelfIndicates =
     !!last &&
     (last.type === 'thinking' ||
-      // An App tail shows its own "Building interactive app" progress.
-      (tailIsReply && hasAppBlock(tailText)) ||
+      // An App tail shows its own "Building interactive app" progress, and
+      // among messages the bubble that said Working is the one that answers.
+      (tailIsReply && (messaging || hasAppBlock(tailText))) ||
       (last.type === 'status' &&
         !isSettingsStatus(last.event) &&
         !isCompactionDivider(last.event)));
@@ -409,12 +412,12 @@ export function MessageFeed({
             const breakTime = turnBreakTime(items, index);
             return (
               <>
+                {item.type === 'message' && dividers?.get(item.event.id)}
                 {breakTime !== undefined ? (
                   <div className="mx-auto min-w-0 max-w-transcript">
                     <TimeDivider ts={breakTime} />
                   </div>
                 ) : null}
-                {item.type === 'message' && dividers?.get(item.event.id)}
                 {index === newRepliesFrom ? (
                   <div className="mx-auto mb-4 min-w-0 max-w-transcript">
                     <NewRepliesDivider />
