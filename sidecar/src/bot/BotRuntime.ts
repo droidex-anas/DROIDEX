@@ -298,7 +298,10 @@ export function sessionManagerHomeHost(
     // Its persisted row counts too, but not a launch's reservation, which is still creating it.
     exists: (id) =>
       manager.sessionSummary(id) !== undefined || manager.registry.hasPersistedSession(id),
-    isResumable: (id) => manager.sessionSummary(id) !== undefined,
+    // One that is closing leaves the registry before its transcript is indexed.
+    isResumable: (id) =>
+      manager.sessionSummary(id) !== undefined ||
+      manager.lifecycle.waitForPendingClose(id) !== undefined,
     // A runtime that exited or is closing can stay registered until its cleanup ends.
     isLive: (id) => openSession(id) !== undefined,
     isWorking,

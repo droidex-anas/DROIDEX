@@ -4,6 +4,8 @@ import { mergeModelCatalog } from '../modelCatalog.js';
 import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import type { SessionManager } from '../SessionManager.js';
+import { deferred } from '../testing/deferred.js';
+import { createSessionManagerTestContext } from '../testing/sessionManagerTestContext.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import { DROID_CORE_POOL } from './BotService.js';
 import { BotStore, type BotRecord } from './botStore.js';
@@ -549,6 +551,43 @@ test('a session whose runtime exited or is closing does not count as live', () =
   assert.equal(liveness({ isClosed: false }, {}), true);
   assert.equal(liveness({ isClosed: true }, {}), false);
   assert.equal(liveness({ isClosed: false }, { closeMode: 'discard-pending' }), false);
+});
+
+test('a Home that is closing keeps its conversation while its transcript is not indexed yet', async (t) => {
+  const closed = deferred();
+  const h = createSessionManagerTestContext({
+    onEvent: ({ type }) => {
+      if (type === 'session.closed') closed.resolve();
+    },
+  });
+  t.after(() => h.dispose());
+  const host = homeHostOf(h.manager);
+  await h.manager.lifecycle.createAutomatic(
+    {
+      type: 'session.create',
+      clientRef: 'home',
+      title: 'Home',
+      goal: '',
+      cwd: h.home,
+      sessionPurpose: 'chat',
+      interactionMode: 'auto',
+      autonomy: 'low',
+    },
+    'home',
+  );
+  const indexed = deferred();
+  t.mock.method(h.history, 'listHistoricalSessions', () => []);
+  t.mock.method(h.history, 'reconcileSessionFiles', () => indexed.promise.then(() => 0));
+  t.mock.method(h.history, 'reconcileSessionFilePaths', () => indexed.promise.then(() => 0));
+
+  const closing = h.manager.lifecycle.close('home');
+  await closed.promise;
+  assert.equal(host.isLive('home'), false);
+  assert.equal(host.exists('home'), true);
+  assert.equal(host.isResumable('home'), true);
+  indexed.resolve();
+  await closing;
+  assert.equal(host.isResumable('home'), false);
 });
 
 test('a candidate that hangs while starting gives way to the old Home', async (t) => {
