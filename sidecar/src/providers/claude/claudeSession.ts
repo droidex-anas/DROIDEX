@@ -294,7 +294,7 @@ export class ClaudeSession implements ProviderSession {
     let attachmentNotices: string[] = [];
     try {
       await this.waitUntilInitialized();
-      const built = buildClaudeUserMessageContent(prompt, attachments);
+      const built = buildClaudeUserMessageContent(prompt, this.input.cwd, attachments);
       attachmentNotices = built.notices;
       const sent = await this.permissions.startTurn(() => {
         if (canSend && !canSend()) return false;
@@ -464,7 +464,7 @@ export class ClaudeSession implements ProviderSession {
       parent_tool_use_id: null,
       message: {
         role: 'user',
-        content: buildClaudeUserMessageContent(text, attachments).content,
+        content: buildClaudeUserMessageContent(text, this.input.cwd, attachments).content,
       },
       priority: 'next',
     });
