@@ -1,0 +1,17 @@
+{
+  "ready": "Specification ready",
+  "readSpec": "Read spec",
+  "commentPlaceholder": "Add a comment (optional)…",
+  "autonomyLabel": "Implementation autonomy",
+  "autonomy.low": "Auto-accept edits",
+  "autonomy.medium": "Auto",
+  "autonomy.high": "Full access",
+  "autonomyShort.low": "Edits",
+  "autonomyShort.medium": "Auto",
+  "autonomyShort.high": "Full",
+  "implementWith": "Implement with {{level}}",
+  "installingUpdate": "Installing DROIDEX update",
+  "keepIterating": "Keep iterating",
+  "implement": "Implement",
+  "implementWithComment": "Implement with comment"
+}
