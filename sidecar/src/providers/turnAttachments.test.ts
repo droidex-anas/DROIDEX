@@ -10,6 +10,7 @@ import {
   buildClaudeUserMessageContent,
   buildCodexImageInputs,
   buildDroidTurnMedia,
+  unquoteFilePaths,
 } from './turnAttachments.js';
 
 // Minimal valid 1x1 PNG bytes.
@@ -90,7 +91,7 @@ function withFixtureFiles(
 
 test('buildClaudeUserMessageContent delivers native base64 images and surfaces unsupported image formats', () => {
   withFixtureFiles(({ png, svg, doc }) => {
-    const res = buildClaudeUserMessageContent('Check these', [png, svg, doc]);
+    const res = buildClaudeUserMessageContent('Check these', '/', [png, svg, doc]);
     assert.ok(Array.isArray(res.content));
     const blocks = res.content as unknown as Array<Record<string, unknown>>;
     const imageBlocks = blocks.filter((b) => b.type === 'image');
@@ -104,6 +105,25 @@ test('buildClaudeUserMessageContent delivers native base64 images and surfaces u
     assert.ok(res.notices[0].includes('Vector icon'));
     assert.ok(res.notices[0].includes('image/svg+xml'));
   });
+});
+
+test('Claude gets attached paths with a space in quotes, typed words as they are, and import undoes it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'droidex files '));
+  try {
+    const image = join(dir, 'pasted image.png');
+    writeFileSync(image, TINY_PNG);
+    const sent = `@${image}\n\n@${image} @src/app.ts @pasted image.png`;
+    const quoted = `@${image}\n\n@"${image}" @src/app.ts @"pasted image.png"`;
+    assert.equal(buildClaudeUserMessageContent(sent, dir).content, quoted);
+    assert.equal(unquoteFilePaths(quoted), sent);
+    const library = '\n\n<attached-library-files>\n- notes\n</attached-library-files>';
+    assert.equal(unquoteFilePaths(quoted + library), sent + library);
+
+    const typed = `Look\n\n@anas please review this @${image} too`;
+    assert.equal(buildClaudeUserMessageContent(typed, dir).content, typed);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('buildDroidTurnMedia delivers native images and PDF documents with notices for unsupported images', () => {
