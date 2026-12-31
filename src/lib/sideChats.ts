@@ -1,10 +1,11 @@
 import type { HarnessModels, SideChatDefaultPlacement } from '../hooks/persistedUiPreferences';
-import type {
-  ModelInfo,
-  ProviderKind,
-  ProviderStatus,
-  ReasoningEffort,
-  SessionSummary,
+import {
+  catalogModel,
+  type ModelInfo,
+  type ProviderKind,
+  type ProviderStatus,
+  type ReasoningEffort,
+  type SessionSummary,
 } from '@droidex/protocol';
 import {
   providerModelCatalog,
@@ -91,7 +92,8 @@ interface SideChatModels {
 // What a new side chat runs on. A model picked for it wins; otherwise the
 // source's own harness keeps the source's model, and another harness starts on
 // the model its new chats start on. Ultracode is no part of a pick, so it always
-// comes from the source or the other harness.
+// comes from the source or the other harness. A side chat answers a question, so
+// persistent mode stays with its source and it runs at the model's default level.
 export function sideChatSettings(
   source: SessionSummary,
   harness: SideChatHarness | undefined,
@@ -108,7 +110,12 @@ export function sideChatSettings(
           reasoningEffort: saved.reasoning,
           ultracode: saved.ultracode,
         };
-  const { modelId, reasoningEffort } = harness?.modelId ? harness : start;
+  const picked = harness?.modelId ? harness : start;
+  const { modelId } = picked;
+  const reasoningEffort =
+    picked.reasoningEffort === 'persistent'
+      ? catalogModel(catalog, modelId)?.defaultReasoningEffort
+      : picked.reasoningEffort;
   return {
     provider,
     ...(modelId ? { modelId } : {}),
