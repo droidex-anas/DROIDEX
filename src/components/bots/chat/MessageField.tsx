@@ -62,7 +62,7 @@ export function MessageField({
   const empty = isBlank({ text: draft.text, pasted, files, library });
 
   const teammates = useTeammateTags();
-  const mentions = useTeammateMenu(teammates, draft.text, field, frame);
+  const mentions = useTeammateMenu(wordsAlone ? [] : teammates, draft.text, field, frame);
 
   // Words the field did not see you type leave the caret before them.
   const caretToEnd = () => field.current?.select(Infinity);

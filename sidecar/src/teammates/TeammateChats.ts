@@ -44,6 +44,7 @@ export interface TeammateChatsHost extends ChatCatalogs {
   chat(appSessionId: string): SessionSummary | undefined;
   organization(appSessionId: string): ChatOrganization | undefined;
   limits(): Pick<HarnessLimits, 'read'>;
+  isAutoFixTurn(appSessionId: string): boolean;
   transcriptPage(
     appSessionId: string,
     options: { limit: number; fullText: true },
@@ -309,10 +310,11 @@ export class TeammateChats {
     this.host.emit({ type: 'teammates.reply', appSessionId, text: lastAnswer(events) ?? '' });
   }
 
-  /** For the agent of a chat, which has to be one the user writes in. */
+  /** For the agent of a chat the user writes in, so no job, and no turn that a pull request started. */
   async saveFor(appSessionId: string, input: TeammateSaveInput) {
     const chat = this.host.chat(appSessionId);
-    if (!chat || chat.startedBy)
+    const isJob = chat?.startedBy ?? (chat?.teammate && !chat.teammate.own);
+    if (!chat || isJob || this.host.isAutoFixTurn(appSessionId))
       throw new Error(
         'Only a chat the user writes in can change teammates. Say in your answer what should change.',
       );
@@ -387,8 +389,7 @@ export class TeammateChats {
   }
 
   private async save(wanted: Teammate, requestId?: string): Promise<void> {
-    const previous = this.store.byId(wanted.id);
-    const saved = await this.store.save(wanted);
+    const { previous, saved } = await this.store.save(wanted);
     this.sendItems(requestId);
     if (!previous) return;
     const { id, name, look, instructions, autonomy, ai } = saved;

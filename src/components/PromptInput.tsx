@@ -706,8 +706,9 @@ export default function PromptInput({
   const teammateTags = useTeammateTags();
   // A chat another one started, a teammate's among them, starts no more.
   const teammates =
-    activeSession &&
-    (activeSession.projectTools || activeSession.startedBy || activeSession.teammate)
+    start ||
+    (activeSession &&
+      (activeSession.projectTools || activeSession.startedBy || activeSession.teammate))
       ? NO_ROWS
       : teammateTags;
   const isLive = useSessionLive(appSessionId);

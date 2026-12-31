@@ -56,18 +56,19 @@ export class TeammateStore {
     );
   }
 
-  save(input: Teammate): Promise<Teammate> {
+  /** `previous` is what this write replaced, whatever else was being saved. */
+  save(input: Teammate): Promise<{ previous?: Teammate; saved: Teammate }> {
     return this.mutate((current) => {
       const parsed = teammateSchema.parse(input);
       const key = parsed.name.toLowerCase();
       if (current.some((item) => item.id !== parsed.id && item.name.toLowerCase() === key)) {
         throw new Error(`A teammate named "${parsed.name}" already exists.`);
       }
-      const known = current.some((item) => item.id === parsed.id);
-      const next = known
+      const previous = current.find((item) => item.id === parsed.id);
+      const next = previous
         ? current.map((item) => (item.id === parsed.id ? parsed : item))
         : [...current, parsed];
-      return { next, result: parsed };
+      return { next, result: { previous, saved: parsed } };
     });
   }
 

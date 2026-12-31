@@ -481,6 +481,7 @@ export class SessionManager {
     catalog: () => this.chatProviderCatalog(),
     altCatalog: (profile) => this.readAltCatalog(profile),
     limits: () => this.harnessLimits,
+    isAutoFixTurn: (id) => this.isAutoFixTurn(id),
     transcriptPage: (id, options) => this.timeline.page(id, options),
     startChat: (command) => this.startChat(command),
     liveChat: (id) => this.registry.getLive(id),

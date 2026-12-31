@@ -79,6 +79,7 @@ export function defaultAutomationDraft(
 
 export function newRoutine(teammateId: string): AutomationEditorState {
   return {
+    opening: crypto.randomUUID(),
     mode: 'create',
     draft: { ...defaultAutomationDraft(null), target: { kind: 'new-session', teammateId } },
     pastedTexts: [],
@@ -138,6 +139,7 @@ export function editAutomationState(
   }
   const { text, pastedTexts } = promptAsDraft(draft.prompt);
   const split = {
+    opening: crypto.randomUUID(),
     mode: 'edit' as const,
     automation,
     draft: { ...draft, prompt: text },

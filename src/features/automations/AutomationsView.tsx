@@ -173,6 +173,7 @@ export function AutomationsView({
 
   const createDraft = (patch?: Partial<AutomationDraft>) => {
     setEditor({
+      opening: crypto.randomUUID(),
       mode: 'create',
       draft: {
         ...defaultAutomationDraft(

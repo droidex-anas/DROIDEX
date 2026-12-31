@@ -27,6 +27,7 @@ import type { ChatStartInput } from './sessionStartTool.js';
 interface Start {
   startedBy: StartedBy;
   id: string;
+  teammate?: Teammate;
   stopped: boolean;
   retry?: () => Promise<void>;
 }
@@ -86,7 +87,12 @@ export class SpawnedChats {
       );
 
     const { teammate } = starter;
-    const start: Start = { startedBy: starter.startedBy, id: randomUUID(), stopped: false };
+    const start: Start = {
+      startedBy: starter.startedBy,
+      id: randomUUID(),
+      teammate,
+      stopped: false,
+    };
     this.starting.add(start);
     let workspace: ThreadWorkspace | undefined;
     let folder = '';
@@ -250,16 +256,16 @@ export class SpawnedChats {
 
   /** Whether this chat's agent has the teammate at work, whatever DROIDEX started itself. */
   hasAtWork(appSessionId: string, teammateId: string): boolean {
-    return this.sessions
-      .live()
-      .some(
-        ({ startedBy, streaming, teammate }) =>
-          streaming === true &&
-          teammate?.id === teammateId &&
-          startedBy?.by === 'chat' &&
-          startedBy.appSessionId === appSessionId &&
-          startedBy.pullRequest === undefined,
-      );
+    return [
+      ...[...this.starting].filter(({ stopped }) => !stopped),
+      ...this.sessions.live().filter(({ streaming }) => streaming),
+    ].some(
+      ({ startedBy, teammate }) =>
+        teammate?.id === teammateId &&
+        startedBy?.by === 'chat' &&
+        startedBy.appSessionId === appSessionId &&
+        startedBy.pullRequest === undefined,
+    );
   }
 
   private working(starter: StartedBy): number {

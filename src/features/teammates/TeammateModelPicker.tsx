@@ -91,6 +91,12 @@ export function TeammateModelPicker({
   const listed =
     !own || !model || offered.some(({ id }) => id === model.id) ? offered : [model, ...offered];
 
+  // It opens on the teammate's own harness, however it was closed.
+  if (!open && (browsed ?? highlighted) !== undefined) {
+    setBrowsed(undefined);
+    setHighlighted(undefined);
+  }
+
   // Opening the picker is explicit refresh intent, as for a chat's.
   useEffect(() => {
     if (!open) return;
@@ -98,11 +104,6 @@ export function TeammateModelPicker({
     listModels();
   }, [open]);
 
-  const close = () => {
-    onClose();
-    setBrowsed(undefined);
-    setHighlighted(undefined);
-  };
   const pick = (modelId: string, effort: ReasoningEffort | undefined) => {
     onPick({
       use: 'picked',
@@ -115,7 +116,7 @@ export function TeammateModelPicker({
   const pickModel = (modelId: string) => {
     const from = own ? runs : newChatSettings(shown, getState());
     const next = offered.find(({ id }) => id === modelId);
-    close();
+    onClose();
     // Named even at the model's default, or its harness runs it at a level of its own.
     pick(
       modelId,
@@ -127,7 +128,13 @@ export function TeammateModelPicker({
   const level = runs.reasoningEffort ?? model?.defaultReasoningEffort;
 
   return (
-    <Popover open={open} onClose={close} anchorRef={anchorRef} label="Model" placement={placement}>
+    <Popover
+      open={open}
+      onClose={onClose}
+      anchorRef={anchorRef}
+      label="Model"
+      placement={placement}
+    >
       <div className="px-1.5 pt-1.5">
         <Row
           icon={<Models className="size-icon-md" />}
@@ -137,7 +144,7 @@ export function TeammateModelPicker({
           aria-pressed={auto}
           className="px-2"
           onClick={() => {
-            close();
+            onClose();
             onPick({ use: 'auto' });
           }}
         />

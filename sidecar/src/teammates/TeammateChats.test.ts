@@ -57,6 +57,7 @@ test('two creates at once open one conversation', async (t) => {
     limits: () => ({
       read: () => Promise.resolve({ harnesses: [] }),
     }),
+    isAutoFixTurn: () => false,
     transcriptPage: () => Promise.resolve({ events: [] }),
     startChat: async (command) => {
       started.push(command);
