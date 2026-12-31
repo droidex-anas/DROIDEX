@@ -1,0 +1,17 @@
+{
+  "ready": "方案已就绪",
+  "readSpec": "查看方案",
+  "commentPlaceholder": "添加补充说明（可选）…",
+  "autonomyLabel": "实施权限模式",
+  "autonomy.low": "自动接受编辑",
+  "autonomy.medium": "自动",
+  "autonomy.high": "完全访问",
+  "autonomyShort.low": "编辑",
+  "autonomyShort.medium": "自动",
+  "autonomyShort.high": "完全",
+  "implementWith": "以“{{level}}”模式实施",
+  "installingUpdate": "正在安装 DROIDEX 更新",
+  "keepIterating": "继续完善",
+  "implement": "开始实施",
+  "implementWithComment": "附带说明实施"
+}

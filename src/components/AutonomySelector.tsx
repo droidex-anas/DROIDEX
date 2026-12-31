@@ -17,7 +17,7 @@ export type AutonomyScope = 'draft' | 'session' | 'settings';
 export type BypassConfirmScope = AutonomyScope | 'automation' | 'bot';
 
 // The phone composer's row has room for a word, not a phrase.
-export const SHORT_LABELS: Record<Autonomy, string> = {
+const SHORT_LABELS: Record<Autonomy, string> = {
   off: 'Ask',
   low: 'Edits',
   medium: 'Auto',
