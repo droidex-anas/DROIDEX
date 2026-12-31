@@ -408,7 +408,7 @@ export class BotChildLauncher {
       const { workspace, base, continues } =
         folder === 'plain'
           ? workInPlace(input)
-          : await this.planWorktree(input, appSessionId, requireAssignment);
+          : await this.planWorktree(input, appSessionId, title, requireAssignment);
       requireAssignment();
       const { from } = input;
       const child: Omit<BotChildLaunch, 'settings' | 'pool'> = {
@@ -505,7 +505,7 @@ export class BotChildLauncher {
       );
     const left = continues === undefined ? undefined : await this.worktreeOf(root, continues);
     return {
-      workspace: left ?? threadWorkspaceTarget(root, appSessionId, commit),
+      workspace: left ?? threadWorkspaceTarget(root, appSessionId, title, commit),
       base,
       continues,
     };
@@ -514,6 +514,7 @@ export class BotChildLauncher {
   /** Where the last writer on `branch` worked, so that the next one goes on with what it did not commit. */
   private async worktreeOf(root: string, branch: string) {
     const last = this.service.peek(({ intents }) =>
+    title: string,
       intents.findLast(
         ({ child }) =>
           child?.kind === 'implement' &&

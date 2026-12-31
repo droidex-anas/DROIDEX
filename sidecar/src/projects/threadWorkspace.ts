@@ -45,12 +45,12 @@ export interface ReservedThreadWorkspace extends ThreadWorkspace {
   root: string;
 }
 
-export function threadWorkspaceTarget(root: string, id: string, baseCommit: string) {
-  const name = `bot-${id}`;
+export function threadWorkspaceTarget(root: string, id: string, title: string, baseCommit: string) {
   return {
     root,
-    cwd: join(root, '.worktrees', name, basename(root)),
-    branch: `thread/${name}`,
+    cwd: join(root, '.worktrees', `bot-${id}`, basename(root)),
+    // Pull requests show it. The id keeps it apart from another of the same title.
+    branch: `${threadBranchName(title)}-${id.slice(0, 4)}`,
     baseCommit,
   };
 }
@@ -208,13 +208,7 @@ export async function createIntegrationWorkspace(
   if (!(await git(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD:./']).catch(() => '')))
     return undefined;
   const prefix = await git(cwd, ['rev-parse', '--show-prefix']);
-  // A Git ref may not hold "..", nor end in "." or ".lock".
-  const stem =
-    sanitizeSegment(projectName)
-      .replace(/\.{2,}/g, '.')
-      .slice(0, 48)
-      .replace(/(\.|\.lock)+$/, '') || 'project';
-  const branch = await freeBranch(root, `integration/${stem}`);
+  const branch = await freeBranch(root, `integration/${branchStem(projectName) || 'project'}`);
   const home = await worktreeHome(root);
   const workspace = {
     cwd: freeWorktreePath(home, branch.replaceAll('/', '-')),
@@ -305,11 +299,15 @@ export async function removeThreadWorkspace(
 function threadBranchName(value: string): string {
   // Sanitizing flattens a slash, so a chat asking for "thread/rename-api" must
   // not come back as thread/thread-rename-api.
-  const stem =
-    sanitizeSegment(value)
-      .replace(/^thread[-/]/, '')
-      .slice(0, 48) || 'work';
-  return `thread/${stem}`;
+  return `thread/${branchStem(value).replace(/^thread-[.-]*/, '') || 'work'}`;
+}
+
+/** A Git ref may not hold "..", nor end in "." or ".lock". */
+function branchStem(value: string): string {
+  return sanitizeSegment(value)
+    .replace(/\.{2,}/g, '.')
+    .slice(0, 48)
+    .replace(/([.-]|\.lock)+$/, '');
 }
 
 async function freeBranch(root: string, name: string): Promise<string> {

@@ -33,7 +33,12 @@ async function gitRepo(t: TestContext) {
 
 test('openThreadWorkspace reuses an unattached reserved branch left at baseCommit after an interrupted add', async (t) => {
   const { root, baseCommit } = await gitRepo(t);
-  const target = threadWorkspaceTarget(root, '11111111-1111-4111-8111-111111111111', baseCommit);
+  const target = threadWorkspaceTarget(
+    root,
+    '11111111-1111-4111-8111-111111111111',
+    'Fix it',
+    baseCommit,
+  );
   // Simulate `git worktree add -b` killed after creating the branch and cleaning up the partial checkout.
   await git(root, ['branch', target.branch, baseCommit]);
 
@@ -49,7 +54,12 @@ test('openThreadWorkspace refuses a reserved branch that already points at a dif
   const newerCommit = await resolveCommit(root);
   assert.notEqual(newerCommit, baseCommit);
 
-  const target = threadWorkspaceTarget(root, '22222222-2222-4222-8222-222222222222', baseCommit);
+  const target = threadWorkspaceTarget(
+    root,
+    '22222222-2222-4222-8222-222222222222',
+    'Fix it',
+    baseCommit,
+  );
   await git(root, ['branch', target.branch, newerCommit]);
 
   await assert.rejects(
@@ -61,7 +71,12 @@ test('openThreadWorkspace refuses a reserved branch that already points at a dif
 
 test('hasThreadWorkspace and openThreadWorkspace fail closed on locked worktrees', async (t) => {
   const { root, baseCommit } = await gitRepo(t);
-  const target = threadWorkspaceTarget(root, '44444444-4444-4444-8444-444444444444', baseCommit);
+  const target = threadWorkspaceTarget(
+    root,
+    '44444444-4444-4444-8444-444444444444',
+    'Fix it',
+    baseCommit,
+  );
   await openThreadWorkspace(target, () => undefined);
   assert.equal(await hasThreadWorkspace(target), true);
 
