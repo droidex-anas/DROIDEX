@@ -1,5 +1,6 @@
 import { memo, useCallback, useRef } from 'react';
 import { offersReasoningEffort } from '../lib/reasoningEffort';
+import { effortScale } from '../lib/persistentMode';
 import { PROVIDER_MARKS } from '../features/providers/providerIdentity';
 import type { ModelInfo, ProviderKind, ReasoningEffort } from '@droidex/protocol';
 import {
@@ -12,10 +13,10 @@ import {
 import { rowFill } from './ui/Row';
 import VirtualModelListbox from './VirtualModelListbox';
 
-/** Effort choices a row exposes: the model's supported set, or its single fixed default. */
+/** Effort levels a row exposes: the model's supported set, or its single fixed default. */
 export function effortsFor(model: ModelInfo | undefined, fallback?: ReasoningEffort) {
   const supported = model?.supportedReasoningEfforts;
-  if (supported?.length) return supported;
+  if (supported?.length) return effortScale(supported);
   const effort = model?.defaultReasoningEffort ?? fallback;
   return effort === undefined ? [] : [effort];
 }

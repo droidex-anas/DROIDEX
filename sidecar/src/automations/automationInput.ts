@@ -153,6 +153,7 @@ export function isReasoningEffort(value: unknown): value is AutomationReasoningE
     value === 'xhigh' ||
     value === 'max' ||
     value === 'ultra' ||
+    value === 'persistent' ||
     value === 'dynamic' ||
     value === null
   );

@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { motion } from 'framer-motion';
 import { isPendingChildPlaceholder } from '../../lib/childSessions';
+import { hasUltraColor } from '../../lib/reasoningEffort';
 import { ModelIcon } from '../ModelIcon';
 import { AgentElapsed } from './AgentElapsed';
 import { AgentStatusPill } from './AgentStatusPill';
@@ -72,7 +73,7 @@ export const AgentRow = memo(function AgentRow({
         <span className="hidden shrink-0 items-center gap-2 text-caption text-muted [@container(min-width:600px)]:flex">
           {modelName}
           {effortName ? (
-            <AgentEffortChip name={effortName} ultra={child.reasoningEffort === 'ultra'} />
+            <AgentEffortChip name={effortName} ultra={hasUltraColor(child.reasoningEffort)} />
           ) : null}
         </span>
         <AgentStatusPill

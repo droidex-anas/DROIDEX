@@ -34,6 +34,7 @@ export const reasoningEffortSchema = z.enum([
   'xhigh',
   'max',
   'ultra',
+  'persistent',
   'dynamic',
 ]);
 

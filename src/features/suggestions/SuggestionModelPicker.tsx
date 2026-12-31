@@ -17,7 +17,7 @@ import { Button } from '../../components/ui/Button';
 import { Popover } from '../../components/ui/Popover';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import { listModels, refreshProviders } from '../../lib/commands';
-import { capitalize, isReasoningEffort } from '../../lib/reasoningEffort';
+import { capitalize, hasUltraColor, isReasoningEffort } from '../../lib/reasoningEffort';
 import {
   PROVIDER_LABELS,
   PROVIDER_MARKS,
@@ -51,10 +51,13 @@ function defaultEffortOf(
   );
 }
 
-/** The efforts worth choosing between. Codex's `ultra` only adds helpers, and a question has none. */
+/**
+ * The efforts worth choosing between. Codex's `ultra` only adds helpers, and a question has none;
+ * its persistent mode is for work that takes hours.
+ */
 function effortsOf(model: ModelInfo, leftOut?: ReasoningEffort): ReasoningEffort[] {
   const efforts = (model.supportedReasoningEfforts ?? []).filter(
-    (effort) => effort !== 'ultra' && effort !== leftOut,
+    (effort) => !hasUltraColor(effort) && effort !== leftOut,
   );
   return efforts.length > 1 ? efforts : [];
 }

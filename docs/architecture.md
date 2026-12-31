@@ -114,6 +114,13 @@ two together. Codex's `ultra` is a real reasoning level. On Claude it is only re
 from records saved, or Project leads started, by 1.7.18 or earlier, as `xhigh` with
 Ultracode on.
 
+Codex's `persistent` is a reasoning level on the wire too, listed only by the models
+that have it. It keeps a turn going for hours in place of a level, so the renderer
+shows it as a switch that locks the effort slider (`src/lib/persistentMode.ts`).
+Turning it off sets the level from before, which is remembered only while the app
+runs, or else the model's default. Bots and suggestions do not offer it, and a side
+chat of a persistent chat runs at the model's default level.
+
 ### Local Projects
 
 `projects/ProjectService` owns the Project records (`projects/records.json` in
