@@ -1515,6 +1515,7 @@ export class SessionManager {
       simulatorFor: (id) => this.simulator.toolsFor(id),
       library: this.library,
       teammates: this.teammates,
+      teammateChats: this.teammateChats,
       projectTools: this.projectTools,
       prWatch: this.prWatch,
       secretTools: this.secretTools,

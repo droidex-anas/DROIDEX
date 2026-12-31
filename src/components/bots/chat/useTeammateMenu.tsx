@@ -33,12 +33,14 @@ export function useTeammateMenu(
 } {
   const [caret, setCaret] = useState(text.length);
   const [activeKey, setActiveKey] = useState<string | null>(null);
-  /** Where a word starts that opens no menu: Escape closed it, or the draft came back with it. */
-  const [closedAt, setClosedAt] = useState(() => composerTrigger(text, caret)?.start ?? null);
   const trigger = composerTrigger(text, caret);
-  if (!trigger && closedAt !== null) setClosedAt(null);
+  /** A word that opens no menu while it stands: Escape closed it, or the draft came back with it. */
+  const [closed, setClosed] = useState(
+    trigger && { at: trigger.start, word: text.slice(trigger.start) },
+  );
+  if (closed && !text.startsWith(closed.word, closed.at)) setClosed(null);
   const { entries, rows } =
-    trigger?.kind === 'file' && trigger.start !== closedAt
+    trigger?.kind === 'file' && trigger.start !== closed?.at
       ? composerMenu(trigger, { ...NO_OTHER_ROWS, teammates })
       : { entries: [], rows: [] };
   const active = Math.max(
@@ -52,7 +54,7 @@ export function useTeammateMenu(
   }, [trigger?.query]);
 
   useBotEscape(() => {
-    if (trigger) setClosedAt(trigger.start);
+    if (trigger) setClosed({ at: trigger.start, word: text.slice(trigger.start, trigger.end) });
   }, rows.length > 0);
 
   const tag = ({ name }: SkillInfo) => {

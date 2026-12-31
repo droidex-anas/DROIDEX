@@ -4,11 +4,14 @@ import type { BotLook } from '@droidex/protocol';
 import { useBot } from '../../../features/bot/bot';
 import { ARTIFACT_KIND_META, listedKind } from '../../../features/library/libraryFormat';
 import { useLibrary } from '../../../features/library/useLibrary';
+import { useTeammates } from '../../../features/teammates/client';
 import { TeammateFace } from '../../../features/teammates/TeammateFace';
+import { useStoreDispatch } from '../../../hooks/useStore';
 import type { AppLink } from '../../../lib/appLinks';
 import { formatRelativeTime } from '../../../lib/time';
 import { toast } from '../../../lib/toast';
 import { Tooltip } from '../../ui/Tooltip';
+import { closeBotChat } from '../botChatOpen';
 import { StatusIcon } from '../kit/status';
 import { whyNot } from './act';
 import { showPage } from './botUi';
@@ -28,7 +31,13 @@ export function BotTag({ link, children }: { link: AppLink; children: ReactNode 
   return <Tag id={link.id}>{children}</Tag>;
 }
 
-const TAG = { job: JobTag, file: FileTag, chat: ChatTag, project: ChatTag };
+const TAG = {
+  job: JobTag,
+  file: FileTag,
+  chat: ChatTag,
+  project: ChatTag,
+  teammate: TeammateTag,
+};
 
 function JobTag({ id, children }: TagProps) {
   const job = useBot(({ snapshot }) =>
@@ -94,6 +103,28 @@ function ChatTag({ id, children }: TagProps) {
   );
 }
 
+function TeammateTag({ id, children }: TagProps) {
+  const dispatch = useStoreDispatch();
+  const teammate = useTeammates((all) => all.teammates).find((one) => one.id === id);
+  if (!teammate) return children;
+  const { name, about, look } = teammate;
+  return (
+    <Tag
+      href={`droidex:teammate/${id}`}
+      look={look}
+      mark={<TeammateFace look={look} size={24} />}
+      title={name}
+      detail={about}
+      onOpen={() => {
+        dispatch({ type: 'OPEN_TEAMMATES', teammateId: id });
+        closeBotChat();
+      }}
+    >
+      {children}
+    </Tag>
+  );
+}
+
 function Tag({
   href,
   icon: Icon,
@@ -105,7 +136,7 @@ function Tag({
   children,
 }: {
   href: string;
-  icon: IconComponent;
+  icon?: IconComponent;
   /** A teammate's face instead of the icon. */
   look?: BotLook;
   /** How it stands or what it is, in the card. */
@@ -144,7 +175,7 @@ function Tag({
             <TeammateFace look={look} size={20} />
           </span>
         ) : (
-          <Icon aria-hidden="true" className="mr-1 inline-block size-icon-sm" />
+          Icon && <Icon aria-hidden="true" className="mr-1 inline-block size-icon-sm" />
         )}
         <span className="underline decoration-link/40 underline-offset-2 transition-colors duration-quick ease-out group-hover/tag:decoration-link">
           {children}

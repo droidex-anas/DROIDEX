@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   continuesIn,
   chatStarter,
+  newTeammate,
   ownChats,
   teammateOf,
   type Autonomy,
@@ -24,8 +25,9 @@ import { DEFAULT_PROVIDER } from '../providers/providerKind.js';
 import type { ProviderModelSettings } from '../providers/session.js';
 import { isHidden } from '../sidebar/chatOrganization.js';
 import { transcriptEnding } from '../sidebar/transcriptEnding.js';
-import { teammateSettings, type ChatCatalogs } from '../sidebar/chatSettings.js';
+import { chatSettings, teammateSettings, type ChatCatalogs } from '../sidebar/chatSettings.js';
 import { PRESETS } from './presets.js';
+import type { TeammateSaveInput } from './teammateTools.js';
 import type { TeammateStore } from './TeammateStore.js';
 
 const REPLY_TAIL_EVENTS = 200;
@@ -307,7 +309,84 @@ export class TeammateChats {
     this.host.emit({ type: 'teammates.reply', appSessionId, text: lastAnswer(events) ?? '' });
   }
 
-  private async save(wanted: Teammate, requestId: string): Promise<void> {
+  /** For the agent of a chat, which has to be one the user writes in. */
+  async saveFor(appSessionId: string, input: TeammateSaveInput) {
+    const chat = this.host.chat(appSessionId);
+    if (!chat || chat.startedBy)
+      throw new Error(
+        'Only a chat the user writes in can change teammates. Say in your answer what should change.',
+      );
+    return this.saveAsked(input);
+  }
+
+  /** Makes or changes one on the user's word. Its name alone changes nothing. */
+  async saveAsked({ teammate, answers_to: answersTo, ...input }: TeammateSaveInput) {
+    if (teammate === undefined && input.name === undefined)
+      throw new Error('name is required for a new teammate.');
+    const id = teammate === undefined ? undefined : this.store.named(teammate).id;
+    const ai = await this.aiFor(input, id);
+    // Read after the wait, so what the user changed meanwhile stays.
+    const current = id === undefined ? newTeammate() : this.store.byId(id);
+    if (!current) throw new Error('That teammate was removed.');
+    const {
+      name = current.name,
+      about = current.about,
+      instructions = current.instructions,
+    } = input;
+    const wanted = {
+      ...current,
+      name,
+      about,
+      instructions,
+      ai: ai ?? current.ai,
+      answersTo: answersTo ?? current.answersTo,
+    };
+    const saved = !isDeepStrictEqual(wanted, current);
+    if (saved) await this.save(wanted);
+    return {
+      ok: true,
+      ...(saved && { saved: id === undefined ? 'new' : 'changed' }),
+      teammateId: wanted.id,
+      name,
+      about,
+      instructions,
+      ai: wanted.ai,
+      answers_to: wanted.answersTo,
+      ...(saved && {
+        next: 'The user sees it. Say in a sentence what it does now, without ids or setting names.',
+      }),
+    };
+  }
+
+  /** What it is to run on, with what was left out as it is now. Undefined when nothing was named. */
+  private async aiFor(
+    { harness, profile, model, effort }: TeammateSaveInput,
+    id: string | undefined,
+  ): Promise<Teammate['ai'] | undefined> {
+    if (model === 'auto') return { use: 'auto' };
+    if (!harness && !profile && !model && !effort) return undefined;
+    const now = id === undefined ? undefined : this.store.byId(id)?.ai;
+    const own = now?.use === 'picked' && {
+      provider: now.harness,
+      droidProfile: now.droidProfile,
+      modelId: now.model,
+      reasoningEffort: now.effort,
+    };
+    const chosen = await chatSettings(
+      { autonomy: 'high', folder: '', ...(own && { harness: own }) },
+      { title: '', prompt: '', harness, profile, model, effort },
+      this.host,
+    );
+    return {
+      use: 'picked',
+      harness: chosen.provider,
+      droidProfile: chosen.droidProfile,
+      model: chosen.modelId,
+      effort: chosen.reasoningEffort,
+    };
+  }
+
+  private async save(wanted: Teammate, requestId?: string): Promise<void> {
     const previous = this.store.byId(wanted.id);
     const saved = await this.store.save(wanted);
     this.sendItems(requestId);

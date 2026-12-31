@@ -21,6 +21,8 @@ import { worktreeTools, type WorktreeHost } from './sidebar/worktreeTools.js';
 import type { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { SpawnedChats } from './sidebar/spawnedChats.js';
 import { botTaskTools, taskTools, type TaskSuggester } from './suggestions/tasks/taskTools.js';
+import type { TeammateChats } from './teammates/TeammateChats.js';
+import { botTeammateSaveTool, teammateSaveTool } from './teammates/teammateTools.js';
 
 function checkLimitsTool(limits: HarnessLimits) {
   return sessionTool(
@@ -54,6 +56,7 @@ export function createSessionsMcpServer(
   appSessionIdForTool: () => string | undefined,
   sidebar: SidebarSessions,
   chats: SpawnedChats,
+  teammates: TeammateChats,
   limits: HarnessLimits,
   secrets: SecretToolsHost,
   watches?: PrWatchService,
@@ -68,6 +71,7 @@ export function createSessionsMcpServer(
 
   return sessionsServer([
     sessionStartTool(appSessionId, chats),
+    teammateSaveTool(appSessionId, teammates),
     checkLimitsTool(limits),
     ...sidebarTools(appSessionId, sidebar),
     ...(watches ? prWatchTools(appSessionId, sidebar, watches) : []),
@@ -85,6 +89,7 @@ export function createBotSessionsMcpServer(
   appSessionId: () => string,
   app: {
     sidebar: SidebarSessions;
+    teammates: TeammateChats;
     limits: HarnessLimits;
     worktrees: WorktreeHost;
     secrets: Pick<SecretToolsHost, 'channel'> & { scope: () => SecretScope };
@@ -96,6 +101,7 @@ export function createBotSessionsMcpServer(
     checkLimitsTool(app.limits),
     ...sidebarTools(appSessionId, app.sidebar, sends),
     ...sidebarHistoryTools(appSessionId, app.sidebar),
+    botTeammateSaveTool(sends, app.teammates),
     ...worktreeTools(app.worktrees),
     ...secretToolsFor(app.secrets.scope, app.secrets.channel, outsideRunInput),
     ...botTaskTools(appSessionId, app.tasks),

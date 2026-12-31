@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { randomLook, TEAMMATE_NAME, type Teammate } from '@droidex/protocol';
+import { newTeammate, TEAMMATE_NAME, type Teammate } from '@droidex/protocol';
 import AutonomySelector from '../../components/AutonomySelector';
 import { BotAvatar } from '../../components/bots/BotAvatar';
 import { LookChooser, NameField } from '../../components/bots/chat/LookChooser';
@@ -18,19 +18,6 @@ import { runsOn } from './TeammateModelChip';
 import { TeammateModelPicker, useRunsModel } from './TeammateModelPicker';
 
 type Ai = Teammate['ai'];
-
-function newTeammate(): Teammate {
-  return {
-    id: crypto.randomUUID(),
-    name: '',
-    look: randomLook(),
-    about: '',
-    instructions: '',
-    ai: { use: 'auto' },
-    autonomy: 'high',
-    answersTo: 'agent',
-  };
-}
 
 /** Everything about one teammate, new or saved. Nothing changes until Save. */
 export function TeammateDialog({

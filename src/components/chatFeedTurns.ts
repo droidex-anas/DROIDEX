@@ -18,6 +18,7 @@ import {
   isProjectUpdateCall,
   isQuestionTool,
   isSpawnCall,
+  isTeammateSaveCall,
   postedProjectUpdates,
 } from '../lib/tools';
 import { chatNotices } from './transcript/chatNoticeText';
@@ -452,6 +453,7 @@ function staysTopLevel(
         (event) =>
           isAutomationProposalCall(event) ||
           isSpawnCall(event) ||
+          isTeammateSaveCall(event) ||
           (!updatesFold && isProjectUpdateCall(event)),
       )
     );

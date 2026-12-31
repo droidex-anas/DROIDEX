@@ -3,7 +3,14 @@ import { hasAppBlock } from '../lib/appBlocks';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
 import { MessageBubble } from './transcript/messageBubble';
 import { ProjectTranscript } from './transcript/projectTranscript';
-import { isProjectUpdateCall, isSpawnCall, loadsSpawnTools, spawnedChat } from '../lib/tools';
+import {
+  isProjectUpdateCall,
+  isSpawnCall,
+  isTeammateSaveCall,
+  loadsSpawnTools,
+  savedTeammate,
+  spawnedChat,
+} from '../lib/tools';
 import type { FileChange } from '../lib/diff';
 import type { OpenReviewFileHandler } from '../lib/reviewFocus';
 import { copyTextForMessage } from '../features/transcript-reach/transcriptMessageCopy';
@@ -81,13 +88,17 @@ export function splitAutomationProposals(events: TranscriptEvent[]): {
 }
 
 /* A started chat reads as the chat itself, not as a tool call. A spawn that
-   was refused started nothing, so it stays an ordinary failed tool row. */
+   was refused started nothing, so it stays an ordinary failed tool row. A
+   teammate that was made or changed says so itself. */
 function splitSpawns(events: TranscriptEvent[]): {
   spawns: CallPair[];
   remaining: TranscriptEvent[];
 } {
-  const spawns = splitCalls(events, isSpawnCall).pairs.filter(
-    ({ result }) => !result || spawnedChat(result.text),
+  const spawns = splitCalls(
+    events,
+    (event) => isSpawnCall(event) || isTeammateSaveCall(event),
+  ).pairs.filter(({ call, result }) =>
+    isSpawnCall(call) ? !result || spawnedChat(result.text) : savedTeammate(result?.text),
   );
   const shown = new Set(spawns.flatMap(({ call, result }) => (result ? [call, result] : [call])));
   const rest = events.filter((event) => !shown.has(event));

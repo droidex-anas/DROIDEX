@@ -42,6 +42,7 @@ import type { SpawnedChats } from './sidebar/spawnedChats.js';
 import type { WorktreeHost } from './sidebar/worktreeTools.js';
 import { TASK_GUIDANCE } from './suggestions/tasks/taskGuidance.js';
 import type { TaskSuggester } from './suggestions/tasks/taskTools.js';
+import type { TeammateChats } from './teammates/TeammateChats.js';
 import type { TeammateStore } from './teammates/TeammateStore.js';
 
 export interface StartableLocalMcpResource {
@@ -86,6 +87,7 @@ export interface SessionToolServersDependencies {
   isOwnedSession: (id: string) => boolean;
   isBotSession: (id: string) => boolean;
   teammates: Pick<TeammateStore, 'byId'>;
+  teammateChats: TeammateChats;
   serveBot: () => ServeBotSession | undefined;
   projectFolder: (id: string) => string | null;
   summary: (id: string) => SessionSummary | undefined;
@@ -162,6 +164,7 @@ export class SessionToolServers {
         appSessionId,
         this.d.sidebarSessions,
         this.d.spawnedChats,
+        this.d.teammateChats,
         this.d.harnessLimits,
         this.d.secretTools,
         this.d.prWatch,
@@ -278,6 +281,7 @@ export class SessionToolServers {
       appSessionId,
       {
         sidebar: this.d.sidebarSessions,
+        teammates: this.d.teammateChats,
         limits: this.d.harnessLimits,
         worktrees: this.d.worktrees,
         secrets: {

@@ -11,6 +11,7 @@ its tools, and nothing in it runs until a tool is called.
 | Tool | What it does | Below High | One Always allow covers (except OpenCode) |
 | --- | --- | --- | --- |
 | `session_start` | Starts a sidebar chat for one task, or starts a saved teammate by name, optionally reporting back to the caller | asks (runs for a saved teammate) | the whole tool |
+| `teammate_save` | Makes a [teammate](#teammates) or changes one, on the user's request. With only its name it returns what is saved | asks, with everything it would save (runs when it only reads) | nothing, on OpenCode too |
 | `session_list` | Lists the sidebar's chats, workspace folders, saved teammates (`teammates`, only for a chat that can start one), and what the chats the caller started wait on the user for. `nestedUnder` gives the id and title of the chat one is nested under. `show` and `limit` narrow the chat list (30 chats by default, at most 100). | runs | never asks |
 | `session_read` | Reads one chat: its status, the approval or questions it waits on word for word with the question's id, its settings, the last 4,000 characters of its latest reply, and `nestedUnder` | runs | never asks |
 | `session_send` | Sends one chat a message, with `images` by absolute path if any, or `answers` to the question `questionId` names | asks (runs for a teammate chat this caller started) | that one chat |
@@ -104,6 +105,12 @@ asks the user is listed where the teammate was started. Stopping a teammate stop
 the chats it started and drops its undelivered reports. A message from the chat
 that started it restarts its count of report wakes.
 
+`teammate_save` sets its name, line, instructions, model and who gets its answer.
+A new one starts at High on Auto, as on the page. Its autonomy and whether it
+starts by itself are only on the page. Only a chat the user writes in can call it,
+not one that something else started. Bot has it too: it asks no approval, so it
+passes the user's words in `userSaid`, which DROIDEX looks for in what they wrote.
+
 Bot starts one the same way, with `teammate` in its own `session_start`: on the
 teammate's model and autonomy, but only on an account the user left on for Bot. It
 hears when that chat stops, as for every chat it starts. Tagging one with `@` in
@@ -123,9 +130,9 @@ Only an ordinary chat and Bot itself can call them. A design session
 is refused, and so is an agent Bot started.
 
 Bot gets the same server with other tools (`createBotSessionsMcpServer`). It has
-`session_list`, `session_read`, `session_send`, `session_stop`, `session_mark`
-and `check_limits`, for every sidebar chat whatever that chat's autonomy, and the
-secret tools, and no call asks. Its `session_start` is on its own server, with
+`session_list`, `session_read`, `session_send`, `session_stop` and `session_mark`
+for every sidebar chat whatever that chat's autonomy, `check_limits`,
+`teammate_save` and the secret tools, and no call asks. Its `session_start` is on its own server, with
 the accounts and folders the user gave it; its agents start with `chat_start`.
 There `worktree` takes a `branch` name and an optional `from`, the branch to
 start at, fetched from origin first. The repository's hooks do not run while the

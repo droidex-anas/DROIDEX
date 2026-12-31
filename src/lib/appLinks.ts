@@ -4,11 +4,11 @@
  * `sidecar/src/bot/botGuidance.ts`.
  */
 export interface AppLink {
-  kind: 'job' | 'file' | 'chat' | 'project';
+  kind: 'job' | 'file' | 'chat' | 'project' | 'teammate';
   id: string;
 }
 
 export function parseAppLink(url: string): AppLink | null {
-  const [, kind, id] = /^droidex:(job|file|chat|project)\/([^\s/?#]+)$/.exec(url) ?? [];
+  const [, kind, id] = /^droidex:(job|file|chat|project|teammate)\/([^\s/?#]+)$/.exec(url) ?? [];
   return kind ? { kind: kind as AppLink['kind'], id } : null;
 }

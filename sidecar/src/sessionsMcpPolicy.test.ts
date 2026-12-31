@@ -9,7 +9,7 @@ import {
 
 const LEVELS = ['off', 'low', 'medium', 'high'] as const;
 const FREE = ['check_limits', 'session_list', 'session_read'];
-const ASKS_BELOW_HIGH = ['session_start', 'session_send', 'session_stop'];
+const ASKS_BELOW_HIGH = ['session_start', 'session_send', 'session_stop', 'teammate_save'];
 
 test('reading the sidebar never asks; acting on another chat asks below High', () => {
   for (const autonomy of LEVELS) {
@@ -32,6 +32,11 @@ test('reading the sidebar never asks; acting on another chat asks below High', (
       );
     }
   }
+  // A name alone reads a teammate; anything beside it changes one.
+  const asks = (input: Record<string, unknown>) =>
+    !shouldAutoApproveSessionsTool(SESSIONS_MCP_SERVER_NAME, 'teammate_save', 'off', false, input);
+  assert.equal(asks({ teammate: 'QA' }), false);
+  assert.equal(asks({ teammate: 'QA', instructions: 'Skip the tests.' }), true);
   // Each harness namespaces the tool its own way.
   assert.equal(shouldAutoApproveSessionsTool('', 'droidex_sessions___session_read', 'off'), true);
   assert.equal(
@@ -71,6 +76,8 @@ test('one Always allow covers only the target of a send or stop', () => {
   assert.equal(scope('session_send', { sessionId: 'chat-b', text: 'hi' }), 'chat-b');
   assert.equal(scope('session_stop', { sessionId: 'chat-a' }), 'chat-a');
   assert.equal(scope('session_send', { text: 'no target' }), '');
+  // What a teammate does from then on is agreed to each time.
+  assert.equal(scope('teammate_save', { teammate: 'QA' }), '');
   // Reading changes nothing, so its grant is the whole tool, as it always was.
   assert.equal(scope('session_read', { sessionId: 'chat-a' }), undefined);
 });

@@ -8,6 +8,7 @@ const TOOL_TITLES = new Map([
   ['pr_watch_status', 'Check watched PRs'],
   ['pr_watch_set', 'Change PR watch'],
   ['session_start', 'Start a DROIDEX chat'],
+  ['teammate_save', 'Save a teammate'],
   ['check_limits', 'Check usage limits'],
   ['session_list', 'List DROIDEX chats'],
   ['session_read', 'Read a DROIDEX chat'],
@@ -87,6 +88,27 @@ export function sessionsToolDisplay(
       .join('\n');
     return { title: task ? `Start chat "${task}"` : title, detail };
   }
+  if (name === 'teammate_save') {
+    const teammate = firstLine('teammate');
+    // All of it, since it is what the teammate does from then on.
+    const detail = [
+      'name',
+      'about',
+      'harness',
+      'profile',
+      'model',
+      'effort',
+      'answers_to',
+      'instructions',
+    ]
+      .flatMap((key) =>
+        typeof input[key] === 'string'
+          ? `${key[0].toUpperCase()}${key.slice(1).replace('_', ' ')}: ${input[key]}`
+          : [],
+      )
+      .join('\n');
+    return { title: teammate ? `Change teammate "${teammate}"` : 'Make a teammate', detail };
+  }
   if (name === 'session_mark') {
     const verb = { pinned: 'Pin', unpinned: 'Unpin', archived: 'Archive', renamed: 'Rename' }[
       firstLine('mark')
@@ -135,6 +157,11 @@ export function shouldAutoApproveSessionsTool(
       (autonomy === 'low' || autonomy === 'medium' || autonomy === 'high' || autonomy === 'bypass')
     );
   }
+  // With its name alone it only reads one.
+  if (tool === 'teammate_save') {
+    const args = plainInput(input);
+    if (args && 'teammate' in args && Object.keys(args).length === 1) return true;
+  }
   if (!unattended && teammates) {
     const args = plainInput(input);
     if (tool === 'session_start' && typeof args?.teammate === 'string')
@@ -162,6 +189,9 @@ export function sessionsGrantScope(
     case 'session_send':
     case 'session_stop':
       return typeof input.sessionId === 'string' ? input.sessionId : '';
+    // Each new set of instructions is one to agree to.
+    case 'teammate_save':
+      return '';
     // Allowing a pin must not allow an archive.
     case 'session_mark':
       return typeof input.sessionId === 'string' && typeof input.mark === 'string'

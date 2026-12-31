@@ -12,7 +12,7 @@ import {
   type ActivityStatus,
 } from '../../lib/sidebarActivity';
 import { splitToolName } from '../../lib/toolNames';
-import { spawnedChat, toolArgString, type SpawnedChat } from '../../lib/tools';
+import { isTeammateSaveCall, spawnedChat, toolArgString, type SpawnedChat } from '../../lib/tools';
 import { ActivityStatusGlyph, type GlyphStatus } from '../ActivityStatusGlyph';
 
 const TeammateMessage = lazy(() => import('../../features/teammates/TeammateMessage'));
@@ -65,7 +65,8 @@ interface SpawnsProps {
 
 /** A teammate is someone the user knows, so its start reads as a message from it. */
 export function SpawnCard({ spawns, sessionLive }: SpawnsProps) {
-  const isTeammate = ({ call }: Spawn) => stringArg(call, 'teammate') !== undefined;
+  const isTeammate = ({ call }: Spawn) =>
+    isTeammateSaveCall(call) || stringArg(call, 'teammate') !== undefined;
   const chats = spawns.filter((spawn) => !isTeammate(spawn));
   return (
     <>

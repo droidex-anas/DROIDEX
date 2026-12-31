@@ -27,10 +27,11 @@ export class NewPullRequests {
     const manager = this.manager();
     const { teammates, spawnedChats } = manager;
     const generation = manager.chatGeneration(chat.appSessionId);
-    const prs = await Promise.all(followed);
-    // It was closed or replaced while GitHub was read.
-    if (!generation || manager.chatGeneration(chat.appSessionId) !== generation) return;
-    for (const pr of prs) {
+    // False once the chat was closed or replaced, which then hears nothing of this.
+    const isOpen = () =>
+      generation !== undefined && manager.chatGeneration(chat.appSessionId) === generation;
+    for (const pr of await Promise.all(followed)) {
+      if (!isOpen()) return;
       if (!pr || pr.isDraft) continue;
       const wanted = teammates
         .list()
@@ -38,11 +39,18 @@ export class NewPullRequests {
           ({ id, onPullRequest }) =>
             onPullRequest && !spawnedChats.hasAtWork(chat.appSessionId, id),
         );
-      await Promise.all(wanted.map((teammate) => this.start(chat.appSessionId, pr, teammate)));
+      await Promise.all(
+        wanted.map((teammate) => this.start(chat.appSessionId, pr, teammate, isOpen)),
+      );
     }
   }
 
-  private async start(appSessionId: string, pr: PrWatch, { name }: Teammate): Promise<void> {
+  private async start(
+    appSessionId: string,
+    pr: PrWatch,
+    { name }: Teammate,
+    isOpen: () => boolean,
+  ): Promise<void> {
     const title = `#${String(pr.prNumber)} ${pr.title ?? 'Pull request'}`.slice(0, 120);
     const prompt = `This chat opened ${pr.prUrl}. Do your work on that pull request. Give your answer here, and write nothing on GitHub unless your instructions say so.`;
     try {
@@ -52,6 +60,7 @@ export class NewPullRequests {
         pr.prUrl,
       );
     } catch (error) {
+      if (!isOpen()) return;
       this.manager().timeline.appendError(
         appSessionId,
         `${name} could not start on pull request #${String(pr.prNumber)}: ${errMsg(error)}`,

@@ -427,7 +427,7 @@ const DROIDEX_TOOLS = [
     family: 'chat',
     server: 'droidex-sessions',
     pattern:
-      /^(session_(?:list|read|send|stop)|check_limits|secret_(?:request|run|connect|list)|pr_watch_(?:set|status)|task_(?:suggest|withdraw))$/,
+      /^(session_(?:list|read|send|stop)|check_limits|secret_(?:request|run|connect|list)|pr_watch_(?:set|status)|task_(?:suggest|withdraw)|teammate_save)$/,
   },
   {
     family: 'project',
@@ -461,6 +461,20 @@ export function isSpawnCall(event: { kind?: string; toolName?: string }): boolea
   if (event.kind !== 'tool_call') return false;
   const { server, tool } = splitToolName(event.toolName ?? '');
   return server === 'droidex-sessions' && (tool === 'session_start' || tool === 'thread_spawn');
+}
+
+/** An agent making or changing a teammate for the user. */
+export function isTeammateSaveCall(event: { kind?: string; toolName?: string }): boolean {
+  if (event.kind !== 'tool_call') return false;
+  const { server, tool } = splitToolName(event.toolName ?? '');
+  return server === 'droidex-sessions' && tool === 'teammate_save';
+}
+
+/** The teammate a settled call saved; null when it was refused or only read. */
+export function savedTeammate(text: string | undefined): { id: string; isNew: boolean } | null {
+  const { saved, teammateId } = toolResult(text);
+  if (typeof teammateId !== 'string' || (saved !== 'new' && saved !== 'changed')) return null;
+  return { id: teammateId, isNew: saved === 'new' };
 }
 
 /** Loading DROIDEX's own chat tools, which is part of starting a chat with them. */
@@ -720,6 +734,11 @@ function chatToolLabel(
       );
     case 'secret_list':
       return phrase(failed, ['Listed', 'Listing', 'list'], 'saved secrets');
+    case 'teammate_save': {
+      const name = cutTitle(args.name) || cutTitle(args.teammate) || 'a teammate';
+      const isRead = !failed && output !== undefined && savedTeammate(output) === null;
+      return phrase(failed, isRead ? READ : ['Saved', 'Saving', 'save'], '', name);
+    }
     case 'task_suggest':
       return phrase(
         failed,
