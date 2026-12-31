@@ -1,5 +1,6 @@
 import { isRecord } from '@droidex/protocol';
 import { normalizeMcpServerName, splitNamespacedTool } from './automations/permissionPolicy.js';
+import { isBotName } from './teammates/teammateTags.js';
 
 /** The single MCP server name DROIDEX registers for its session tools. */
 export const SESSIONS_MCP_SERVER_NAME = 'droidex-sessions';
@@ -174,7 +175,8 @@ export function shouldAutoApproveSessionsTool(
       if (
         teammates.isOwn(args.sessionId, sessionId) ||
         teammates.isConversation(args.sessionId) ||
-        teammates.isSaved(args.sessionId)
+        teammates.isSaved(args.sessionId) ||
+        isBotName(args.sessionId)
       )
         return true;
     }

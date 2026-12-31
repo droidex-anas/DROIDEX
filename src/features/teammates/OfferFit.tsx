@@ -5,6 +5,7 @@ import { useUserChat } from '../../components/bots/chat/userChat';
 import { Switch } from '../../components/Switch';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../components/ui/cn';
+import { Collapse } from '../../components/ui/Collapse';
 import type { Offer } from './offer';
 import { TeammateModelChip } from './TeammateModelChip';
 import type { Runs } from './TeammateModelPicker';
@@ -74,6 +75,11 @@ export function OfferFit({
           </div>
         </div>
       ))}
+      <Collapse open={teammate.onPullRequest === true}>
+        <p className="text-pretty px-5 pt-3 text-body text-muted">
+          Also starts by itself on each pull request your chats open.
+        </p>
+      </Collapse>
       <div className="flex min-w-0 items-center gap-1 px-5 pt-3 text-body text-muted">
         <span className="shrink-0">Model</span>
         <TeammateModelChip teammate={teammate} choice={choice} onPick={pickAi} />

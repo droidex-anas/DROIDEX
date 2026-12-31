@@ -10,7 +10,7 @@ its tools, and nothing in it runs until a tool is called.
 
 | Tool | What it does | Below High | One Always allow covers (except OpenCode) |
 | --- | --- | --- | --- |
-| `session_start` | Starts a sidebar chat for one task, or starts a saved teammate by name, optionally reporting back to the caller | asks (runs for a saved teammate) | the whole tool |
+| `session_start` | Starts a sidebar chat for one task, optionally reporting back to the caller. A [teammate](#teammates)'s own conversation also starts jobs of itself with it | asks (runs for a teammate's own job) | the whole tool |
 | `teammate_save` | Adds a new [teammate](#teammates) with `add: true`, proposes one on a card without it, or changes one on the user's request. With only its name it returns what is saved | asks for a change or `add: true`, with everything it would save (runs when it proposes or only reads) | nothing, on OpenCode too |
 | `session_list` | Lists the sidebar's chats, workspace folders, saved teammates with what each is doing `now` (`teammates`, excluding the caller itself), and what the chats the caller started wait on the user for. `nestedUnder` gives the id and title of the chat one is nested under. `show` and `limit` narrow the chat list (30 chats by default, at most 100). | runs | never asks |
 | `session_read` | Reads one chat: its status, the approval or questions it waits on word for word with the question's id, its settings, up to 12,000 characters (start and end) of its latest reply, and `nestedUnder` | runs | never asks |
@@ -64,9 +64,8 @@ message to the starter. Messaging the started chat directly marks it co-piloted 
 reports, and its reports note that the user also wrote there. The binding, wake
 count and undelivered reports survive a restart.
 
-A chat started this way cannot start one, except a teammate, which can start
-ordinary chats or hand work to another teammate (up to three handoffs in a row).
-One chat has at most eight it started
+A chat started this way cannot start one, except a teammate's, which can start
+ordinary chats. One chat has at most eight it started
 still working, counting those starting. An ordinary
 started chat runs at the caller's autonomy, defaults to the same harness, and on
 that harness inherits the model and reasoning effort unless specified. A named
@@ -99,17 +98,20 @@ back. Work it does for others never holds an answer up. If it is stopped, fails 
 closed with DROIDEX, the chat that asked is told so. `TeammateAsks` holds what is open.
 A teammate can message another teammate up to three handoffs in a row, and cannot message itself. A chat's id always wins over a name.
 
-`session_start` with `teammate` gives it a piece of work in a chat of its own, for its
-own folder or beside other work. It always reports back. A teammate's own conversation can
-start a job of itself this way so it stays free for the next message (without counting as a
-handoff); a job of it still cannot start itself. A `harness`, `profile` or
-`model` given with it holds for that task; a `model` alone runs on whichever harness
+The teammate decides for each message whether it does the work itself or hands it to jobs of
+its own, and its instructions say which it leans to: Triager and QA work alone, Reviewer
+leads a team. A job is a chat its own conversation starts with `session_start` and its own
+name as `teammate`, so it stays free for the next message meanwhile. Nobody else can start
+one, and a job starts none: other chats and Bot write to the teammate with
+`session_send`. A job always reports back, and jobs for different messages report one at a
+time, so that each answer goes to the chat that asked for it. A `harness`, `profile` or
+`model` given with a job holds for that task; a `model` alone runs on whichever harness
 offers it. Otherwise it runs on the model the user picked, or on Auto on the best value
 for its work that has room left ([the model guide](model-guide.md)). On a picked
 teammate an `effort` can be lower than its own and never higher; on Auto it defaults to
 medium and caps agent asks at high. When capped, the result has the level it runs on and
 a `note`. Its autonomy is the user's setting too, so
-starting it and writing to it never ask. Only a turn Auto-fix woke below High still
+starting a job and writing to a teammate never ask. Only a turn Auto-fix woke below High still
 does.
 
 Its instructions are read from the store each time its chat opens or reopens, so
@@ -143,23 +145,24 @@ asks no approval, and can add or change teammates only in turns answering the us
 Without `teammate`, Bot's call writes or updates a `proposal` card in Bot's conversation
 (with Bot-only `proposal` and `chats` up to 8 checked own readable chats).
 
-Bot starts one the same way, with `teammate` in its own `session_start`: on the
-teammate's model and autonomy, but only on an account the user left on for Bot. It
-hears when that chat stops, as for every chat it starts. An answer to a message it
-sent with `session_send` shows in its chat by itself, under the teammate's name. A
-message the user begins with the `@name` of one or more teammates there goes to each of
-them and not to Bot, which hears of both sides with its next turn. A writer agent that
-owns a job for Bot can also ask a teammate itself with `teammate_ask`: the answer
-returns to that agent alone and wakes it, without a bubble in Bot's chat, while the
-job's timeline records when it was asked and answered.
+An answer to a message Bot sent with `session_send` shows in its chat by itself, under the
+teammate's name. A message the user begins with the `@name` of one or more teammates there
+goes to each of them and not to Bot, which hears of both sides with its next turn. A writer
+agent that owns a job for Bot can also ask a teammate itself with `teammate_ask`: the answer
+returns to that agent alone and wakes it, without a bubble in Bot's chat, while the job's
+timeline records when it was asked and answered.
 
-A teammate can also start by itself (`onPullRequest`). When a chat opens a pull
-request with `gh pr create`, `NewPullRequests` starts it for that chat once the
-turn ends, and its answer goes back like that of one the chat asked for. It starts
-once for each chat and pull request, and not on a draft, after the user stops the
-turn, or while the chat's own agent has that teammate at work. Bot's jobs, Projects and
-the chats of teammates and their helpers start none. Its work shows under the pull
-request's card. One that cannot start says why in the chat.
+A teammate can write first. `session_send` to `Bot` puts its words in Bot's conversation,
+under its name, and wakes Bot to act on them. That is how an
+[automation done by a teammate](automations.md#done-by-a-teammate) tells what it found.
+
+A teammate can also look at every new pull request (`onPullRequest`). When a chat opens
+one with `gh pr create`, `NewPullRequests` writes to the teammate for that chat once the
+turn ends. The answer goes back like that of a message the chat sent, and wakes the chat to
+fix what is right. It writes once for each chat and pull request, and not on a draft, after
+the user stops the turn, or while the chat itself waits for that teammate's answer about it.
+Bot's jobs, Projects and the chats of teammates and their helpers cause none. The chat shows
+who was asked and what came of it. One that cannot be asked says why in the chat.
 
 ## What the session tools read
 

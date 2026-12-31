@@ -63,7 +63,8 @@ unattended automation runs cannot create more automations.
 **Done by** gives a task to one of your teammates. Each run is then one of its
 jobs, on the model, autonomy, instructions and memory it has when the run
 starts, so the task keeps none of its own. In a teammate's own chat, "do this
-every morning" does the same.
+every morning" does the same. A run can tell [Bot](session-tools.md#teammates) what it
+found, and otherwise stays quiet.
 
 Removing a teammate keeps its tasks but stops them until you choose who does
 them. Bot can pause such a task, but only you can start, change or turn it on.

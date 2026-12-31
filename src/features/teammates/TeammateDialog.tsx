@@ -185,7 +185,7 @@ export function TeammateDialog({
                 value={teammate.instructions}
                 rows={8}
                 maxLength={TEAMMATE_INSTRUCTIONS_LIMIT}
-                placeholder="Optional"
+                placeholder="What it does and how. Say whether it works alone or leads a team."
                 onChange={(event) => {
                   change({ instructions: event.target.value });
                 }}

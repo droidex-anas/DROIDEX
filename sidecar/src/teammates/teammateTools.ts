@@ -50,7 +50,7 @@ const saveInput = z.object({
     .max(TEAMMATE_INSTRUCTIONS_LIMIT)
     .optional()
     .describe(
-      'How it works, written to it: what it looks at, how it checks, what it answers. Replaces all of what is saved.',
+      'How it works, written to it. First whether it works alone, as most do, or leads a team: then it hands work to jobs of its own that run side by side, and checks what they bring. Then what it looks at, how it checks, and what it answers. Replaces all of what is saved.',
     ),
   hello: z
     .string()

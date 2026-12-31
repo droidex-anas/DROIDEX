@@ -199,7 +199,9 @@ export function tellStandstills(
     item.standstill = { ...standstill, since: now, told: (standstill.told ?? 0) + 1 };
     const { delivery } = standstill;
     const child = delivery === undefined ? undefined : deliveredTo(draft, delivery);
-    if (delivery !== undefined && child && !isWorking(child.appSessionId)) {
+    const isAtRest = child !== undefined && !isWorking(child.appSessionId);
+    const teammate = isAtRest ? teammateAtWork(draft, child.appSessionId) : undefined;
+    if (delivery !== undefined && isAtRest && !teammate) {
       childStopped(draft, child.appSessionId, delivery, 'at-rest', now);
       continue;
     }
@@ -210,7 +212,7 @@ export function tellStandstills(
     )?.child;
     const { text, shown } = asking
       ? describeQuestion(asking)
-      : describeWait(draft, item, standstill, child);
+      : describeWait(draft, item, standstill, child, teammate);
     const chat = asking ? undefined : child?.appSessionId;
     tell(draft, item, { key: standstillKey(item), text, shown, preview: shown, chat }, now);
   }
@@ -261,10 +263,16 @@ function describeWait(
   item: BotCommitment,
   standstill: Standstill,
   child: BotChildLaunch | undefined,
+  teammate: string | undefined,
 ): { text: string; shown: string } {
   const { decisions, checks, chats } = standstill;
   if (decisions) return describeUnanswered(bot, item, standstill);
   const hours = `${String(Math.round(waitMs(standstill) / SILENCE_MS))} h`;
+  if (child && teammate)
+    return {
+      text: `Child ${child.appSessionId} (${child.title}) has waited for an answer from teammate ${teammate} for at least ${hours}. Leave it if ${teammate} is still on it. Otherwise have it go on without that answer, with chat_message.`,
+      shown: `No answer from ${teammate} for ${hours}.`,
+    };
   if (child)
     return {
       text: `Child ${child.appSessionId} (${child.title}) is still working and has said nothing for at least ${hours}. Read it with chat_read: leave it if it is moving, and message or stop it if it is stuck or off its task.`,

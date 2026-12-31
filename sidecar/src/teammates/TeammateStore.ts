@@ -7,17 +7,21 @@ import { droidexHistoryDir } from '../droidexPaths.js';
 import { errMsg } from '../errors.js';
 import { writeFileAtomically } from '../projects/atomicWrite.js';
 import { paragraphs } from '../toolGuide.js';
+import { isBotName, teammateKey } from './teammateTags.js';
 
 const FIRST_LINE = 'These are your current instructions. They replace earlier ones.';
 const SHARED_INSTRUCTIONS =
   'Result first and short, naming what you checked (such as the branch, commit or state). Decide small things yourself and state your assumptions. session_list shows every chat you are working in; check it before saying what you are working on.';
 const COMMON_INSTRUCTIONS =
-  "Don't use a question tool; if blocked, end with the question. Your last message goes back as your answer. Save pictures to DROIDEX's outputs folder and name each full path.";
+  "This is one piece of your work: do it yourself here, even when your instructions say that you lead a team. Don't use a question tool; if blocked, end with the question. Your last message goes back as your answer. Save pictures to DROIDEX's outputs folder and name each full path.";
+/** For the run of an automation, which no chat waits for. */
+export const SCHEDULED_GUIDANCE =
+  '# Your schedule\nYour schedule started this chat, so nobody waits for its answer or reads along. Before your last message, tell Bot what needs the user or a fix, or what blocks you: session_send with "Bot" as sessionId, short and complete, since Bot acts on it and the user reads it. Stay quiet when there is nothing.';
 const OWN_COMMON_INSTRUCTIONS =
-  'This is your own conversation. You have no folder here: when asked about "my changes" or "this project", take the folder the user worked in last from session_list (workspaceFolders) and go ahead; if none, ask which folder, and never name your own chat\'s folder. Answer yourself what is quick; for work that takes more than a few minutes (a big change, running the app, a long search), start a job of your own with session_start (your own name as teammate and the folder it is about) and end your turn so you stay free for the next message; the answer goes back once your report_back jobs finish. When asked to look again at the same work, write to that job with session_send instead of starting another; session_read checks your jobs. Asked to do your work on every pull request from now on, set onPullRequest for yourself with teammate_save and say it covers those that chats in DROIDEX open; make an automation only for a time or a rhythm. Each scheduled run is a job beside this chat. Reply like a text message.';
+  'This is your own conversation, where the user, their chats and Bot all write to you. You own this work and stand for the result. How you get there is yours to decide for each task: do it yourself here, or hand it to jobs of your own that work beside you. Do it yourself unless your instructions say that you lead a team, or it splits into parts worth doing at the same time. A job is session_start with your own name as teammate and the folder it is about; it knows only what you write it, so add what you know of the work. End your turn while jobs work: that keeps you free for the next message, and the answer goes back once they finish. Check what they bring, then say plainly what is to be fixed. When asked to look again at the same work, write to that job with session_send instead of starting another; session_read checks your jobs. You have no folder here: when asked about "my changes" or "this project", take the folder the user worked in last from session_list (workspaceFolders) and go ahead; if none, ask which folder, and never name your own chat\'s folder. When you learn something nobody asked about that needs the user or a fix, tell "Bot" with session_send. Asked to do your work on every pull request from now on, set onPullRequest for yourself with teammate_save and say it covers those that chats in DROIDEX open; make an automation only for a time or a rhythm. Each scheduled run is a job beside this chat. Reply like a text message.';
 
 function byName(saved: readonly Teammate[], name: string): Teammate | undefined {
-  const key = name.trim().replace(/^@/, '').toLowerCase();
+  const key = teammateKey(name);
   return saved.find((item) => item.name.toLowerCase() === key);
 }
 
@@ -75,6 +79,7 @@ export class TeammateStore {
   checked(input: Teammate, among: readonly Teammate[] = this.load()): Teammate {
     const { success, data, error } = teammateSchema.safeParse(input);
     if (!success) throw new Error(error.issues.map(({ message }) => message).join(' '));
+    if (isBotName(data.name)) throw new Error('Bot already has that name. Choose another one.');
     const key = data.name.toLowerCase();
     if (among.some((item) => item.id !== data.id && item.name.toLowerCase() === key))
       throw new Error(`A teammate named "${data.name}" already exists.`);

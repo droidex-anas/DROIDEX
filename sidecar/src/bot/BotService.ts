@@ -2096,7 +2096,9 @@ export class BotService {
   }
 
   async recoverTeammateTalk(pendingAsks: ReadonlySet<string>): Promise<void> {
-    await this.mutate((draft) => recoverTeammateTalk(draft, pendingAsks, Date.now()));
+    await this.mutate((draft) => {
+      recoverTeammateTalk(draft, pendingAsks, Date.now());
+    });
   }
 
   /** Shows in Home's conversation what the user's own message changed in Settings. */

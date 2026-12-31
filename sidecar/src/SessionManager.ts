@@ -567,7 +567,7 @@ export class SessionManager {
 
   // Its host reaches the collaborators the constructor builds, and only once
   // a session tool is called.
-  private readonly sidebarSessions = new SidebarSessions({
+  readonly sidebarSessions = new SidebarSessions({
     listChats: () =>
       this.registry.listSummaries().sessions.filter((chat) => this.registry.isAppOwned(chat)),
     workspaces: () => this.chatOrganization.workspaces(),

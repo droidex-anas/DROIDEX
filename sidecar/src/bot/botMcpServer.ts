@@ -422,17 +422,12 @@ const HOME_TOOLS = [
   ),
   declare(
     'session_start',
-    'Open a normal chat for the user in their sidebar, on any account, model and effort, or give a saved teammate of theirs a piece of work in a chat of its own, and send its first message. It is theirs, to read and go on with. Work of a commitment goes to chat_start instead, and what you only ask or tell a teammate to session_send with its name.',
+    'Open a normal chat for the user in their sidebar, on any account, model and effort, and send its first message. It is theirs, to read and go on with. Work of a commitment goes to chat_start instead, and work for a saved teammate to session_send with its name.',
     {
       title: text(120).describe('Its title in the sidebar.'),
       prompt: text(8_192).describe('The first message, with all its agent has to know.'),
       userSaid: userSaidInput,
-      teammate: text(40)
-        .optional()
-        .describe(
-          'The name of a teammate from session_list. It runs on its own model and autonomy; give login or model only when the user named one, and effort up to high on Auto for hard work like a deep review or hard bug.',
-        ),
-      login: botLoginSchema.optional().describe('Required without a teammate.'),
+      login: botLoginSchema,
       model: text(200).optional().describe('A model id from models. Its default when left out.'),
       effort: reasoningEffortSchema.optional(),
       folder: text(4_096)
@@ -459,7 +454,7 @@ const HOME_TOOLS = [
         .exclude(['high', 'bypass'])
         .optional()
         .describe(
-          'How far it goes without asking the user, medium when left out. Only they set high or bypass, in the chat. A teammate keeps its own.',
+          'How far it goes without asking the user, medium when left out. Only they set high or bypass, in the chat.',
         ),
     },
   ),

@@ -545,9 +545,6 @@ function storedStarter(value: unknown): Pick<SessionSummary, 'startedBy'> {
           ...('handoffs' in starter && typeof starter.handoffs === 'number'
             ? { handoffs: starter.handoffs }
             : {}),
-          ...('pullRequest' in starter && typeof starter.pullRequest === 'string'
-            ? { pullRequest: starter.pullRequest }
-            : {}),
         },
       };
     if (starter.by === 'outside' && 'clientId' in starter && typeof starter.clientId === 'string')

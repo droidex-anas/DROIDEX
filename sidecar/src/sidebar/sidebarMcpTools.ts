@@ -38,7 +38,7 @@ const readInput = z.object({
 
 const sendInput = z.object({
   sessionId: sessionId.describe(
-    "A saved teammate's name (the user sees its answer here in this chat), or an id from session_list only to message that one chat or go on with that one job.",
+    "A saved teammate's name (the user sees its answer here in this chat), or an id from session_list only to message that one chat or go on with that one job. From a teammate also Bot, to tell it something.",
   ),
   text: z
     .string()

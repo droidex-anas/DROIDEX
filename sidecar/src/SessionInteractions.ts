@@ -470,7 +470,8 @@ export class SessionInteractions {
     if (
       safeForUnattended ||
       (safeForInteractive &&
-        !(await isUnattendedAutomationSession(liveSession.summary.appSessionId)) &&
+        (liveSession.summary.teammate !== undefined ||
+          !(await isUnattendedAutomationSession(liveSession.summary.appSessionId))) &&
         autoApproved(false))
     ) {
       return 'proceed_once';

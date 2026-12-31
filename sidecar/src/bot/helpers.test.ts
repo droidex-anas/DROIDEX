@@ -487,6 +487,20 @@ test('a stopped worker is not woken by a late teammate answer and Home hears not
   assert.deepEqual(h.heard(owner), []);
 });
 
+test('Home hears of a worker at rest whose teammate does not answer', async (t) => {
+  const h = await setup(t);
+  h.roster.push(REVIEWER);
+  const { tools } = await h.agent();
+  await tools('teammate_ask', { teammate: 'Reviewer', text: 'Check this.' });
+
+  await h.service.fireDue(Date.now(), () => false);
+  await h.service.fireDue(Date.now() + 61 * 60_000, () => false);
+  assert.match(
+    h.service.readRecord().inbox.at(-1)?.text ?? '',
+    /waited for an answer from teammate Reviewer/,
+  );
+});
+
 test('a worker teammate ask cut off before binding settles at boot instead of sticking the worker', async (t) => {
   const h = await setup(t);
   h.roster.push(REVIEWER);

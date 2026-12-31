@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ownTeammateId, teammateOf, type SessionSummary, type Teammate } from '@droidex/protocol';
+import { ownTeammateId, type SessionSummary, type Teammate } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
 import type { ChatLaunch, ProjectPort } from '../projects/sessions.js';
 import {
@@ -8,7 +8,7 @@ import {
   type ThreadWorkspace,
 } from '../projects/threadWorkspace.js';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
-import { nextTeammateHandoff, type TeammateAsks } from '../teammates/TeammateAsks.js';
+import type { TeammateAsks } from '../teammates/TeammateAsks.js';
 import type { TeammateStore } from '../teammates/TeammateStore.js';
 import {
   AUTONOMY_ORDER,
@@ -79,16 +79,10 @@ export class SpawnedChats {
 
   constructor(private readonly sessions: ChatHost) {}
 
-  /** `pullRequest` is the one the caller opened, for a start that is DROIDEX's and not the caller's. */
-  async start(
-    caller: SessionCaller,
-    requested: ChatStartInput,
-    pullRequest?: string,
-    baseHandoffs?: number,
-  ) {
+  async start(caller: SessionCaller, requested: ChatStartInput) {
     const starter =
       typeof caller === 'string'
-        ? this.chatStarter(caller, requested, pullRequest, baseHandoffs)
+        ? this.chatStarter(caller, requested)
         : outsideStarter(caller, requested);
     if (this.working(starter.startedBy) >= MAX_WORKING)
       throw new Error(
@@ -189,29 +183,24 @@ export class SpawnedChats {
     }
   }
 
-  private chatStarter(
-    source: string,
-    requested: ChatStartInput,
-    pullRequest?: string,
-    baseHandoffs?: number,
-  ): Starter {
+  private chatStarter(source: string, requested: ChatStartInput): Starter {
     const owner = this.sessions.get(source);
     const generation = this.sessions.generation(source);
     if (owner?.appSessionId !== source || !generation)
       throw new Error('Session is no longer available.');
     if (owner.sessionPurpose !== 'chat') throw new Error('Only ordinary chats can start chats.');
-    if (owner.startedBy && !owner.teammate && !pullRequest)
+    if (owner.startedBy && !owner.teammate)
       throw new Error(
         "A chat another chat started can't start chats of its own. Tell the chat that started you, or the user.",
       );
     const teammate = requested.teammate
       ? this.sessions.teammates.named(requested.teammate)
       : undefined;
-    const ownSelf = teammate !== undefined && ownTeammateId(owner) === teammate.id;
-    if (teammate && teammateOf(owner) === teammate.id && !ownSelf)
-      throw new Error("A teammate can't start itself.");
-    const current = baseHandoffs ?? this.sessions.asks().handoffsOf(source);
-    const handoffs = teammate && !ownSelf ? nextTeammateHandoff(owner, current) : current;
+    if (teammate && ownTeammateId(owner) !== teammate.id)
+      throw new Error(
+        `${teammate.name} decides itself how its work is done. Write to it with session_send and its name, and say which folder it is about. If you are one of its jobs, do the work here.`,
+      );
+    const handoffs = this.sessions.asks().handoffsOf(source);
     return {
       startedBy: {
         by: 'chat',
@@ -219,7 +208,6 @@ export class SpawnedChats {
         reportBack: teammate !== undefined || requested.report_back === true,
         ...(!teammate && owner.teammate ? { teammateId: owner.teammate.id } : {}),
         ...(handoffs > 0 ? { handoffs } : {}),
-        ...(pullRequest ? { pullRequest } : {}),
       },
       ...(teammate ? { teammate } : {}),
       name: `${(owner.title || 'another chat').replace(/\s+/g, ' ')} (chat ${source})`,
@@ -281,20 +269,6 @@ export class SpawnedChats {
   isOnItsWay(id: string): boolean {
     for (const start of this.starting) if (start.id === id) return true;
     return false;
-  }
-
-  /** Whether this chat's agent has the teammate at work, whatever DROIDEX started itself. */
-  hasAtWork(appSessionId: string, teammateId: string): boolean {
-    return [
-      ...[...this.starting].filter(({ stopped }) => !stopped),
-      ...this.sessions.live().filter(({ streaming }) => streaming),
-    ].some(
-      ({ startedBy, teammate }) =>
-        teammate?.id === teammateId &&
-        startedBy?.by === 'chat' &&
-        startedBy.appSessionId === appSessionId &&
-        startedBy.pullRequest === undefined,
-    );
   }
 
   private working(starter: StartedBy): number {

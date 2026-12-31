@@ -9,7 +9,7 @@ import type { OpenReviewFileHandler } from '../lib/reviewFocus';
 import { copyTextForMessage } from '../features/transcript-reach/transcriptMessageCopy';
 import { useStreamingActivity } from '../hooks/streamingText';
 import { DEFAULT_TOOL_ACTIVITY, type ToolActivityDensity } from '../lib/toolActivity';
-import type { TranscriptEvent } from '@droidex/protocol';
+import { PULL_REQUEST_ASK, type TranscriptEvent } from '@droidex/protocol';
 import { MessageBody } from './MessageBody';
 import { DiffCard } from './DiffView';
 import TurnChangesRow from './TurnChangesRow';
@@ -54,8 +54,8 @@ const SCREEN_CARDS = { browser: BrowserCard, computer: ComputerCard, simulator: 
 const CanvasArtifactCard = lazy(() => import('../features/canvas/CanvasArtifactCard'));
 const KitChip = lazy(() => import('../features/canvas/KitChip'));
 
-const PullRequestTeammates = lazy(
-  named(() => import('../features/teammates/TeammateMessage'), 'PullRequestTeammates'),
+const PullRequestAsk = lazy(
+  named(() => import('../features/teammates/TeammateMessage'), 'PullRequestAsk'),
 );
 
 const BackgroundLine = lazy(
@@ -407,6 +407,12 @@ export const FeedItemView = memo(function FeedItemView({
     case 'status': {
       if (isSettingsStatus(item.event)) return <TranscriptNotice event={item.event} />;
       const text = item.event.text ?? '';
+      if (PULL_REQUEST_ASK.test(text))
+        return (
+          <Suspense fallback={<div className="h-control-sm" aria-busy="true" />}>
+            <PullRequestAsk status={item.event} />
+          </Suspense>
+        );
       if (item.event.kind === 'compaction') return <CompactionDivider compactType="auto" />;
       if (compacting) return <CompactingIndicator />;
       if (isCompactionCompleteStatus(text))
@@ -497,16 +503,7 @@ export const FeedItemView = memo(function FeedItemView({
       return <TurnChangesRow item={item} cwd={cwd} onOpenFile={onOpenReviewFile} />;
     case 'pullRequest':
       return (
-        <div className="flex flex-col gap-4">
-          <ChatPullRequestCard
-            appSessionId={item.appSessionId}
-            url={item.url}
-            action={item.action}
-          />
-          <Suspense fallback={null}>
-            <PullRequestTeammates appSessionId={item.appSessionId} url={item.url} />
-          </Suspense>
-        </div>
+        <ChatPullRequestCard appSessionId={item.appSessionId} url={item.url} action={item.action} />
       );
     case 'turn_skeleton':
       return <TurnSkeleton outline={item.outline} />;

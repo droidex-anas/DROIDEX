@@ -144,7 +144,6 @@ export interface SessionSummary {
   startedBy?: // coPiloted: the user has written in the chat too; its reports say so.
     // teammateId: the starter is this teammate's chat, so the teammate shows this one too.
     // handoffs: teammate-to-teammate handoffs in a row that led to this chat.
-    // pullRequest: DROIDEX started it when the starter opened this one.
     | {
         by: 'chat';
         appSessionId: string;
@@ -152,7 +151,6 @@ export interface SessionSummary {
         coPiloted?: true;
         teammateId?: string;
         handoffs?: number;
-        pullRequest?: string;
       }
     | { by: 'outside'; clientId: string }
     // Descriptive only: the Bot's own record of the child decides what it may do.

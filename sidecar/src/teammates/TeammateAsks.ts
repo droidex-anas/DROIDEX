@@ -17,6 +17,8 @@ import type { SidebarHost } from '../sidebar/SidebarSessions.js';
 /** Who asked when that was not a chat but Bot, whose own chats come and go. */
 export const BOT_ASKER = 'bot';
 const MAX_TEAMMATE_HANDOFFS = 3;
+/** Opens the id of what a teammate tells Bot without being asked. */
+export const UNASKED = 'unasked:';
 
 /** Next teammate-to-teammate handoff count when `from` hands work to a teammate, or throws past the limit. */
 export function nextTeammateHandoff(
@@ -123,6 +125,10 @@ export class TeammateAsks {
     reports.onDelivered = (chat, delivered, turn) => {
       this.goOn(chat, delivered, turn);
     };
+    reports.madeFor = (chat, { source, ask: askId }) =>
+      this.of(chat).find(({ helpers, waitingOn }) =>
+        askId ? waitingOn.has(askId) : helpers.has(source),
+      )?.id;
   }
 
   /** Resolves once the message is on its way, never waiting for the answer. Throws when it could not be sent. */
@@ -147,6 +153,15 @@ export class TeammateAsks {
           if (this.isActive(parent)) parent.waitingOn.add(ask.id);
       void this.handOver(ask.teammate.id);
     });
+  }
+
+  /** Whether `chat` itself asked this teammate about pull request `number` and waits for the answer. */
+  isAskedAbout(chat: string, teammateId: string, number: number): boolean {
+    const names = new RegExp(`(?:#|/pull/)${String(number)}\\b`);
+    return [...this.asks.values()].some(
+      ({ asker, teammate, prompt }) =>
+        asker === chat && teammate.id === teammateId && names.test(prompt),
+    );
   }
 
   /** The ids of the teammates Bot waits to hear from. */
@@ -177,6 +192,19 @@ export class TeammateAsks {
   onBotAnswer(tell: (answer: TeammateAnswer) => Promise<void> | void): void {
     this.tellBot = tell;
     this.sendToBot();
+  }
+
+  /** What a teammate tells Bot unasked, such as what it found on its schedule. */
+  async writeToBot({ appSessionId: chat, teammate }: SessionSummary, text: string): Promise<void> {
+    if (!teammate) throw new Error('Only a teammate can write to Bot.');
+    if (!this.tellBot || this.closed) throw new Error('Bot is not running now.');
+    const { id, name, look } = teammate;
+    await this.tellBot({
+      id: `${UNASKED}${randomUUID()}`,
+      teammate: { id, name, look },
+      chat,
+      text: clipReply(text),
+    });
   }
 
   /** A chat stands idle: its turn may have answered something, and what waits for it can go in. */

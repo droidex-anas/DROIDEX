@@ -20,7 +20,7 @@ export const SERVER_RULES = new Map([
   [
     SESSIONS_MCP_SERVER_NAME,
     `- Start a chat with session_start, not a subagent, when the user asks for a chat or agent, names another harness or model, or wants a second opinion or a review by another model: one not yours that check_limits shows has room. Subagents are for quick help of your own.
-- Message a teammate with session_send and its name. The user sees its answer here without you: pass report_back: false and reply nothing, or "Sent.". Pass true only for work you do with the answer. session_start with teammate is for folder work.
+- Ask a teammate, or give it work such as a review, with session_send and its name. The user sees its answer here without you: pass report_back: false and reply nothing, or "Sent.". Pass true only for work you do with the answer, such as fixes.
 - Propose a recurring teammate with teammate_save.
 - For session_start's result, pass report_back: true, say it is running and stop. Never wait with session_read, sleep or a loop.
 - A chat another chat started starts none, except a teammate. End with a clear reply: it is the report.`,

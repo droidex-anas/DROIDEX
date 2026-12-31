@@ -349,7 +349,7 @@ test("a teammate's own conversation can start a job of itself without a handoff,
         teammate: 'Ava',
       }),
     ),
-    /can't start itself/,
+    /decides itself how its work is done/,
   );
 
   // Ava's own conversation finishes turn 1 and stays free for chat two while the job runs.
@@ -371,4 +371,52 @@ test("a teammate's own conversation can start a job of itself without a handoff,
     [ava, jobSession, one, two].map(({ prompts }) => prompts.length),
     [3, 1, 2, 2],
   );
+});
+
+test('two jobs that end together answer their own chats, never one answer for both', async (t) => {
+  const { h, one, two, queue, ask, prompted, pass } = await team(t);
+  const ava = queue('ava', 'On it, one.', 'On it, two.', 'One is clean.', 'Two has a bug.');
+  ava.work.push(deferred());
+  const turns = [...ava.work];
+  const jobs: WorkingSession['work'] = [];
+  const review = async (chat: string, text: string) => {
+    const { sessionId } = await ask(chat, text);
+    jobs.push(...queue(`job-${chat}`, `Reviewed: ${text}`).work);
+    await fastForward(
+      t,
+      h.manager.spawnedChats.start(sessionId, {
+        title: text,
+        prompt: text,
+        folder: h.home,
+        teammate: 'Ava',
+      }),
+    );
+    turns.shift()?.resolve();
+    await pass(5_000);
+  };
+  await review('provider-1', 'Review one.');
+  await review('provider-2', 'Review two.');
+  for (const job of jobs) job.resolve();
+  await Promise.all([prompted(one, 2), prompted(two, 2)]);
+  assert.match(one.prompts[1], /One is clean\./);
+  assert.match(two.prompts[1], /Two has a bug\./);
+});
+
+test('a pull request a chat opened goes to the teammate as a message, whose answer wakes that chat to fix it', async (t) => {
+  const { h, one, queue, prompted } = await team(t);
+  const ava = queue('ava', 'Line 3 divides by zero.');
+  ava.work[0].resolve();
+  const url = 'https://github.com/o/r/pull/12';
+  await fastForward(
+    t,
+    h.manager.sidebarSessions.askAboutPullRequest(
+      'provider-1',
+      { ...newTeammate(), id: 'ava', name: 'Ava' },
+      url,
+      0,
+    ),
+  );
+  assert.match(ava.prompts[0], /This chat opened https:\/\/github\.com\/o\/r\/pull\/12\./);
+  await prompted(one, 2);
+  assert.match(one.prompts[1], /fix what is right[^]*Line 3 divides by zero\./);
 });

@@ -1,6 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { askNote, botMessage, chatMessage, userAsk, type UserWords } from './botMessage.js';
-import { stripLeadingTeammateTags, stripTeammateRequestPrefix } from '../teammates/teammateTags.js';
+import {
+  isBotName,
+  stripLeadingTeammateTags,
+  stripTeammateRequestPrefix,
+  teammateKey,
+} from '../teammates/teammateTags.js';
 import { AUTONOMY_ORDER } from './chatSettings.js';
 import { clip } from '../clipText.js';
 import { errMsg } from '../errors.js';
@@ -9,7 +15,13 @@ import { messageBody, requireSendableImages } from './messageImages.js';
 import { isReportEvent, transcriptEnding } from './transcriptEnding.js';
 import { NeedsYou } from './needsYou.js';
 import { needsYouPath } from './needsYouStore.js';
-import { clipReply, promptWithoutWaitingReports, REPORT_CHARS, ReportBack } from './reportBack.js';
+import {
+  clipReply,
+  promptWithoutWaitingReports,
+  PULL_REQUEST_ASK_ID,
+  REPORT_CHARS,
+  ReportBack,
+} from './reportBack.js';
 import { reportBackPath } from './reportBackStore.js';
 import type { SpawnedChats } from './spawnedChats.js';
 import {
@@ -19,7 +31,13 @@ import {
   type OutsideCaller,
   type SessionCaller,
 } from './sessionCaller.js';
-import { chatStarter, nestChats, ownTeammateId, teammateOf } from '@droidex/protocol';
+import {
+  chatStarter,
+  nestChats,
+  ownTeammateId,
+  pullRequestAsk,
+  teammateOf,
+} from '@droidex/protocol';
 import {
   BOT_ASKER,
   nextTeammateHandoff,
@@ -141,6 +159,8 @@ export const ANSWERS_HERE =
 /** Returned when report_back is false: the answer shows to the user without waking this chat. */
 const DELIVERED_HERE =
   'Delivered; the user sees the answer here. Nothing left to do. End your turn without a word (if you must output anything, write only "Sent.").';
+const TOLD_BOT =
+  'Bot has it, and the user can read it in their chat with Bot. Do not wait for an answer.';
 const NEEDS_YOU_NOTE =
   'Chats you started wait on the user for these. Only the user can approve or answer them, from Needs You in this chat; tell them what matters.';
 
@@ -421,6 +441,11 @@ export class SidebarSessions {
     const teammate = answers.length ? undefined : this.teammateAt(target);
     if (teammate && typeof caller === 'string')
       return this.ask(caller, teammate, body, userSaid, reportBack, images.length > 0);
+    if (typeof caller === 'string' && isBotName(target)) {
+      this.countMessage(caller, 'bot', 'Bot');
+      await this.asks.writeToBot(this.admit(caller), body);
+      return { sessionId: 'Bot', delivery: 'started', next: TOLD_BOT };
+    }
     const { chat, callerTitle } = await this.target(caller, target);
     await this.requireManageable(caller, chat);
     if (!current()) throw new Error(NOT_IN_SIDEBAR);
@@ -505,7 +530,7 @@ export class SidebarSessions {
   private teammateAt(target: string): Teammate | undefined {
     const chat = this.host.summary(target);
     const own = ownTeammateId(chat);
-    const name = target.trim().replace(/^@/, '').toLowerCase();
+    const name = teammateKey(target);
     return this.host
       .teammates()
       .find((teammate) =>
@@ -513,6 +538,29 @@ export class SidebarSessions {
           ? teammate.id === own
           : teammate.name.toLowerCase() === name,
       );
+  }
+
+  /** Asks a teammate about the pull request `opener` just opened. Its answer wakes that chat, to fix what it finds. */
+  async askAboutPullRequest(
+    opener: string,
+    teammate: Teammate,
+    url: string,
+    handoffs: number,
+  ): Promise<void> {
+    const from = this.admit(opener);
+    const { id, name } = teammate;
+    const { chat } = await this.asks.ask({
+      teammate: { id, name },
+      asker: opener,
+      id: `${PULL_REQUEST_ASK_ID}${randomUUID()}`,
+      prompt: chatMessage(
+        { name: from.teammate?.name ?? 'another chat', chat: opener },
+        `This chat opened ${url}. Do your usual work on that pull request.`,
+        askNote(from.workspaceKind === 'none' ? undefined : from.cwd),
+      ),
+      handoffs: nextTeammateHandoff(from, handoffs),
+    });
+    this.host.note(opener, pullRequestAsk(name, url, chat));
   }
 
   /** Puts a message to a teammate's one conversation, whose answer comes back to the caller by itself. */

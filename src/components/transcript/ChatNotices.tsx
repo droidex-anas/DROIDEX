@@ -63,6 +63,7 @@ function ChatWords({ notice, chat }: { notice: ChatNotice; chat: string }) {
   const row = <Notice notice={notice} />;
   // Its line says that the user stopped it.
   if (notice.report === 'stopped') return <div data-answer />;
+  if (!notice.body) return row;
   if (Bubble && notice.report !== 'failed')
     return (
       <Bubble from="chat" chat={chat} name={notice.lead}>

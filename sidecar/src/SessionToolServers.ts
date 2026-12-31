@@ -42,6 +42,7 @@ import type { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { SpawnedChats } from './sidebar/spawnedChats.js';
 import type { WorktreeHost } from './sidebar/worktreeTools.js';
 import { TASK_GUIDANCE } from './suggestions/tasks/taskGuidance.js';
+import { SCHEDULED_GUIDANCE } from './teammates/TeammateStore.js';
 import type { TaskSuggester } from './suggestions/tasks/taskTools.js';
 import type { TeammateChats } from './teammates/TeammateChats.js';
 import type { TeammateStore } from './teammates/TeammateStore.js';
@@ -156,15 +157,19 @@ export class SessionToolServers {
     const directSchedule =
       ref.teammate?.own === true && (ref.autonomy === 'high' || ref.autonomy === 'bypass');
     // The session tools start and steer chats a person watches. An unattended
-    // run has nobody watching, and only an ordinary chat may call them, so no
-    // other session carries their schemas.
-    const ordinary = attended && (ref.purpose === undefined || ref.purpose === 'chat');
+    // run has nobody watching, unless it is a teammate's, who tells Bot what it
+    // found. Only an ordinary chat may call them, so no other session carries
+    // their schemas.
+    const ordinary =
+      (attended || ref.teammate !== undefined) &&
+      (ref.purpose === undefined || ref.purpose === 'chat');
     const managesChats =
       ordinary && (await this.d.projectsKnown()) && !this.d.isOwnedSession(ref.id);
-    const simulatorServer = managesChats
-      ? await simulatorMcpServer(await simulatorTools, appSessionId)
-      : undefined;
-    const tasks = managesChats ? this.d.taskSuggester(cwd) : undefined;
+    const simulatorServer =
+      managesChats && attended
+        ? await simulatorMcpServer(await simulatorTools, appSessionId)
+        : undefined;
+    const tasks = managesChats && attended ? this.d.taskSuggester(cwd) : undefined;
     const canvas = await this.canvasMcpServer(kind, ref);
     const makeSessionsServer = () =>
       createSessionsMcpServer(
@@ -178,7 +183,9 @@ export class SessionToolServers {
         tasks,
       );
     const guidance = managesChats
-      ? [SECRETS_GUIDANCE, tasks && TASK_GUIDANCE].filter(Boolean).join('\n\n')
+      ? [SECRETS_GUIDANCE, tasks && TASK_GUIDANCE, !attended && SCHEDULED_GUIDANCE]
+          .filter(Boolean)
+          .join('\n\n')
       : undefined;
     if (kind === 'codex') {
       const inAppServers = [

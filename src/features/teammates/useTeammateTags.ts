@@ -39,5 +39,7 @@ export function useTeammateTags(): TeammateTags {
 
 /** Puts the ready-made teammate that was picked from the menu on the team. One that is on it stays as it is. */
 export function joinTeam({ name }: SkillInfo): void {
-  void loadClient().then((client) => client.joinTeam(name));
+  void loadClient().then((client) => {
+    client.joinTeam(name);
+  });
 }

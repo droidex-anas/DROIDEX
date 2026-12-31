@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  canonicalPrUrl,
+  PULL_REQUEST_ASK,
   type BotLook,
   type SessionSummary,
   type SessionTeammate,
@@ -20,11 +20,10 @@ import {
 } from '../../lib/tools';
 import { useTeammates } from './client';
 import { TeammateFace } from './TeammateFace';
-import { helpersOf } from './sessionIndex';
 import { TeammateLine } from './TeammateLine';
 import { TeammateProposal } from './TeammateProposal';
 import { useReadAnswer } from './useRead';
-import { sameChats, useStanding } from './useStanding';
+import { useStanding } from './useStanding';
 
 interface TeammateCallProps {
   call: TranscriptEvent;
@@ -103,7 +102,7 @@ type Outcome = NonNullable<ChatNotice['report']>;
 
 const outcomes = new WeakMap<readonly TranscriptEvent[], ReadonlyMap<string, Outcome>>();
 
-/** What came of each thing a chat gave others to do, by its call. Each of them answers in the order it was asked. */
+/** What came of each thing a chat gave others to do, by its call or status. Each of them answers in the order it was asked. */
 function outcomesIn(events: readonly TranscriptEvent[]): ReadonlyMap<string, Outcome> {
   const known = outcomes.get(events);
   if (known) return known;
@@ -118,6 +117,9 @@ function outcomesIn(events: readonly TranscriptEvent[]): ReadonlyMap<string, Out
     } else if (kind === 'tool_result' && toolUseId && sent.delete(toolUseId)) {
       const chat = spawnedChat(text)?.id;
       if (chat) waiting.set(chat, [...(waiting.get(chat) ?? []), toolUseId]);
+    } else if (kind === 'status' && text) {
+      const chat = PULL_REQUEST_ASK.exec(text)?.[2];
+      if (chat) waiting.set(chat, [...(waiting.get(chat) ?? []), event.id]);
     } else if (author === 'user' && waiting.size > 0) {
       for (const { chat, report } of chatNotices(text) ?? []) {
         const asked = chat && report && waiting.get(chat)?.shift();
@@ -143,21 +145,28 @@ function useIsNext(call: TranscriptEvent, sent: SpawnedChat | null): boolean {
   );
 }
 
-/** The teammates DROIDEX started when this chat opened the pull request. */
-export function PullRequestTeammates({ appSessionId, url }: { appSessionId: string; url: string }) {
-  const pullRequest = canonicalPrUrl(url);
-  const jobs = useStoreSelector(
-    ({ sessions }) =>
-      helpersOf(sessions, appSessionId).filter(
-        ({ startedBy }) => startedBy?.by === 'chat' && startedBy.pullRequest === pullRequest,
-      ),
-    sameChats,
+/** A teammate DROIDEX asked about the pull request this chat opened. */
+export function PullRequestAsk({ status }: { status: TranscriptEvent }) {
+  const [, name = '', id = ''] = PULL_REQUEST_ASK.exec(status.text ?? '') ?? [];
+  const chat = useStoreSelector(({ sessions }) =>
+    Object.hasOwn(sessions, id) ? sessions[id] : undefined,
   );
-  return jobs.map(
-    (job) =>
-      job.teammate && (
-        <Work key={job.appSessionId} chat={job} teammate={job.teammate} job={job.title} />
-      ),
+  const outcome = useStoreSelector(({ transcripts }) =>
+    Object.hasOwn(transcripts, status.appSessionId)
+      ? outcomesIn(transcripts[status.appSessionId]).get(status.id)
+      : undefined,
+  );
+  // Its answer takes its place, as a message from the teammate.
+  if (outcome && outcome !== 'stopped') return <div data-answer />;
+  return (
+    <Work
+      chat={chat}
+      teammate={chat?.teammate ?? { name }}
+      job={undefined}
+      outcome={outcome}
+      isAsk
+      missing="No longer here"
+    />
   );
 }
 

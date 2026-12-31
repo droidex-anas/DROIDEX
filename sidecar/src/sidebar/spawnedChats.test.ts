@@ -140,6 +140,12 @@ function startedChats(owner: Partial<SessionSummary> = {}) {
 
 const task = { title: 'Listing', prompt: 'List the open issues.' };
 
+/** A chat that is the teammate's own conversation. */
+function conversationOf(called: string) {
+  const { id, name, look } = teammates.named(called);
+  return { teammate: { id, name, look, own: true as const } };
+}
+
 test('a started chat opens with the chat brief, who started it and the task', async () => {
   const { chats, launched } = startedChats();
   const started = await chats.start('owner', { ...task, report_back: true });
@@ -289,24 +295,23 @@ test('an outside start reads the access the user gives it when it launches, and 
   state.full = false;
   assert.equal((await chats.start(outside, where)).delivery, 'started');
 });
-test('a teammate can start another teammate up to 3 handoffs in a row, but never itself', async () => {
-  const { chats } = startedChats();
-  const { sessionId } = await chats.start('owner', task);
-  await assert.rejects(chats.start(sessionId, task), /can't start chats of its own/);
-  const qa = await chats.start('owner', { ...task, teammate: 'QA' });
-  const helper = await chats.start(qa.sessionId, task);
+test('only a teammate itself opens a job in its name, from its own conversation', async () => {
+  const asQa = { ...task, teammate: 'QA' };
+  const ordinary = startedChats();
+  const { sessionId } = await ordinary.chats.start('owner', task);
+  await assert.rejects(ordinary.chats.start(sessionId, task), /can't start chats of its own/);
+  await assert.rejects(ordinary.chats.start('owner', asQa), /Write to it with session_send/);
+
+  const { chats } = startedChats(conversationOf('QA'));
+  const job = await chats.start('owner', asQa);
+  assert.equal(job.report_back, true);
+  for (const [from, teammate] of [
+    [job.sessionId, 'QA'],
+    ['owner', 'Reviewer'],
+  ])
+    await assert.rejects(chats.start(from, { ...task, teammate }), /Write to it with session_send/);
+  const helper = await chats.start(job.sessionId, task);
   await assert.rejects(chats.start(helper.sessionId, task), /can't start chats of its own/);
-  await assert.rejects(
-    chats.start(qa.sessionId, { ...task, teammate: 'QA' }),
-    /can't start itself/,
-  );
-  const step1 = await chats.start(qa.sessionId, { ...task, teammate: 'Reviewer' });
-  const step2 = await chats.start(step1.sessionId, { ...task, teammate: 'QA' });
-  const step3 = await chats.start(step2.sessionId, { ...task, teammate: 'Reviewer' });
-  await assert.rejects(
-    chats.start(step3.sessionId, { ...task, teammate: 'QA' }),
-    /Too many teammate handoffs in a row/,
-  );
 });
 
 test("a named model resolves to the asking chat's own model, not its hosted twin, unless named by its custom id", async () => {
@@ -476,11 +481,11 @@ test('an outside start whose access is taken away while its worktree is cut remo
 });
 
 test('a teammate on Auto runs at its own level on a login with room, unless the task names a model', async () => {
-  const { chats, sessions, launched, state } = startedChats();
+  const { chats, launched, state } = startedChats({
+    ...conversationOf('Reviewer'),
+    autonomy: 'low',
+  });
   state.usedUp = 'codex';
-  const owner = sessions.get('owner');
-  assert.ok(owner);
-  owner.autonomy = 'low';
   const started = await chats.start('owner', {
     ...task,
     teammate: 'reviewer',

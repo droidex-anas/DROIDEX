@@ -54,6 +54,11 @@ export const renamedHello = (hello: string, from: string, to: string): string =>
 /** A teammate's name after `@`. It ends where a path, an address or a longer word would go on. */
 export const TEAMMATE_TAG = '@([\\p{L}\\p{N}_-]+)(?![\\p{L}\\p{N}_/@-]|\\.[\\p{L}\\p{N}])';
 
+/** What a chat says once DROIDEX asked a teammate about the pull request it opened. `chat` is the teammate's conversation. */
+export const pullRequestAsk = (name: string, url: string, chat: string): string =>
+  `Asked ${name} to look at ${url} (chat ${chat})`;
+export const PULL_REQUEST_ASK = /^Asked (\S+) to look at \S+ \(chat (\S+)\)$/;
+
 /** The id of the teammate a chat belongs to: its conversation, a job of its, or a chat it started. */
 export function teammateOf({
   teammate,

@@ -1,7 +1,7 @@
 import { feedItemTailId } from '../hooks/conversationViewportAnchor';
 import { promptDisplayText } from '../lib/composePrompt';
 import { classifyEvent } from '../lib/transcript';
-import type { TranscriptEvent } from '@droidex/protocol';
+import { PULL_REQUEST_ASK, type TranscriptEvent } from '@droidex/protocol';
 import {
   buildFeed,
   collectTurnFiles,
@@ -35,6 +35,11 @@ function isTurnBoundary(item: FeedItem): item is Extract<FeedItem, { type: 'mess
 function isChangeToSee(item: FeedItem): boolean {
   if (item.type !== 'status') return false;
   return item.event.newSetting ?? item.event.modelSwitch?.cause !== undefined;
+}
+
+// A teammate asked about the turn's pull request, which is news of its own and no step of the turn.
+function isPullRequestAsk(item: FeedItem): boolean {
+  return item.type === 'status' && PULL_REQUEST_ASK.test(item.event.text ?? '');
 }
 
 // Short preview of a message for the conversation timeline tooltip: whitespace
@@ -709,10 +714,12 @@ export function groupTurns(
       i++;
     }
     if (runStart < liveFrom) {
-      out.push(...collapseRun(run, specContent, false, project));
+      const steps = run.filter((it) => !isPullRequestAsk(it));
+      out.push(...collapseRun(steps, specContent, false, project));
       if (changes) out.push(...turnChangesSummary(run));
       for (const turn of pullRequestTurns)
         if (opener?.id === turn.turnId) out.push(pullRequestCard(run, opener, turn));
+      out.push(...run.filter(isPullRequestAsk));
     } else if (foldLiveTurn) {
       out.push(...foldLiveRun(run, specContent, project));
     } else {

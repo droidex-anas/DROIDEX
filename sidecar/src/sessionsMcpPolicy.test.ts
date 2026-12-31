@@ -171,6 +171,19 @@ test('below High, a saved teammate starts and receives session_send without appr
       ),
       true,
     );
+    // A scheduled run has nobody to answer a card about it.
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_send',
+        autonomy,
+        false,
+        { sessionId: 'Bot', text: 'The build broke.' },
+        'caller-1',
+        teammates,
+      ),
+      true,
+    );
     assert.equal(
       shouldAutoApproveSessionsTool(
         SESSIONS_MCP_SERVER_NAME,

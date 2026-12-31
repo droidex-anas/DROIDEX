@@ -1910,7 +1910,10 @@ export class BotRuntime {
           return;
         }
         await this.service.settleHomeDelivery(deliveryId, found);
-        if (found !== 'delivered') return;
+        if (found !== 'delivered') {
+          if (readingId) await this.proposals.failReading(readingId);
+          return;
+        }
         this.refusals = 0;
         if (!this.stopped) await this.service.endHomeTurn(readingId);
         return;
