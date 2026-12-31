@@ -29,7 +29,7 @@ test("a stored transcript ends with its last turn's final reply", () => {
     event('text', 'A worker aside', { role: 'worker' }),
     event('text', 'The final answer'),
   ];
-  assert.deepEqual(transcriptEnding(answered), { reply: 'The final answer', last: 'reply' });
+  assert.deepEqual(transcriptEnding(answered), { reply: 'The final answer' });
   const wroteOn = [
     ...answered,
     event('text', 'One more thing', { author: 'user', steered: true }),
@@ -41,7 +41,7 @@ test("a stored transcript ends with its last turn's final reply", () => {
     transcriptEnding([...answered, event('text', 'And then?', { author: 'user' })]),
     {
       reply: '',
-      last: 'prompt',
+      noReplyYet: true,
     },
   );
   assert.deepEqual(transcriptEnding([]), { reply: '' });

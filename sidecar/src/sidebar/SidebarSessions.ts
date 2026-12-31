@@ -995,11 +995,11 @@ export class SidebarSessions {
         transcript: `Could not read its transcript: ${errMsg(error)}`,
       };
     }
-    const { reply, last } = transcriptEnding(events);
+    const { reply, noReplyYet } = transcriptEnding(events);
     return {
       ...(reply ? { lastReply: clipReply(reply) } : {}),
       ...(reply.length > REPORT_CHARS ? { lastReplyTruncated: true } : {}),
-      ...(last ? { lastMessage: last } : {}),
+      ...(noReplyYet ? { noReplyYet } : {}),
     };
   }
 }
