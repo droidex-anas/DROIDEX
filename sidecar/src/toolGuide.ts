@@ -19,10 +19,10 @@ const LOOK_UP =
 export const SERVER_RULES = new Map([
   [
     SESSIONS_MCP_SERVER_NAME,
-    `- Start a chat with session_start, not with a subagent of your own, when the user asks for a chat or an agent, names another harness or model, or wants a second opinion or a review by another model. If a saved teammate in session_list fits the job, start that one with teammate. Choose a harness or model other than yours for that review; check_limits shows which are signed in and have room.
+    `- Start a chat with session_start, not with a subagent of your own, when the user asks for a chat or an agent, names another harness or model, or wants a second opinion or a review by another model. If a teammate in session_list fits, start it with teammate. Choose a harness or model other than yours for that review; check_limits shows which are signed in and have room.
 - Your own subagents are for quick helper work inside this turn that the user did not ask for.
 - To get a chat's result, start it with report_back: true, say it is running and end your turn. The report comes to you as a message. Never wait for it with session_read, sleep or a loop.
-- A chat that another chat started cannot start more, except a teammate, which can start ordinary chats for parts of its job. Do its task and end with a clear reply, which is the report.`,
+- A chat that another chat started cannot start more, but a teammate can start ordinary ones. Do its task and end with a clear reply, which is the report.`,
   ],
   [
     AUTOMATION_MCP_SERVER_NAME,
@@ -107,6 +107,13 @@ export const currentToolsNote = (hasTools: boolean): string =>
 export function launchGuidance(...parts: (string | undefined)[]): string | undefined {
   const told = parts.filter(Boolean);
   return told.length ? [OPEN, ...told, CLOSE].join('\n\n') : undefined;
+}
+
+/** What a session is opened with to know its memory, its tools and its role. */
+export function withGuidance(memoryHeader: string | undefined, mcp: StartedLocalMcpResources) {
+  const systemPromptAppend = launchGuidance(memoryHeader, toolGuide(mcp), mcp.guidance);
+  const { editableGuidance } = mcp;
+  return { ...(systemPromptAppend && { systemPromptAppend }), memoryHeader, editableGuidance };
 }
 
 export const withoutLaunchGuidance = (text: string) => text.replace(TAGGED, '');

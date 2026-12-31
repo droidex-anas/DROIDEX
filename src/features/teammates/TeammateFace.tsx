@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import type { BotLook, BotMood } from '@droidex/protocol';
-import { LazyBotAvatar } from '../../lib/lazySurfaces';
+import { LazyBotAvatar } from '../../components/bots/LazyBotAvatar';
 
 /** A teammate's face. It holds its place until its pictures are here, and rests unless it is at work. */
 export function TeammateFace({

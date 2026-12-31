@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import type { BotMood } from '@droidex/protocol';
 import { CountBadge } from '../ui/Badge';
-import { LazyBotAvatar } from '../../lib/lazySurfaces';
+import { LazyBotAvatar } from './LazyBotAvatar';
 import { cn } from '../ui/cn';
 import { Row } from '../ui/Row';
 import { openBotChat, useBotChatOpen } from './botChatOpen';

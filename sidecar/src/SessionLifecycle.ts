@@ -47,7 +47,7 @@ import type { ChatConnectors } from './connectors/chatConnectors.js';
 import { connectorInteractions, withMissingConnectors } from './connectors/chatConnectors.js';
 import { mcpSwitches } from './mcpSwitches.js';
 import { isTurnPicture, type TurnAttachment } from './providers/turnAttachments.js';
-import { launchGuidance, toolGuide } from './toolGuide.js';
+import { withGuidance } from './toolGuide.js';
 import { MANAGED_BY_BOT } from './ownedSession.js';
 import { isCurrentBotToolSet } from './bot/botMcpServer.js';
 
@@ -58,7 +58,12 @@ import type { LiveOperationTarget, SessionContext } from './SessionContext.js';
 import type { ChildSessions } from './ChildSessions.js';
 import type { AgentProcessMonitor } from './processes/AgentProcessMonitor.js';
 import { OwnedProcessesFoundError } from './processes/processTermination.js';
-import { commandLineContains, type DroidProfile } from '@droidex/protocol';
+import {
+  autoFixPrompt,
+  canonicalPrUrl,
+  commandLineContains,
+  type DroidProfile,
+} from '@droidex/protocol';
 import { errMsg } from './errors.js';
 import {
   buildCreatedSessionSummary,
@@ -171,12 +176,6 @@ export interface StartedLocalMcpResources {
   connectors?: ChatConnectors;
 }
 
-function withGuidance(memoryHeader: string | undefined, mcp: StartedLocalMcpResources) {
-  const systemPromptAppend = launchGuidance(memoryHeader, toolGuide(mcp), mcp.guidance);
-  const { editableGuidance } = mcp;
-  return { ...(systemPromptAppend && { systemPromptAppend }), memoryHeader, editableGuidance };
-}
-
 /**
  * The prompt the app opens a chat with, when only the launch's own
  * beforeFirstTurn work decides it. Its receipt says whether the runtime took it.
@@ -213,7 +212,7 @@ export type AutomaticSessionLaunch = (
 };
 export interface ScheduledTurnOptions {
   wakingProjectLead?: boolean;
-  autoFix?: boolean | { merge: string };
+  autoFix?: boolean;
   deliveryId?: string;
   /** Runs once the chat is open and idle, before the prompt. Resolves to why nothing may be sent. */
   prepare?: () => Promise<string | undefined>;
@@ -237,7 +236,7 @@ export interface SessionPrompt {
   // Nobody typed it (a scheduled delivery, a message from another chat), so
   // the chat has not shown it and the turn draws it.
   announce?: true;
-  autoFix?: ScheduledTurnOptions['autoFix'];
+  autoFix?: boolean;
   // The chat already shows it, on the row of the question it answers, which has
   // to say so when Stop takes the answer back.
   onQuestionRow?: { unsent: () => void };
@@ -790,7 +789,6 @@ export class SessionLifecycle {
     launch?: AutomaticSessionLaunch,
   ): Promise<void> {
     const { firstTurn, startedBy, checkStarter, botTools } = launch ?? {};
-    const { teammate } = command;
     const opensIdle = launch !== undefined && !firstTurn && !startedBy;
     if (command.canvas) command = { ...command, sessionPurpose: 'design' };
     const d = this.dependencies;
@@ -802,7 +800,7 @@ export class SessionLifecycle {
       clientRef: command.clientRef,
       purpose: command.sessionPurpose,
       botTools,
-      teammate,
+      teammate: command.teammate,
       isCurrent: () => this.isCurrentToolSession(ref.id, pendingLiveSession),
     };
     let pendingMcpServers: LocalMcpResource[] = [];
@@ -876,7 +874,7 @@ export class SessionLifecycle {
         appSessionId,
         autoCompactionArmed,
         startedBy: startedBy,
-        teammate,
+        teammate: command.teammate,
         projectTools: mcp.projectRole && projectToolSet(mcp.projectRole),
         botTools: mcp.botTools,
         branch,
@@ -3022,7 +3020,7 @@ export class SessionLifecycle {
     return {
       prompt: prompt.text,
       onTurnStart: prompt.onUserDelivery,
-      autoFix: !!prompt.autoFix,
+      autoFix: prompt.autoFix,
       ...(prompt.mentions ? { mentions: prompt.mentions } : {}),
       ...(prompt.attachments?.length ? { attachments: prompt.attachments } : {}),
       ...(delivery ? { delivery } : {}),
@@ -3067,7 +3065,10 @@ export class SessionLifecycle {
       prompt.canvasContext,
     );
     const ownership = liveSession.turn.beginTypedTurn(prompt.onUserDelivery ? prompt.text : '');
-    if (typeof prompt.autoFix === 'object') ownership.watchedMerge = prompt.autoFix.merge;
+    if (prompt.autoFix) {
+      const url = autoFixPrompt.exec(prompt.text)?.[1];
+      if (url) ownership.watchedPr = canonicalPrUrl(url);
+    }
     return this.runReservedTurn(liveSession, prompt, delivery, canvasTurn, ownership);
   }
 

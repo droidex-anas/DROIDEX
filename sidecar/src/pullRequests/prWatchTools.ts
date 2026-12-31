@@ -7,7 +7,7 @@ import type { PrWatchService } from './PrWatchService.js';
 
 export type PrWatchPort = Pick<PrWatchService, 'set' | 'check' | 'status' | 'autoFixes'>;
 
-const SET = `Watch a GitHub pull request for this chat. Modes: "notify" keeps its live card in the chat and never wakes you; "fix" (Auto-fix) also wakes you, once checks and reviewers are done, with failing or stuck checks, review comments, conflicts and passing checks; "once" wakes you one time when its checks finish; "off" stops watching. Use "fix" only when the user asked you to keep fixing or handling the PR, "once" when they asked to hear when CI finishes, and "notify" when they say to stop fixing it. The watch outlives your turn, so never start a CI watch, a polling loop, a scheduled check or another PR watcher of your own.`;
+const SET = `Watch a GitHub pull request for this chat. Modes: "notify" keeps its live card in the chat and never wakes you; "fix" (Auto-fix) also wakes you, once checks and reviewers are done, with failing or stuck checks, review comments, conflicts and passing checks; "once" wakes you only when the checks of its latest commit finish or it becomes ready to merge; "off" stops watching. Use "fix" only when the user asked you to keep fixing or handling the PR, "once" when they asked to hear when CI finishes or to merge it then, and "notify" when they say to stop fixing it. The watch outlives your turn, so never start a CI watch, a polling loop, a scheduled check or another PR watcher of your own.`;
 
 export function prWatchTools(
   caller: () => SessionCaller,

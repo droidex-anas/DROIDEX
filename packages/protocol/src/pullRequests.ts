@@ -7,7 +7,8 @@ export type PrWatch = z.infer<typeof prWatchSchema>;
 /**
  * What a chat asks of a pull request: `notify` follows it and never starts a
  * turn; `fix` also wakes the chat with failing checks and review feedback;
- * `once` wakes it one time, when its checks finish; `off` stops following it.
+ * `once` wakes it only when the checks of a commit finish or the PR becomes ready
+ * to merge; `off` stops following it.
  */
 export const PR_WATCH_MODES = ['off', 'notify', 'fix', 'once'] as const;
 export type PrWatchMode = (typeof PR_WATCH_MODES)[number];
