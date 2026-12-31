@@ -697,6 +697,26 @@ test('a new Home closed before its first turn is replaced by one that still hear
   );
 });
 
+test('a Home whose only turn was cut short before any answer still takes messages and a new model', async (t) => {
+  const { runtime, service, host, turns, live, update, settled } = await home(t);
+  await runtime.send('Remember the release date');
+  await until(() => turns.length === 1 && wasHeard(service));
+  turns[0]?.end();
+  await until(() => !service.readRecord().home.busy);
+  // Its row is kept, but there is no conversation to go on with.
+  live.delete(OLD_HOME);
+  host.isResumable = (id) => id !== OLD_HOME;
+  host.resume = () => Promise.resolve();
+
+  await update({ modelId: 'haiku' });
+  await settled();
+  assert.equal(service.readRecord().home.settings?.modelId, 'haiku');
+  await runtime.send('When is it?');
+  await until(() => turns.length === 2);
+  assert.notEqual(turns[1]?.segment, OLD_HOME);
+  assert.match(turns[1]?.prompt ?? '', /Remember the release date[\s\S]*When is it\?$/);
+});
+
 test('a first Home closed before it ever took a turn gives way to a fresh one', async (t) => {
   const { runtime, service, turns, live } = await home(t);
   live.delete(OLD_HOME);

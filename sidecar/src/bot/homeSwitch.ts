@@ -279,8 +279,8 @@ export class BotHomeSwitch {
 
   /**
    * Gives Home a fresh segment on the same settings when its closed one cannot
-   * resume: its tools changed with an update, or it never had a turn, which a
-   * harness does not save.
+   * resume: its tools changed with an update, it never had a turn, which a
+   * harness does not save, or its only turn was cut short before any answer.
    */
   private async renewIfUnopenable(): Promise<void> {
     const { active, neverHeard } = this.service.peek((bot) => ({
@@ -291,7 +291,8 @@ export class BotHomeSwitch {
     }));
     if (!active || this.host.isLive(active.appSessionId)) return;
     const outdated = active.botTools !== botToolSet('home');
-    if (!outdated && !(neverHeard && this.host.exists(active.appSessionId))) return;
+    const isEmpty = neverHeard || !this.host.isResumable(active.appSessionId);
+    if (!outdated && !(isEmpty && this.host.exists(active.appSessionId))) return;
     await this.service.renewHomeSegment(active.appSessionId, newHomeSegment(active.login));
     if (this.activeSegment() !== active.appSessionId) this.close(active.appSessionId);
   }
