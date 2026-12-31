@@ -52,7 +52,7 @@ The instruction in `predictionPrompt.ts` asks for an order to the agent, or noth
 
 ### Reasoning
 
-Beside a model the user picks, for predictions or for reading, stands a choice of the efforts that model lists. Automatic has none, since there is no one model to choose for, and nor does a model with fewer than two. Codex's `ultra` is left out: it only adds helpers, which a question does not have. The choice is kept as `effort` on the picked model in `suggestions.json`. Picking another model drops it. Reading for ideas does not offer `max`, see [Forgotten ideas](#forgotten-ideas).
+Beside a model the user picks, for predictions or for reading, stands a choice of the efforts that model lists. Automatic has none, since there is no one model to choose for, and nor does a model with fewer than two. Codex's `ultra` and `persistent` are left out: they add helpers and hours of work, which a question does not need. The choice is kept as `effort` on the picked model in `suggestions.json`. Picking another model drops it. Reading for ideas does not offer `max`, see [Forgotten ideas](#forgotten-ideas).
 
 With nothing chosen a question asks for little reasoning, each harness in its own way:
 

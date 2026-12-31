@@ -15,6 +15,7 @@ import { CountBadge } from './ui/Badge';
 import { Spinner } from './ui/Spinner';
 import { MAX_CHAT_TITLE_LENGTH } from '@droidex/protocol';
 import { pauseAnimationsWhenOffscreen } from '../lib/offscreenAnimations';
+import { hasUltraColor } from '../lib/reasoningEffort';
 import { formatRelativeTime } from '../lib/time';
 import { opensInNewTab } from '../lib/shortcuts';
 import { isEmbedded } from '../lib/embed';
@@ -283,10 +284,10 @@ export const SessionRow = memo(function SessionRow({
   const folded = blocked ? undefined : foldedStatus;
   const working = ownWorking || folded === 'working';
   const unread = ownUnread || (folded === 'unread' && !working);
-  // Same purple and shimmer the effort control gives ultra and Ultracode, and a
+  // Same purple and shimmer the effort control gives ultra, persistent and Ultracode, and a
   // wave of agents, which is where both do their work.
   const ultra =
-    ownWorking && (agentsAlone || modelUltracode || session.reasoningEffort === 'ultra');
+    ownWorking && (agentsAlone || modelUltracode || hasUltraColor(session.reasoningEffort));
   const settled = activityStatus === 'settled';
   const fill = rowFill(active);
   const hoverTop = twoLine ? 'calc(10px + var(--line-height-body) / 2)' : undefined;
@@ -412,7 +413,7 @@ export const SessionRow = memo(function SessionRow({
         agentsAlone
           ? 'agents working'
           : ultra
-            ? `working on ${modelUltracode ? 'ultracode' : 'ultra'}`
+            ? `working on ${modelUltracode ? 'ultracode' : String(session.reasoningEffort)}`
             : 'working'
       }
     />

@@ -21,6 +21,7 @@ import { Popover } from '../../components/ui/Popover';
 import { Row } from '../../components/ui/Row';
 import { shallowEqual, useStoreApi, useStoreSelector } from '../../hooks/useStore';
 import { listModels, refreshProviders } from '../../lib/commands';
+import { effortScale } from '../../lib/persistentMode';
 import { isReasoningEffort } from '../../lib/reasoningEffort';
 import { newChatSettings } from '../../lib/sideChats';
 import {
@@ -58,8 +59,11 @@ function effortOn(
   model: ModelInfo | undefined,
   had: ReasoningEffort | undefined,
 ): ReasoningEffort | undefined {
-  if (!model || had === undefined) return had ?? model?.defaultReasoningEffort;
-  const levels = EFFORTS.filter((level) => model.supportedReasoningEfforts?.includes(level));
+  // Persistent mode goes on for hours, and a teammate works in turns that end.
+  if (had === undefined || had === 'persistent') return model?.defaultReasoningEffort;
+  if (!model) return had;
+  const offered = effortScale(model.supportedReasoningEfforts ?? []);
+  const levels = EFFORTS.filter((level) => offered.includes(level));
   return (
     levels.findLast((level) => EFFORTS.indexOf(level) <= EFFORTS.indexOf(had)) ??
     levels.at(0) ??

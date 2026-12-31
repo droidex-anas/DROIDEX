@@ -118,7 +118,10 @@ const EFFORT_ORDER = reasoningEffortSchema.options;
 /** The model's own highest level up to `wanted`, or its lowest. A model with no levels has only its own way. */
 function nearestEffort(model: ModelInfo | undefined, wanted: ReasoningEffort) {
   if (!model) return wanted;
-  const offered = EFFORT_ORDER.filter((level) => model.supportedReasoningEfforts?.includes(level));
+  // Persistent mode goes on for hours, and a teammate works in turns that end.
+  const offered = EFFORT_ORDER.filter(
+    (level) => level !== 'persistent' && model.supportedReasoningEfforts?.includes(level),
+  );
   return (
     offered.findLast((level) => EFFORT_ORDER.indexOf(level) <= EFFORT_ORDER.indexOf(wanted)) ??
     offered.at(0) ??

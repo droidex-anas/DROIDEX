@@ -29,6 +29,7 @@ import { SectionHeader } from './ui/SectionHeader';
 import { EnvironmentSection } from './environment/EnvironmentSection';
 import type { DiffStatMode } from '../types/vcs';
 import { diffModeToReviewScope } from '../lib/reviewScopes';
+import { hasUltraColor } from '../lib/reasoningEffort';
 import { uiSizePx } from '../lib/theme';
 import { Card } from './ui/Card';
 import { PanelHeader } from './ui/PanelHeader';
@@ -123,7 +124,7 @@ export default function RightPanel() {
         reasoningEffort || ultracode ? (
           <span className="flex shrink-0 gap-1.5 text-caption leading-none text-muted">
             {reasoningEffort && (
-              <span className={`capitalize ${reasoningEffort === 'ultra' ? 'text-ultra' : ''}`}>
+              <span className={`capitalize ${hasUltraColor(reasoningEffort) ? 'text-ultra' : ''}`}>
                 {reasoningEffort}
               </span>
             )}
