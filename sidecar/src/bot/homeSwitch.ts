@@ -270,11 +270,11 @@ export class BotHomeSwitch {
    * while a change is applied, and until a saved switch is known to stand.
    */
   async prepareSegment(): Promise<boolean> {
-    if (this.candidate !== undefined || this.service.peek(({ home }) => homeChanging(home))) {
-      return false;
-    }
-    await this.renewIfUnopenable();
-    return true;
+    const isChanging = () =>
+      this.candidate !== undefined || this.service.peek(({ home }) => homeChanging(home));
+    if (isChanging()) return false;
+    await this.renewIfUnopenable(isChanging);
+    return !isChanging();
   }
 
   /**
@@ -282,19 +282,34 @@ export class BotHomeSwitch {
    * resume: its tools changed with an update, it never had a turn, which a
    * harness does not save, or its only turn was cut short before any answer.
    */
-  private async renewIfUnopenable(): Promise<void> {
-    const { active, neverHeard } = this.service.peek((bot) => ({
-      active: bot.segments.find(({ appSessionId }) => appSessionId === bot.home.activeAppSessionId),
-      // The first Home replaced nothing, so only the user's own messages tell.
-      neverHeard:
-        bot.handoffTo === bot.home.activeAppSessionId || bot.lastUserMessageId === undefined,
-    }));
-    if (!active || this.host.isLive(active.appSessionId)) return;
+  private async renewIfUnopenable(yieldTo: () => boolean = () => false): Promise<void> {
+    const state = await this.closedActiveState(yieldTo);
+    if (!state) return;
+    const { active, neverHeard } = state;
     const outdated = active.botTools !== botToolSet('home');
     const isEmpty = neverHeard || !this.host.isResumable(active.appSessionId);
     if (!outdated && !(isEmpty && this.host.exists(active.appSessionId))) return;
     await this.service.renewHomeSegment(active.appSessionId, newHomeSegment(active.login));
     if (this.activeSegment() !== active.appSessionId) this.close(active.appSessionId);
+  }
+
+  /** Reads the closed active segment, waiting for an in-flight close to finish indexing first. */
+  private async closedActiveState(yieldTo: () => boolean) {
+    const initial = this.activeState();
+    if (!initial.active || this.host.isLive(initial.active.appSessionId)) return undefined;
+    const closing = this.host.waitForPendingClose?.(initial.active.appSessionId);
+    if (!closing) return { active: initial.active, neverHeard: initial.neverHeard };
+    await closing;
+    if (this.turns.isStopped() || yieldTo()) return undefined;
+    const after = this.activeState();
+    if (
+      !after.active ||
+      after.active.appSessionId !== initial.active.appSessionId ||
+      this.host.isLive(after.active.appSessionId)
+    ) {
+      return undefined;
+    }
+    return { active: after.active, neverHeard: after.neverHeard };
   }
 
   /**
@@ -318,6 +333,15 @@ export class BotHomeSwitch {
     } catch (error) {
       console.error('Bot could not give Home its folder', error);
     }
+  }
+
+  private activeState() {
+    return this.service.peek((bot) => ({
+      active: bot.segments.find(({ appSessionId }) => appSessionId === bot.home.activeAppSessionId),
+      // The first Home replaced nothing, so only the user's own messages tell.
+      neverHeard:
+        bot.handoffTo === bot.home.activeAppSessionId || bot.lastUserMessageId === undefined,
+    }));
   }
 
   private activeSegment(): string | undefined {
@@ -466,6 +490,7 @@ export class BotHomeSwitch {
     await this.service.idle();
     if (this.turns.isStopped()) throw new Error('Bot is shutting down.');
     await this.renewIfUnopenable();
+    if (this.turns.isStopped()) throw new Error('Bot is shutting down.');
     const segment = this.activeSegment();
     // A segment with no session yet opens on the settings confirmed here.
     if (segment !== undefined && this.host.exists(segment)) {
