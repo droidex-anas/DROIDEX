@@ -2,6 +2,7 @@ import { PanelHeader } from '../ui/PanelHeader';
 import { useCallback, useRef } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { isSpawnEcho } from '../../lib/childSessionEvents';
+import { hasUltraColor } from '../../lib/reasoningEffort';
 import type { ToolActivitySettings } from '../../lib/toolActivity';
 import type { ChildHistoryState } from '../../hooks/storeChildSession';
 import type { TranscriptMutation } from '../../lib/transcriptMutation';
@@ -97,7 +98,7 @@ export function AgentPaneDetail({
               <span aria-hidden="true">·</span>
               <AgentEffortChip
                 name={row.effortName}
-                ultra={row.child.reasoningEffort === 'ultra'}
+                ultra={hasUltraColor(row.child.reasoningEffort)}
               />
             </>
           ) : null}
