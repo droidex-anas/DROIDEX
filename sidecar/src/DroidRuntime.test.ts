@@ -249,10 +249,13 @@ process.on('message', (raw) => {
   const runtime = new DroidRuntime('test-main-key');
   const sessions: Awaited<ReturnType<DroidRuntime['createSession']>>[] = [];
   try {
-    const [main, mainTwo, alt] = await Promise.all([
+    // Listing the models leaves no daemon behind, but never takes one from a chat.
+    const readAlone = Number((await runtime.readModels())[0]?.shortDisplayName);
+    const [main, mainTwo, alt, readBesideChats] = await Promise.all([
       runtime.createSession({ cwd: dir, interactionMode: 'auto' }),
       runtime.createSession({ cwd: dir, interactionMode: 'auto' }),
       runtime.createSession({ cwd: dir, interactionMode: 'auto', droidProfile: 'alt' }),
+      runtime.readModels(),
     ]);
     sessions.push(main, mainTwo, alt);
     assert.equal(runtime.factoryApiKey(main), 'test-main-key');
@@ -315,6 +318,8 @@ process.on('message', (raw) => {
     assert.equal(mainLaunches[0]?.pid, mainLaunches[1]?.pid, 'Main sessions must share one daemon');
     assert.notEqual(mainLaunches[0]?.pid, altLaunches[0]?.pid, 'Main and Alt must stay isolated');
     assert.equal(mainLaunches[0]?.hasMainKey, true);
+    assert.equal(Number(readBesideChats[0]?.shortDisplayName), mainLaunches[0]?.pid);
+    assert.ok(runtime.isProcessAlive(main), 'A read must not close the chats daemon');
 
     // Models come from a daemon of their own, kept until the stored login changes.
     const { models, ...defaults } = await runtime.readLoginModels('alt');
@@ -338,7 +343,8 @@ process.on('message', (raw) => {
     assert.equal((await runtime.readLogin('alt')).accessToken, 'renewed-token');
     await t.waitFor(
       () => {
-        for (const pid of [first, second, third]) assert.throws(() => process.kill(pid, 0));
+        for (const pid of [readAlone, first, second, third])
+          assert.throws(() => process.kill(pid, 0));
       },
       { timeout: 10_000 },
     );

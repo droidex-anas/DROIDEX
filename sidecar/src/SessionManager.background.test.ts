@@ -164,6 +164,36 @@ test('overlapping cold catalog requests wait for the settled merged catalog', as
   }
 });
 
+test('a saved account list is read again only when the user looks at the models', async (t) => {
+  const h = createSessionManagerTestContext({ initialModels: [] });
+  useFakeDroid(h);
+  let reads = 0;
+  h.runtime.readModels = () => {
+    reads += 1;
+    return Promise.resolve([{ id: `account-${String(reads)}`, displayName: 'Account' }]);
+  };
+  const published = (...ids: string[]) =>
+    t.waitFor(() => {
+      assert.deepEqual(modelIds(modelCatalogs(h).at(-1)?.items as Protocol.ModelInfo[]), ids);
+    });
+  try {
+    await h.handle({ type: 'catalog.models', passive: true });
+    await published('account-1', 'custom:one');
+    writeFileSync(
+      path.join(h.home, 'droid-help.txt'),
+      HELP_WITH_CUSTOM.replaceAll('custom:one', 'custom:two'),
+    );
+    await h.handle({ type: 'catalog.models', passive: true });
+    await published('account-1', 'custom:two');
+    // The second request joins the refresh the first one started.
+    await h.handle({ type: 'catalog.models', passive: true });
+    await h.handle({ type: 'catalog.models' });
+    await published('account-2', 'custom:two');
+  } finally {
+    await h.dispose();
+  }
+});
+
 test('a settings write during factory refresh earns one trailing catalog pass', async () => {
   let trigger = (): void => undefined;
   const h = createSessionManagerTestContext({
