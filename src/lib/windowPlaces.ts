@@ -1,4 +1,5 @@
 import { openBotPage } from '../components/bots/chat/openBotPage';
+import { setReleaseNotesOpen } from '../features/release-notes/releaseNotesOpen';
 import type { Action, AppState, SettingsRequest } from '../hooks/useStore';
 
 // Another window sends the main one to a chat by its id, through the queue that
@@ -6,6 +7,8 @@ import type { Action, AppState, SettingsRequest } from '../hooks/useStore';
 // chat; `isWindowPlace` in useFinishNotifications.ts knows them by their start.
 const SETTINGS = 'droidex-place:settings:';
 const BOT_PAGE = 'droidex-place:bot-page:';
+/** Sent by the Help menu, in electron/main.cjs. */
+const RELEASE_NOTES = 'droidex-place:release-notes';
 
 /** The Settings pages the bot's chat links to. */
 const SETTINGS_PLACES: readonly SettingsRequest[] = [
@@ -30,6 +33,10 @@ export function openWindowPlace(
   if (id.startsWith(BOT_PAGE)) {
     openBotPage(id.slice(BOT_PAGE.length));
     if (settingsOpen) dispatch({ type: 'TOGGLE_SETTINGS' });
+    return;
+  }
+  if (id === RELEASE_NOTES) {
+    setReleaseNotesOpen(true);
     return;
   }
   const request = SETTINGS_PLACES.find(({ tab }) => settingsPlace(tab) === id);

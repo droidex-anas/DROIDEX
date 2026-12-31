@@ -87,6 +87,7 @@ function createApplicationMenuTemplate(options) {
           label: `${options.appName} Help`,
           click: () => options.openExternal(HELP_URL),
         },
+        { label: 'Release Notes', click: () => options.openReleaseNotes() },
         {
           label: 'View Latest Release',
           click: () => options.openExternal(LATEST_RELEASE_URL),
@@ -102,6 +103,7 @@ function installApplicationMenu(options) {
     platform: options.platform || process.platform,
     isPackaged: options.app.isPackaged,
     reload: options.reload,
+    openReleaseNotes: options.openReleaseNotes,
     checkForUpdates: () =>
       void options.appUpdater.checkFromMenu().catch((error) => options.logError(error.message)),
     openPath: (target) =>
