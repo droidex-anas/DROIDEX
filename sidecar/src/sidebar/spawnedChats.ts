@@ -7,12 +7,11 @@ import {
   removeThreadWorkspace,
   type ThreadWorkspace,
 } from '../projects/threadWorkspace.js';
-import type { HarnessLimits } from '../providers/harnessLimits.js';
+import type { HarnessLimitRow, HarnessLimits } from '../providers/harnessLimits.js';
 import type { TeammateAsks } from '../teammates/TeammateAsks.js';
 import type { TeammateStore } from '../teammates/TeammateStore.js';
 import {
   AUTONOMY_ORDER,
-  cappedNote,
   chatSettings,
   teammateSettings,
   type ChatCatalogs,
@@ -78,6 +77,21 @@ export class SpawnedChats {
   private readonly starting = new Set<Start>();
 
   constructor(private readonly sessions: ChatHost) {}
+
+  /** What one login offers, with the reasoning levels of each model. Undefined when it cannot be read. */
+  async models({ harness, profile }: Pick<HarnessLimitRow, 'harness' | 'profile'>) {
+    const login =
+      profile && profile !== 'main'
+        ? await this.sessions.altCatalog(profile).catch(() => undefined)
+        : (await this.sessions.catalog()).find(({ provider }) => provider === harness);
+    return login?.models.map((model) => ({
+      id: model.id,
+      name: model.displayName,
+      // Persistent mode is no level: nothing starts an hours-long turn by itself.
+      levels: model.supportedReasoningEfforts?.filter((level) => level !== 'persistent'),
+      default: model.defaultReasoningEffort,
+    }));
+  }
 
   async start(caller: SessionCaller, requested: ChatStartInput) {
     const starter =
@@ -159,7 +173,6 @@ export class SpawnedChats {
       if (startedBy.by === 'chat' && startedBy.reportBack)
         this.sessions.asks().helping(startedBy.appSessionId, start.id);
       const effort = session?.reasoningEffort ?? input.reasoningEffort;
-      const note = teammate && cappedNote(teammate, requested.effort);
       return {
         ok: true,
         sessionId: start.id,
@@ -173,7 +186,6 @@ export class SpawnedChats {
         report_back: startedBy.by === 'chat' && startedBy.reportBack,
         delivery: session ? 'started' : 'waiting',
         ...(teammate ? { teammate: teammate.name, next: ANSWERS_HERE } : {}),
-        ...(note ? { note } : {}),
       };
     } catch (error) {
       if (workspace) await discardWorktree(folder, workspace);

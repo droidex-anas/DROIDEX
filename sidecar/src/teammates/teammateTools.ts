@@ -93,7 +93,9 @@ const saveInput = z.object({
     .max(80)
     .optional()
     .describe('Droid only: main or an enabled Alt login from check_limits.'),
-  effort: reasoningSchema.optional(),
+  effort: reasoningSchema
+    .optional()
+    .describe('Its own reasoning level: only when the user named one. A job can have another.'),
   onPullRequest: z
     .boolean()
     .optional()

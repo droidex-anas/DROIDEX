@@ -129,22 +129,9 @@ function nearestEffort(model: ModelInfo | undefined, wanted: ReasoningEffort) {
   );
 }
 
-/** Auto starts at medium and caps agent asks at high; a picked teammate keeps its level as its most. */
+/** The level named for the task, else the teammate's own. Auto starts at medium. */
 export function teammateEffort(ai: Teammate['ai'], asked: ReasoningEffort | undefined) {
-  if (!asked) return ai.use === 'auto' ? 'medium' : ai.effort;
-  const most = ai.use === 'auto' ? 'high' : (ai.effort ?? 'medium');
-  // The model decides at dynamic, which is no licence to ask for its highest.
-  const limit = most === 'dynamic' ? 'medium' : most;
-  return EFFORT_ORDER.indexOf(asked) <= EFFORT_ORDER.indexOf(limit) ? asked : most;
-}
-
-/** What an agent is told when a teammate runs at less than it asked for. */
-export function cappedNote(
-  { name, ai }: Pick<Teammate, 'name' | 'ai'>,
-  asked: ReasoningEffort | undefined,
-): string | undefined {
-  if (!asked || teammateEffort(ai, asked) === asked) return undefined;
-  return `${name} runs at this effort at most. Only the user can raise it, on the Teammates page.`;
+  return asked ?? (ai.use === 'auto' ? 'medium' : ai.effort);
 }
 
 /**
