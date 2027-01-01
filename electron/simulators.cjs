@@ -225,6 +225,7 @@ function createSimulators({
   async function fallAsleep(link) {
     const { idle, device } = link;
     if (await isUsedElsewhere(device.udid)) return;
+    if (await devices.isFollowedElsewhere(device.udid)) return;
     // It has been used or let go of meanwhile.
     if (link.idle !== idle) return;
     link.sleeping = devices.sleep(device.udid);
@@ -236,12 +237,13 @@ function createSimulators({
   function wakeUp(link) {
     if (link.sleeping) {
       const { udid } = link.device;
-      link.awake = link.sleeping.catch(() => {}).then(() => devices.wake(udid));
+      const awake = link.sleeping.catch(() => {}).then(() => devices.wake(udid));
+      link.awake = awake;
       link.sleeping = undefined;
-      link.awake.catch((error) => {
+      awake.catch((error) => {
         console.error('[simulator] It did not wake up:', error);
-        // The next use tries again.
-        link.sleeping ??= Promise.resolve();
+        // The next use tries again, unless it has restarted since.
+        if (link.awake === awake) link.sleeping ??= Promise.resolve();
       });
     }
     return link.awake;
@@ -313,8 +315,11 @@ function createSimulators({
 
   /** Shuts down what a shell or another tool has left on and no chat has used. */
   async function shutDownStrays() {
-    for (const udid of await devices.leftOn(STRAY_MINUTES))
+    for (const udid of await devices.leftOn(STRAY_MINUTES)) {
+      // Another DROIDEX shuts down what its own chats used.
+      if (await devices.isFollowedElsewhere(udid)) continue;
       if (!ours.has(udid) && !linkOf(udid)) await turnOff(udid, { isUnused: true });
+    }
   }
 
   /** Turns a device on if it is off, and waits until it has finished starting. */
@@ -361,10 +366,10 @@ function createSimulators({
     const { udid, state: found } = link.device;
     if (found !== 'off' && !ours.has(udid)) ours.set(udid, false);
     update(link, { phase: found === 'on' ? 'connecting' : 'starting' });
+    // A DROIDEX that ended without a chance to clean up can have left it asleep.
+    if (found === 'on') link.sleeping = Promise.resolve(before);
     link.started = (async () => {
       await before;
-      // A DROIDEX that ended without a chance to clean up can have left it asleep.
-      if (found === 'on' && isCurrent(link)) await devices.wake(udid);
       // It may have been let go of or turned off by now.
       if (!isCurrent(link) || link.phase !== 'starting') return;
       await start(udid);
@@ -395,6 +400,7 @@ function createSimulators({
   function appsClosed(link) {
     forgetApp(link);
     link.sleeping = undefined;
+    link.awake = undefined;
     link.lastRead = undefined;
     link.notes = [];
     if (link.run?.state === 'running') link.run = undefined;
@@ -514,10 +520,13 @@ function createSimulators({
     if (!link?.reopens || !isCurrent(link)) return;
     const { app, project } = link.reopens;
     link.reopens = undefined;
+    link.reopening = new AbortController();
+    const signal = AbortSignal.any([link.closing.signal, link.reopening.signal]);
     try {
-      const traced = await openApp(link, app, { ...project, signal: link.closing.signal });
+      const traced = await openApp(link, app, { ...project, signal });
       update(link, { run: { state: 'running', app, traced } });
     } catch (error) {
+      if (signal.aborted) return;
       // The simulator itself is there to be used.
       console.error('[simulator] %s was not opened again: %s', app.name, error.message);
     }
@@ -554,6 +563,7 @@ function createSimulators({
     if (link.notes.length > 0) update(link, { notes: [] });
     // It gets the new one instead.
     link.reopens = undefined;
+    link.reopening?.abort();
     return {
       udid: link.device.udid,
       signal: link.closing.signal,
@@ -885,7 +895,10 @@ function createSimulators({
         return Promise.all(
           left.map(async ([udid, isStartedHere]) => {
             stopWatchingUnused(udid);
-            if (isStartedHere || !(await devices.areOpenInXcode())) await devices.shutDown(udid);
+            const isKept =
+              !isStartedHere &&
+              ((await devices.areOpenInXcode()) || (await devices.isFollowedElsewhere(udid)));
+            if (!isKept) await devices.shutDown(udid);
           }),
         );
       };

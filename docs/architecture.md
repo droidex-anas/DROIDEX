@@ -431,22 +431,24 @@ channel the browser uses (`desktopRequestChannel.ts`, answered by
   look freely, and every other step asks for itself. Only the user can answer the card.
 - `point_out` puts a short note on an element or an area of the screen. The user answers
   it by pressing it, which marks the same thing for them.
-- A chat's simulator is awake while its pane is on screen or its agent works, which
-  the sidecar tells Electron (`simulator.agents`). Half a minute after that it sleeps:
-  its apps are stopped where they are (`SIGSTOP`), so they take no processor time and go
-  on from there when it is used again. iOS itself stays awake and answers `simctl`. An
-  agent that waits for the user's answer does not keep it awake, and an open pane stops
-  watching once the user has been away from the Mac for ten minutes.
+- A chat's simulator is awake while its pane is on screen or its agent works, which the
+  sidecar tells Electron (`simulator.agents`). Half a minute after that it sleeps: its
+  apps are stopped where they are (`SIGSTOP`), so they take no processor time and go on
+  from there when it is used again. iOS itself stays awake and answers `simctl`. An
+  agent that waits for the user's answer does not keep it awake, unless the chat has
+  sub-agents at work, and an open pane stops watching once the user has been away from
+  the Mac for ten minutes.
 - DROIDEX shuts down a chat's simulator, which gives its memory back, when the chat lets
   go of it or takes another, after it slept for 15 minutes, and when it quits. Starting
   it again opens the app that ran on it. One that is used elsewhere never sleeps: Device
-  Hub or `xcodebuild` runs, or somebody else started it and an app was opened on it in
-  the last ten minutes. That is looked at every ten minutes, and one that DROIDEX started
-  is shut down then. Xcode builds give way to everything else on the Mac.
+  Hub or `xcodebuild` runs, another DROIDEX has it, or somebody else started it and an
+  app was opened on it in the last ten minutes. After ten minutes it is shut down if
+  DROIDEX started it or only another DROIDEX has it, and is otherwise looked at again
+  every ten minutes. Xcode builds give way to everything else on the Mac.
 - A simulator that no chat has used is shut down as well once it has been on for half an
   hour in which no app was opened on it. It is looked for every ten minutes. It stays on
-  while Device Hub or `xcodebuild` runs, or while a process names it, as the engine of
-  another DROIDEX does in its title.
+  while Device Hub or `xcodebuild` runs, a process names it, or another DROIDEX has it,
+  which keeps the device's folder open to tell.
 - While the chat's simulator is on screen, what the user sends takes a picture of it
   along ([below](#what-a-prompt-carries)).
 

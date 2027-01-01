@@ -8,6 +8,7 @@ import type {
   SimulatorState,
 } from '@droidex/protocol';
 import { useDocumentVisible } from '../../hooks/useDocumentVisible';
+import { useUserAway } from '../../hooks/useUserAway';
 import { addDesignReference } from '../../lib/commands';
 import { ipcErrorMessage } from '../../lib/ipcError';
 import { simulatorApi } from '../../lib/simulator';
@@ -66,7 +67,8 @@ export function useSimulatorMarks(
 ) {
   const { appSessionId, device, screen } = state;
   const isVisible = useDocumentVisible();
-  const isOn = mode !== 'off' && state.phase === 'live' && isVisible;
+  const isAway = useUserAway();
+  const isOn = mode !== 'off' && state.phase === 'live' && isVisible && !isAway;
   const [elements, setElements] = useState<SimulatorElement[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const all = useDesignMarks(appSessionId);

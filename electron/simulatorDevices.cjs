@@ -1,5 +1,5 @@
 const { execFile } = require('node:child_process');
-const { watch: watchFolder } = require('node:fs');
+const { closeSync, openSync, watch: watchFolder } = require('node:fs');
 const { readFile } = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -86,9 +86,22 @@ async function hasNewApp(udid) {
 /** The device whose first process it is, if it is one's. */
 const deviceOf = ({ args }) => /^launchd_sim .*\/CoreSimulator\/Devices\/([^/]+)\//.exec(args)?.[1];
 
+/** Whether another DROIDEX follows the device, as each keeps the folder of those it does open. */
+async function isFollowedElsewhere(udid) {
+  const folder = path.join(DEVICE_FOLDERS, udid);
+  // One that is run from its code goes by the name of Electron.
+  const args = ['-t', '-a', '-c', 'DROIDEX', '-c', 'Electron', '--', folder];
+  const { stdout } = await execute('/usr/sbin/lsof', args).catch((error) => {
+    // There is no such process.
+    if (error.code === 1) return error;
+    throw error;
+  });
+  return stdout.split('\n').some((pid) => pid && Number(pid) !== process.pid);
+}
+
 /**
  * The devices that have been on for so many minutes in which no app was opened on them,
- * and that no other process names, as the engine of another DROIDEX does.
+ * and that no other process names.
  */
 async function leftOn(minutes) {
   const all = await processes();
@@ -314,14 +327,18 @@ function createSimulatorDevices({
     }
 
     // CoreSimulator writes a device's state to this folder as it changes.
-    const watcher = watchFolder(path.join(DEVICE_FOLDERS, udid), () => {
+    const folder = path.join(DEVICE_FOLDERS, udid);
+    const watcher = watchFolder(folder, () => {
       isStale = true;
       void read();
     });
+    // Tells another DROIDEX that this one has it, until it stops, however that is.
+    const held = openSync(folder);
     void read();
     return () => {
       isClosed = true;
       watcher.close();
+      closeSync(held);
     };
   }
 
@@ -337,6 +354,7 @@ function createSimulatorDevices({
     shutDown,
     areOpenInXcode,
     hasNewApp,
+    isFollowedElsewhere,
     leftOn,
     sleep: (udid) => signalApps(udid, 'SIGSTOP'),
     wake: (udid) => signalApps(udid, 'SIGCONT'),

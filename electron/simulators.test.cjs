@@ -32,6 +32,7 @@ function setUp({
       finishStarting,
       areOpenInXcode,
       hasNewApp,
+      isFollowedElsewhere: async () => false,
       leftOn,
       setAppearance: async () => {},
       sleep: async (udid) => asleep.add(udid),
@@ -318,6 +319,22 @@ test('starting it again goes back to the app it ran', async () => {
   const { run } = await simulators.attach('chat', 'off');
   assert.deepEqual(opened, [app.bundleId, app.bundleId]);
   assert.deepEqual(run, { state: 'running', app, traced: false });
+});
+
+test('the app it ran does not come back over a new run', async () => {
+  const { simulators } = setUp();
+  await simulators.attach('chat', 'off');
+  const before = await simulators.openForRun('chat');
+  const app = { name: 'Pocket', bundleId: 'com.example.pocket' };
+  await before.open(app, { folder: __dirname, signal: before.signal });
+  await simulators.shutDown('off');
+  const attached = simulators.attach('chat', 'off');
+  while (simulators.state('chat').reopens || !simulators.state('chat').device)
+    await new Promise(setImmediate);
+  const building = { state: 'building', by: 'user' };
+  (await simulators.openForRun('chat')).setRun(building);
+  await attached;
+  assert.deepEqual(simulators.state('chat').run, building);
 });
 
 test("an agent's note follows its element and goes with it", async () => {

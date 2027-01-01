@@ -22,8 +22,6 @@ const START_MS = 20_000;
 
 const { parentPort } = process;
 const [udid, firstRef] = process.argv.slice(2);
-// Tells another DROIDEX that the simulator is in use.
-process.title = `DROIDEX Simulator ${udid}`;
 const tell = (event, detail) => parentPort.postMessage({ event, ...detail });
 
 const capture = new NativeCapture(udid);

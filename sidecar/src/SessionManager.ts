@@ -724,19 +724,15 @@ export class SessionManager {
     this.emit = (event) => {
       publish(event);
       this.suggestions.observe(event);
+      this.simulator.observe(event);
       switch (event.type) {
         case 'session.updated':
           if (!event.session.streaming) {
             this.sidebarSessions.changed(event.session.appSessionId);
           }
-          this.simulator.agentsChanged();
           break;
         case 'session.closed':
           this.sidebarSessions.changed(event.appSessionId);
-          this.simulator.agentsChanged();
-          break;
-        case 'session.child':
-          this.simulator.agentsChanged();
           break;
         case 'secret.requested':
         case 'approval.requested':
@@ -950,7 +946,6 @@ export class SessionManager {
       emitError,
       requestOpened: (appSessionId, requestId, ask) => {
         this.sidebarSessions.needsYou.asked(appSessionId, requestId, ask);
-        this.simulator.agentsChanged();
       },
       requestClosed: (appSessionId, requestId) => {
         this.sidebarSessions.needsYou.settled(appSessionId, requestId);
@@ -1481,7 +1476,13 @@ export class SessionManager {
             .liveSessionsSnapshot()
             .map(({ summary }) => summary.appSessionId)
             .filter((id) => this.isChatWorking(id))
-            .map((id) => [id, this.interactions.isAwaitingAnswer(id) ? 'waiting' : 'working']),
+            .map((id) => {
+              // A request does not say which agent made it, so the others may go on working.
+              const isWaiting =
+                this.interactions.isAwaitingAnswer(id) &&
+                !this.childSessions.hasUnsettledChildren(id);
+              return [id, isWaiting ? 'waiting' : 'working'];
+            }),
         ),
       tellAgents: (agents) => options.tellSimulatorAgents?.(agents),
     });

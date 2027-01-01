@@ -23,6 +23,15 @@ export interface SessionSimulatorDependencies {
 
 // Looking for Xcode takes a moment, which not every chat that opens is to wait for.
 const UNSUPPORTED_MS = 60_000;
+// What can begin or end an agent's work, or its wait for the user.
+const AGENT_EVENTS = new Set<ServerEvent['type']>([
+  'session.updated',
+  'session.closed',
+  'session.child',
+  'approval.requested',
+  'question.requested',
+  'interaction.cancelled',
+]);
 // Not every end of an agent's work comes with an event: a sub-agent's last step can have none.
 const AGENTS_MS = 30_000;
 
@@ -71,6 +80,10 @@ export class SessionSimulator {
       console.warn(`Could not tell whether this Mac can show simulators: ${errMsg(error)}`);
     }
     return this.isSupported ? this.tools : undefined;
+  }
+
+  observe({ type }: ServerEvent): void {
+    if (AGENT_EVENTS.has(type)) this.agentsChanged();
   }
 
   /** For when a chat's agent may have begun or ended its work. */
