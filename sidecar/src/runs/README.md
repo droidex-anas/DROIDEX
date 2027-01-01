@@ -18,7 +18,11 @@ Each side saves one record per run, and everything follows from it.
 - **Asked PC:** `runs/<caller>-<id>/` holds the record, the output and the bundle.
   The caller is part of the name, so no other PC finds the run. The record is
   saved before the command starts and kept for a day, so the same run never
-  starts twice. What a restart interrupts becomes failed, not run again.
+  starts twice. What a restart interrupts becomes failed, not run again. The record
+  also names the command's process, so the next start ends what a crash left running
+  before it answers any call.
+- `endRunsOf(callerId)` ends all runs of a PC that was removed or may no longer run
+  commands here.
 - A stop is saved first, then sent until it is confirmed. It is also remembered for a
   run the asked PC doesn't know yet, because its start may still be on the way.
 

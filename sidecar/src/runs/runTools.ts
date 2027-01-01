@@ -10,7 +10,7 @@ const RUN_ON_DESCRIPTION =
   "Run one command on another of the user's PCs, in a copy of this project as it is now, unsaved work included. Use it for tests, builds, installs, and other heavy work. Send the plain command itself without local shell wrappers or prefixes from this machine, since they may not exist on the other PC.";
 
 const PC_LIST_DESCRIPTION =
-  "List the user's linked PCs, whether each one answers, its kind, and its free memory and CPU. Call this before run_on when you need to choose a PC.";
+  "List the user's linked PCs, whether each one answers and its kind. Call this before run_on when you need to choose a PC.";
 
 export const runOnInput = z.object({
   command: z

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { appendFile, mkdir, open, readdir, rm, stat } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
@@ -12,12 +12,13 @@ import {
   CHUNK_BYTES,
   DAY_MS,
   MAX_BUNDLE_BYTES,
+  NO_RESULT,
   RUN_CALLS,
   RUN_METHODS,
   fileSize,
   keyedQueue,
   parseRunCall,
-  type LinkedPc,
+  readPart,
   type LinkedPcs,
   type RunAnswer,
   type RunCall,
@@ -25,12 +26,8 @@ import {
   type RunResult,
 } from './runLink.js';
 import { PreferredPcs } from './preferredPcs.js';
-import {
-  createBundle,
-  createSnapshot,
-  type BundleResult,
-  type ProjectSnapshot,
-} from './snapshot.js';
+import type { runOnInput } from './runTools.js';
+import { createBundle, createSnapshot, type BundleResult } from './snapshot.js';
 
 const TOOL_WAIT_MS = 45_000;
 const ANSWER_MS = 45_000;
@@ -63,13 +60,6 @@ const savedRun = z.object({
   isStopped: z.boolean(),
 });
 type SavedRun = z.infer<typeof savedRun>;
-
-export interface RunRequest {
-  command: string;
-  pc?: string;
-  folder?: string;
-  always?: boolean;
-}
 
 export interface RemoteRunReport extends RunResult {
   runId: string;
@@ -124,14 +114,14 @@ export class RemoteRuns {
     return this.options.pcs.hasPcs();
   }
 
-  async listPcs(): Promise<{ pcs: LinkedPc[]; note?: string }> {
+  async listPcs() {
     const pcs = await this.options.pcs.list();
     return pcs.length > 0 ? { pcs } : { pcs, note: 'No other PC is linked yet.' };
   }
 
   async start(
     appSessionId: string,
-    request: RunRequest,
+    request: z.infer<typeof runOnInput>,
     chatFolder?: string,
     signal?: AbortSignal,
   ) {
@@ -252,7 +242,7 @@ export class RemoteRuns {
     const { abort } = job;
     job.abort = new AbortController();
     abort.abort();
-    job.watcher?.(this.unfinished(job.run, 'stopped'));
+    job.watcher?.(this.report(job.run, 'stopped'));
   }
 
   private async carryOut(job: Job): Promise<void> {
@@ -287,7 +277,7 @@ export class RemoteRuns {
         const isSilent = Date.now() - job.lastAnswerAt > DAY_MS;
         if (isSilent || error instanceof RunError) {
           const reason = isSilent ? `${run.pcName} did not answer for a day.` : errMsg(error);
-          if (isStopping || this.deliver(job, this.unfinished(run, 'failed', reason))) break;
+          if (isStopping || this.deliver(job, this.report(run, 'failed', { error: reason }))) break;
         }
       }
       await delay(pauseMs, undefined, { signal }).catch(() => undefined);
@@ -307,15 +297,24 @@ export class RemoteRuns {
     if (job.mayHaveStarted) {
       const { status } = await this.ask(job, 'follow', { runId, offset: 0 });
       job.mayHaveStarted = false;
-      if (status !== 'not found') await this.markStarted(run);
+      run.isStarted = status !== 'not found';
     } else if (!snapshot) {
       run.snapshot = await createSnapshot(run.folder);
-      await this.save(run);
-    } else if (!bundle) await this.pack(job, snapshot);
-    else if (bundle.needed && job.sentBytes < bundle.bytes) await this.sendChunk(job, bundle);
-    else {
+    } else if (!bundle) {
+      const { projectId, originUrl, upstreamRef, offer, repoRoot, commit } = snapshot;
+      const project = { projectId, originUrl, upstreamRef, offer };
+      const { have, lastRun } = await this.ask(job, 'probe', { runId, ...project });
+      if (!have) return undefined;
+      job.bundle = await createBundle({ repoRoot, commit, have, lastRun });
+      if (job.bundle.bytes > MAX_BUNDLE_BYTES)
+        throw new RunError('INVALID_INPUT', 'This project is too large to send: over 200 MB.');
+    } else if (bundle.needed && job.sentBytes < bundle.bytes) {
+      const offset = job.sentBytes;
+      const data = (await readPart(bundle.filePath, offset, CHUNK_BYTES)).toString('base64');
+      job.sentBytes = (await this.ask(job, 'chunk', { runId, offset, data })).received;
+    } else {
       job.mayHaveStarted = true;
-      const { status, position } = await this.ask(job, 'start', {
+      job.seen = await this.ask(job, 'start', {
         runId,
         projectId: snapshot.projectId,
         commit: bundle.commit,
@@ -325,41 +324,11 @@ export class RemoteRuns {
         skippedEnv: snapshot.skippedEnv,
       });
       job.mayHaveStarted = false;
-      job.seen = { status, position };
-      if (status === 'not found') job.sentBytes = 0;
-      else await this.markStarted(run);
+      run.isStarted = job.seen.status !== 'not found';
+      if (!run.isStarted) job.sentBytes = 0;
     }
+    if (run.isStarted || !snapshot) await this.save(run);
     return undefined;
-  }
-
-  private markStarted(run: SavedRun): Promise<void> {
-    run.isStarted = true;
-    return this.save(run);
-  }
-
-  private async pack(job: Job, snapshot: ProjectSnapshot): Promise<void> {
-    const { projectId, originUrl, upstreamRef, offer, repoRoot, commit } = snapshot;
-    const { runId } = job.run;
-    const project = { runId, projectId, originUrl, upstreamRef, offer };
-    const { have, lastRun } = await this.ask(job, 'probe', project);
-    if (!have) return;
-    job.bundle = await createBundle({ repoRoot, commit, have, lastRun });
-    if (job.bundle.bytes > MAX_BUNDLE_BYTES)
-      throw new RunError('INVALID_INPUT', 'This project is too large to send: over 200 MB.');
-  }
-
-  private async sendChunk(job: Job, bundle: BundleResult & { needed: true }): Promise<void> {
-    const offset = job.sentBytes;
-    const bytes = Buffer.alloc(Math.min(CHUNK_BYTES, bundle.bytes - offset));
-    const file = await open(bundle.filePath);
-    try {
-      await file.read(bytes, 0, bytes.length, offset);
-    } finally {
-      await file.close();
-    }
-    const data = bytes.toString('base64');
-    const { received } = await this.ask(job, 'chunk', { runId: job.run.runId, offset, data });
-    job.sentBytes = received;
   }
 
   private async follow(job: Job): Promise<RemoteRunReport | undefined> {
@@ -402,21 +371,11 @@ export class RemoteRuns {
   private report(
     run: SavedRun,
     status: RemoteRunReport['status'],
-    result: RunResult,
+    result: Partial<RunResult> = {},
   ): RemoteRunReport {
     const { runId, pcName: pc, command } = run;
-    return { runId, pc, command, status, outputFile: this.outputFile(run), ...result };
-  }
-
-  private unfinished(run: SavedRun, status: 'failed' | 'stopped', error?: string): RemoteRunReport {
-    const durationMs = Date.now() - run.createdAt;
-    return this.report(run, status, {
-      exitCode: null,
-      durationMs,
-      tail: '',
-      outputTruncated: false,
-      error,
-    });
+    const own = { runId, pc, command, status, outputFile: this.outputFile(run) };
+    return { ...own, ...NO_RESULT, durationMs: Date.now() - run.createdAt, ...result };
   }
 
   private async deleteOldOutputs(): Promise<void> {
