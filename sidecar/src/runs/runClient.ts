@@ -42,6 +42,7 @@ const savedRun = z.object({
   createdAt: z.number(),
   /** Names the private files that stayed on this PC. */
   notSent: z.string().optional(),
+  notSentCount: z.number().optional(),
   isStopped: z.boolean(),
 });
 type SavedRun = z.infer<typeof savedRun>;
@@ -57,6 +58,8 @@ export interface RemoteRunReport extends RunResult {
   status: Ended;
   /** The private files that stayed on this PC. */
   notSent?: string;
+  /** How many those are, for the chat's row. */
+  notSentCount?: number;
 }
 
 interface RemoteRunsOptions {
@@ -264,6 +267,7 @@ export class RemoteRuns {
     const folder = await realpath(run.folder);
     const snapshot = await createSnapshot(folder);
     run.notSent = snapshot.notSent;
+    run.notSentCount = snapshot.notSentCount;
     await this.save(run);
     const { projectId } = snapshot;
     const { lastRun } = await this.ask(job, RUN_CALLS.probe, { runId, projectId });
@@ -366,8 +370,16 @@ export class RemoteRuns {
   }
 
   private report(run: SavedRun, status: Ended, result: Partial<RunResult> = {}): RemoteRunReport {
-    const { runId, pcName: pc, command, notSent } = run;
-    const own = { runId, pc, command, status, notSent, outputFile: this.outputFile(run) };
+    const { runId, pcName: pc, command, notSent, notSentCount } = run;
+    const own = {
+      runId,
+      pc,
+      command,
+      status,
+      notSent,
+      notSentCount,
+      outputFile: this.outputFile(run),
+    };
     return { ...own, ...NO_RESULT, durationMs: Date.now() - run.createdAt, ...result };
   }
 

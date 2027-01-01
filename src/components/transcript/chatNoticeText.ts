@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { autoFixPrompt, BOT_DEFAULT_NAME } from '@droidex/protocol';
+import { firstLine } from '../../lib/firstLine';
 
 /* DROIDEX writes prompts of its own into conversations: the first turn of a
    chat another chat or an outside agent started, a message sent from one,
@@ -60,6 +61,8 @@ const OUTSIDE_MESSAGE_HEAD = /^(Message from .+ outside DROIDEX):\s*$/;
 // a chat the user also wrote in adds ", co-piloted by the user" before the count.
 const REPORT_HEAD =
   /^(.+) \(chat ([^)]+)\) (finished|failed|stopped)(?:, co-piloted by the user)?, (\d+) lines?:$/;
+/** Opens the id of a run on another PC (RUN_ASK_ID in the sidecar's reportBack.ts). */
+const RUN_ID = 'run:';
 const CHAT_ID = / \(chat ([^)]+)\)$/;
 // What follows the name of any starter but the user's Bot, which has its name alone.
 const OTHER_STARTER = / \(chat [^)]+\)$| outside DROIDEX$/;
@@ -78,6 +81,8 @@ export interface ChatNotice {
   chat?: string;
   /** Set on what a chat this one started, or a teammate it asked, came back with. */
   report?: 'finished' | 'failed' | 'stopped';
+  /** Set on a command's result from another PC: its words are output and file names, not Markdown. */
+  isRun?: true;
   /** Words the user wrote, one agent's words to another, or the user's Bot's, passed on by DROIDEX. */
   from?: 'user' | 'agent' | 'bot';
 }
@@ -177,11 +182,13 @@ function reports(text: string): ChatNotice[] | null {
     const count = Number(lineCount);
     const body = lines.slice(index + 1, index + 1 + count).join('\n');
     index += count;
+    const isRun = chat.startsWith(RUN_ID);
     found.push({
       lead: `Report from ${title}`,
-      body: outcome === 'failed' ? `Failed: ${body}` : body,
+      body: outcome === 'failed' && !isRun ? `Failed: ${body}` : body,
       chat,
       report: outcome === 'failed' || outcome === 'stopped' ? outcome : 'finished',
+      ...(isRun ? { isRun, preview: firstLine(body) } : {}),
     });
   }
   return shown(found);

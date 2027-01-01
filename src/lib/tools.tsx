@@ -115,6 +115,10 @@ export interface ToolCallLabel {
   liveVerb: string;
   object: string;
   objectKind: 'path' | 'command' | 'text' | 'none';
+  // Where it happened ("on Linux PC"), which stays when a long object is cut.
+  where?: string;
+  // A quiet word at the end, such as what was kept back.
+  note?: string;
   // The MCP server a tool came from, so "Navigate · claude browser" says
   // where the capability lives without leaking the raw identifier.
   source?: string;
@@ -345,8 +349,10 @@ export function describeToolCall(
   labelProjectTool?: ProjectToolLabel,
 ): ToolCallLabel {
   const label = labelToolCall(name, args, outcome, labelProjectTool);
-  // DROIDEX's own tools already say what they did not do ("Didn't start").
-  if (!outcome.failed || label.verb.startsWith("Didn't")) return label;
+  // DROIDEX's own tools already say what they did not do ("Didn't start"), and
+  // a command that failed on another PC still ran.
+  if (!outcome.failed || label.verb.startsWith("Didn't") || droidexTool(name)?.tool === 'run_on')
+    return label;
   // A server's tool goes by its own name ("Couldn't create issue"); a
   // first-party one by what it does ("Couldn't read").
   const { cat } = toolMeta(name, args);
@@ -427,7 +433,7 @@ const DROIDEX_TOOLS = [
     family: 'chat',
     server: 'droidex-sessions',
     pattern:
-      /^(session_(?:list|read|send|stop)|check_limits|secret_(?:request|run|connect|list)|pr_watch_(?:set|status)|task_(?:suggest|withdraw)|teammate_save)$/,
+      /^(session_(?:list|read|send|stop)|run_on|check_limits|secret_(?:request|run|connect|list)|pr_watch_(?:set|status)|task_(?:suggest|withdraw)|teammate_save)$/,
   },
   {
     family: 'project',
@@ -478,6 +484,13 @@ export function isSpawnCall(event: ToolEvent, events: readonly ToolEvent[]): boo
     ({ kind, toolUseId }) => kind === 'tool_result' && toolUseId === event.toolUseId,
   );
   return messagedTeammate(event, result) !== undefined;
+}
+
+/** Whether a command failed on another PC. Its call got through, so the result is no error. */
+export function isFailedRun(event: ToolEvent, output: string | undefined): boolean {
+  if (chatTool(event) !== 'run_on') return false;
+  const { status, exitCode } = toolResult(output);
+  return status === 'failed' || (status === 'finished' && exitCode !== 0);
 }
 
 /** An agent making or changing a teammate for the user. */
@@ -754,6 +767,8 @@ function chatToolLabel(
         objectKind: argv.length > 0 ? 'command' : 'none',
       };
     }
+    case 'run_on':
+      return runLabel(args, toolResult(output), failed);
     case 'secret_connect':
       return phrase(
         failed,
@@ -789,6 +804,36 @@ function chatToolLabel(
       return phrase(failed, CHECKED, 'usage limits');
   }
 }
+
+const RUN_VERBS = new Map<unknown, string>([
+  // Its result comes later, as a report.
+  ['running', 'Started'],
+  ['stopped', 'Stopped'],
+  // It may never have started there. A command that ends with an error is finished.
+  ['failed', "Couldn't finish"],
+]);
+// An agent can name a PC by its id, which says nothing to the reader.
+const PC_ID = /^[\w-]{43}$/;
+
+function runLabel(
+  args: Record<string, unknown>,
+  { status, pc, notSentCount }: Record<string, unknown>,
+  failed: boolean | undefined,
+): ToolCallLabel {
+  const named = pc ?? toolArgString(args, 'pc')?.replace(PC_ID, '');
+  const command = toolArgString(args, 'command') ?? '';
+  return {
+    verb: failed && !status ? "Didn't run" : (RUN_VERBS.get(status) ?? 'Ran'),
+    liveVerb: 'Running',
+    object: command,
+    objectKind: command ? 'command' : 'none',
+    where: `on ${typeof named === 'string' && named ? named : 'another PC'}`,
+    ...(typeof notSentCount === 'number' && notSentCount > 0
+      ? { note: `${counted(notSentCount, 'private file', 'private files')} stayed here` }
+      : {}),
+  };
+}
+
 function sendLabel(
   args: Record<string, unknown>,
   delivery: string | undefined,
