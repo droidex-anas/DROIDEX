@@ -1,8 +1,8 @@
-import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createWriteStream, type WriteStream } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import type { Readable } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
 import { childEnv } from '../childEnv.js';
 import { killProcessTree } from '../processes/processTermination.js';
 import {
@@ -40,55 +40,35 @@ function groupAlive(pid: number): boolean {
   try {
     process.kill(-pid, 0);
     return true;
-  } catch (err) {
-    return !(err instanceof Error && 'code' in err && err.code === 'ESRCH');
+  } catch {
+    return false;
   }
 }
 
-async function groupPids(pgid: number): Promise<number[]> {
-  const stdout = await defaultCommandRunner('ps', ['-axo', 'pgid=,pid=']).catch(() => '');
-  return stdout
-    .split('\n')
-    .map((line) => /^\s*(\d+)\s+(\d+)\s*$/.exec(line))
-    .filter((m): m is RegExpExecArray => m !== null && Number(m[1]) === pgid)
-    .map((m) => Number(m[2]));
-}
+const processes = {
+  listProcesses: (signal?: AbortSignal) => listProcesses(defaultCommandRunner, Date.now, signal),
+  kill: (pid: number, signal: 'SIGTERM' | 'SIGKILL') => {
+    process.kill(pid, signal);
+  },
+  scheduleKillPoll: setTimeout,
+  now: Date.now,
+};
 
-async function terminateRun(pid: number | undefined): Promise<void> {
-  if (pid === undefined) return;
-  const deps = {
-    listProcesses: (sig?: AbortSignal) => listProcesses(defaultCommandRunner, Date.now, sig),
-    kill: (targetPid: number, sig: 'SIGTERM' | 'SIGKILL') => {
-      process.kill(targetPid, sig);
-    },
-    scheduleKillPoll: (cb: () => void, ms: number) => {
-      const timer = setTimeout(cb, ms);
-      return {
-        cancel: () => {
-          clearTimeout(timer);
-        },
-      };
-    },
-    now: Date.now,
-  };
+/** Ends the command's shell, its process group and everything these started. */
+async function terminateRun(pid: number): Promise<void> {
   try {
-    const [table, pgidPids] = await Promise.all([deps.listProcesses(), groupPids(pid)]);
-    const byPid = new Map(table.map((row) => [row.pid, row]));
-    const seeds = [...new Set([pid, ...pgidPids])]
-      .map((id) => byPid.get(id))
-      .filter((row): row is ProcessRecord => row !== undefined);
-    const seedPids = seeds.map((row) => row.pid);
-    const rows = [
-      ...new Map([...seeds, ...descendantsOf(table, seedPids)].map((r) => [r.pid, r])).values(),
-    ];
-    if (rows.length > 0) await killProcessTree(rows, deps);
+    const [table, group] = await Promise.all([
+      processes.listProcesses(),
+      tolerantCommandRunner('pgrep', ['-g', String(pid)]).catch(() => ''),
+    ]);
+    const pids = new Set([pid, ...group.split('\n').filter(Boolean).map(Number)]);
+    const own = table.filter((row) => pids.has(row.pid));
+    await killProcessTree([...own, ...descendantsOf(table, pids)], processes);
   } catch {
-    for (const target of [-pid, pid]) {
-      try {
-        process.kill(target, 'SIGKILL');
-      } catch {
-        // Already exited.
-      }
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      // Already exited.
     }
   }
 }
@@ -100,59 +80,26 @@ export async function endLeftover(left: Pick<ProcessRecord, 'pid' | 'startedAt'>
   if (sameProcess(left, observed)) await terminateRun(left.pid);
 }
 
-async function waitForClose(
-  closed: Promise<void>,
-  child: ChildProcessByStdio<null, Readable, Readable>,
-  graceMs: number,
-): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const done = await Promise.race([
-    closed.then(() => true),
-    new Promise<boolean>((resolve) => {
-      timer = setTimeout(() => {
-        resolve(false);
-      }, graceMs);
-    }),
-  ]);
-  clearTimeout(timer);
-  if (!done) {
-    child.stdout.destroy();
-    child.stderr.destroy();
-  }
-}
-
 function createOutputSink(writer: WriteStream) {
   let writeError: Error | undefined;
   let written = 0;
-  let outputTruncated = false;
-  let tailBuffer: Buffer = Buffer.alloc(0);
-  writer.on('error', (err) => {
-    writeError = isNoSpaceError(err) ? noSpaceError() : err;
+  let tail: Buffer = Buffer.alloc(0);
+  writer.on('error', (error) => {
+    writeError = isNoSpaceError(error) ? noSpaceError() : error;
   });
 
   return {
-    push(chunk: Buffer) {
-      const next = tailBuffer.length > 0 ? Buffer.concat([tailBuffer, chunk]) : chunk;
-      tailBuffer = next.length > TAIL_BYTES ? next.subarray(next.length - TAIL_BYTES) : next;
-      if (!writeError && !outputTruncated) {
-        const remaining = MAX_OUTPUT_BYTES - written;
-        if (chunk.length <= remaining) {
-          writer.write(chunk);
-          written += chunk.length;
-        } else {
-          if (remaining > 0) writer.write(chunk.subarray(0, remaining));
-          written = MAX_OUTPUT_BYTES;
-          outputTruncated = true;
-          writer.write(`\n[DROIDEX: output truncated at ${String(MAX_OUTPUT_BYTES)} bytes]\n`);
-        }
-      }
+    push: (chunk: Buffer) => {
+      tail = Buffer.concat([tail, chunk]).subarray(-TAIL_BYTES);
+      if (written < MAX_OUTPUT_BYTES) writer.write(chunk.subarray(0, MAX_OUTPUT_BYTES - written));
+      written += chunk.length;
     },
-    async finish() {
+    finish: async () => {
       await new Promise<void>((resolve) => {
         writer.end(resolve);
       });
       if (writeError) throw writeError;
-      return { tail: tailBuffer.toString('utf8'), outputTruncated };
+      return { tail: tail.toString('utf8'), outputTruncated: written > MAX_OUTPUT_BYTES };
     },
   };
 }
@@ -174,19 +121,8 @@ export async function runCommand(options: RunCommandOptions): Promise<RunCommand
   const signal = combineSignal(options.signal, options.timeoutMs);
 
   await mkdir(dirname(options.outputFile), { recursive: true });
+  signal?.throwIfAborted();
   const sink = createOutputSink(createWriteStream(options.outputFile));
-  if (signal?.aborted) {
-    await sink.finish();
-    return {
-      exitCode: null,
-      stopped: true,
-      tail: '',
-      outputTruncated: false,
-      durationMs: Math.round(performance.now() - startedAt),
-    };
-  }
-
-  const state: { stopped: boolean; stopPromise?: Promise<void> } = { stopped: false };
   const child = spawn(options.command, {
     cwd: options.cwd,
     shell: true,
@@ -194,50 +130,39 @@ export async function runCommand(options: RunCommandOptions): Promise<RunCommand
     env: { ...childEnv(), CI: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  if (child.pid !== undefined) options.onStart?.(child.pid);
+  const { pid } = child;
+  if (pid !== undefined) options.onStart?.(pid);
+  let stopping: Promise<void> | undefined;
   const onAbort = () => {
-    if (state.stopped) return;
-    state.stopped = true;
-    state.stopPromise = terminateRun(child.pid);
+    if (pid !== undefined) stopping = terminateRun(pid);
   };
   signal?.addEventListener('abort', onAbort, { once: true });
-  child.stdout.on('data', (chunk: Buffer) => {
-    sink.push(chunk);
-  });
-  child.stderr.on('data', (chunk: Buffer) => {
-    sink.push(chunk);
-  });
+  child.stdout.on('data', sink.push);
+  child.stderr.on('data', sink.push);
+  const closed = new Promise((resolve) => child.on('close', resolve));
 
-  const closed = new Promise<void>((resolve) => {
-    child.on('close', () => {
-      resolve();
-    });
-  });
-  const outcome = await new Promise<{ exitCode: number | null; error?: Error }>((resolve) => {
+  let failure: Error | undefined;
+  const exitCode = await new Promise<number | null>((resolve) => {
+    child.on('exit', resolve);
     child.on('error', (error) => {
-      resolve({ exitCode: null, error });
-    });
-    child.on('exit', (exitCode) => {
-      resolve({ exitCode });
+      failure = error;
+      resolve(null);
     });
   });
-
   signal?.removeEventListener('abort', onAbort);
-  if (state.stopPromise) {
-    await state.stopPromise;
-  } else if (child.pid !== undefined && groupAlive(child.pid)) {
-    await terminateRun(child.pid);
-  }
-  await waitForClose(closed, child, STREAM_CLOSE_GRACE_MS);
-
-  const { tail, outputTruncated } = await sink.finish();
-  if (outcome.error && !state.stopped) throw outcome.error;
+  if (stopping) await stopping;
+  else if (pid !== undefined && groupAlive(pid)) await terminateRun(pid);
+  // A process that left the group may hold the output open.
+  await Promise.race([closed, delay(STREAM_CLOSE_GRACE_MS)]);
+  child.stdout.destroy();
+  child.stderr.destroy();
+  const output = await sink.finish();
+  if (failure) throw failure;
 
   return {
-    exitCode: outcome.exitCode,
-    stopped: state.stopped,
-    tail,
-    outputTruncated,
+    exitCode,
+    stopped: stopping !== undefined,
+    ...output,
     durationMs: Math.round(performance.now() - startedAt),
   };
 }

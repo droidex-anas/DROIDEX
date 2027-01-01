@@ -3,7 +3,7 @@ import { descendantsOf, sameProcess, type ProcessRecord } from './processTree.js
 interface ProcessTerminationDependencies {
   listProcesses(signal?: AbortSignal): Promise<ProcessRecord[]>;
   kill(pid: number, signal: 'SIGTERM' | 'SIGKILL'): void;
-  scheduleKillPoll(callback: () => void, ms: number): { cancel(): void };
+  scheduleKillPoll(callback: () => void, ms: number): void;
   now(): number;
 }
 
