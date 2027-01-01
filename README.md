@@ -206,6 +206,7 @@ the [architecture overview](docs/architecture.md).
 - [Library and memory](docs/library-memory.md)
 - [Automations](docs/automations.md)
 - [Remote](docs/remote.md)
+- [DROIDEX Link, your PCs working for each other](docs/link.md)
 - [Command reference](docs/generated/project-reference.md)
 - [Runbooks](docs/runbooks.md)
 - [Release guide](docs/releasing.md)

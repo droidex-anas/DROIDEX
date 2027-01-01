@@ -217,7 +217,9 @@ export class SessionModelSettings {
     });
     // The runtime still holds the window the new model cannot run.
     if (settings.contextWindowTokens !== undefined) live.restartBeforeNextTurn = true;
-    this.d.registry.updateSummary(appSessionId, this.summaryPatch(settings, provider));
+    this.d.registry.updateSummary(appSessionId, this.summaryPatch(settings, provider), {
+      touchActivity: false,
+    });
     // The divider is recorded and the context limit re-armed for the new model
     // before the settings file is written, which can throw.
     void Promise.all([
@@ -255,7 +257,7 @@ export class SessionModelSettings {
           if (provider !== DEFAULT_PROVIDER) writeProviderSessionSettings(appSessionId, pending);
           this.pending.delete(appSessionId);
           try {
-            this.d.registry.updateSummary(appSessionId, patch);
+            this.d.registry.updateSummary(appSessionId, patch, { touchActivity: false });
           } catch (error) {
             this.pending.set(appSessionId, pending);
             throw error;
@@ -327,7 +329,7 @@ export class SessionModelSettings {
     else this.remember(appSessionId, settings);
     try {
       const patch = this.summaryPatch(settings, summary.provider);
-      if (live) this.d.registry.updateSummary(appSessionId, patch);
+      if (live) this.d.registry.updateSummary(appSessionId, patch, { touchActivity: false });
       else await this.d.registry.updateStoredSummary(appSessionId, patch);
     } catch (error) {
       if (previousPending) this.pending.set(appSessionId, previousPending);

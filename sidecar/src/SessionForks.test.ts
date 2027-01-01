@@ -722,6 +722,28 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   assert.deepEqual(turn.input, [{ type: 'text', text: formatSideChatPrompt('Is step one safe?') }]);
 });
 
+test('a copy takes the autonomy its source was lowered to while it was being copied', async (t) => {
+  const h = harness(t, {
+    provider: 'claude',
+    duringFork: (stored) => {
+      const source = stored.get('source');
+      if (source) stored.set('source', { ...source, autonomy: 'low' });
+    },
+  });
+
+  await h.forks.fork({
+    type: 'session.fork',
+    clientRef: 'ref-1',
+    appSessionId: 'source',
+    lineage: 'fork',
+    title: 'Source chat (fork)',
+  });
+
+  const [event] = h.events;
+  assert.ok(event.type === 'session.forked');
+  assert.equal(event.session.autonomy, 'low');
+});
+
 test('a copy taken while the source was replaced is not kept', async (t) => {
   const h = harness(t, {
     provider: 'claude',
