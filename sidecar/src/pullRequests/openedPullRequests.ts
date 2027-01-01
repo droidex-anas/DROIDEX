@@ -24,8 +24,8 @@ export function openedPullRequests(
   const creating = new Map<string, RegExpExecArray | undefined>();
   return (event) => {
     if (event.role !== 'primary' || !event.toolUseId) return;
-    if (event.kind === 'tool_call' && find(event.toolArgs, OPENS_PR))
-      creating.set(event.toolUseId, find(event.toolArgs, RUNS_CREATE));
+    if (event.kind === 'tool_call' && findInCommand(event.toolArgs, OPENS_PR))
+      creating.set(event.toolUseId, findInCommand(event.toolArgs, RUNS_CREATE));
     if (event.kind !== 'tool_result' || !creating.has(event.toolUseId)) return;
     const ran = creating.get(event.toolUseId);
     creating.delete(event.toolUseId);
@@ -37,7 +37,7 @@ export function openedPullRequests(
 }
 
 /** The command sits under a different argument in each harness. */
-function find(args: unknown, pattern: RegExp): RegExpExecArray | undefined {
+export function findInCommand(args: unknown, pattern: RegExp): RegExpExecArray | undefined {
   if (typeof args !== 'object' || args === null) return undefined;
   const { command, cmd, script } = args as Record<string, unknown>;
   for (const text of [command, cmd, script]) {

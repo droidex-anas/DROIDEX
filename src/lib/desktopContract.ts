@@ -32,6 +32,7 @@ import type {
   SimulatorBody,
   SimulatorBox,
   SimulatorChoices,
+  ListedSimulator,
   SimulatorDevice,
   SimulatorElement,
   SimulatorInput,
@@ -279,7 +280,7 @@ export interface SimulatorApi {
   support: () => Promise<SimulatorSupport>;
   /** Whether the folder holds an Xcode project, a few levels down at most. */
   hasProject: (folder: string) => Promise<boolean>;
-  devices: () => Promise<(SimulatorDevice & { usedBy?: string })[]>;
+  devices: () => Promise<ListedSimulator[]>;
   /** What the device looks like, one for each screen it has. */
   bodies: (udid: string) => Promise<SimulatorBody[]>;
   choices: () => Promise<SimulatorChoices>;
