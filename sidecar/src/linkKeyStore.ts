@@ -1,16 +1,14 @@
-import './utilityParent.js';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { chmod, lstat, mkdir, open } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import {
   createDesktopRequestChannel,
   type DesktopChannelProcess,
 } from './desktopRequestChannel.js';
-import { droidexUserDataDir } from './droidexPaths.js';
 import { writeFileAtomically } from './projects/atomicWrite.js';
 
-export interface LinkKeyStore {
+interface LinkKeyStore {
   loadKey: () => Promise<string | null>;
   saveKey: (secret: string) => Promise<void>;
 }
@@ -55,20 +53,19 @@ export function createDesktopLinkKeyStore(channel?: DesktopChannelProcess): Desk
     channel,
   );
 
+  const run = async (request: LinkKeyRequest) => {
+    const result = await ask({ id: randomUUID(), request });
+    if (!result.ok) throw new Error(result.error);
+    return result.key;
+  };
   return {
-    async loadKey() {
-      const result = await ask({ id: randomUUID(), request: { op: 'load' } });
-      if (!result.ok) throw new Error(result.error);
-      return result.key;
-    },
-    async saveKey(secret) {
+    loadKey: () => run({ op: 'load' }),
+    saveKey: async (secret) => {
       if (typeof secret !== 'string' || !secret) throw new Error('Cannot save an empty link key.');
-      const result = await ask({ id: randomUUID(), request: { op: 'save', secret } });
-      if (!result.ok) throw new Error(result.error);
+      await run({ op: 'save', secret });
     },
-    async deleteKey() {
-      const result = await ask({ id: randomUUID(), request: { op: 'delete' } });
-      if (!result.ok) throw new Error(result.error);
+    deleteKey: async () => {
+      await run({ op: 'delete' });
     },
   };
 }
@@ -96,9 +93,7 @@ function checkKeyFile(filePath: string, stat: { isFile(): boolean; uid: number; 
 }
 
 /** Worker key store: 0600 key file in a 0700 folder, atomically written and permission-checked. */
-export function createWorkerLinkKeyStore(
-  filePath = join(droidexUserDataDir(), 'link', 'key'),
-): LinkKeyStore {
+export function createWorkerLinkKeyStore(filePath: string): LinkKeyStore {
   let writes = Promise.resolve();
 
   async function loadKey(): Promise<string | null> {

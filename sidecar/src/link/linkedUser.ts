@@ -1,9 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import {
-  createDesktopRequestChannel,
-  type DesktopChannelProcess,
-} from '../desktopRequestChannel.js';
+import { createDesktopRequestChannel } from '../desktopRequestChannel.js';
 
 /** What linked computers share for counting. The user ID opens nothing. */
 export const sharedUserSchema = z.object({
@@ -41,20 +38,17 @@ const resultSchema = z.discriminatedUnion('ok', [
 ]);
 type Result = z.infer<typeof resultSchema>;
 
-export function createDesktopLinkedUser(channel: DesktopChannelProcess = process): LinkedUser {
-  const request = createDesktopRequestChannel<Request, Result>(
-    {
-      requestType: 'linkedUser.request',
-      resultType: 'linkedUser.result',
-      isResult: (result): result is Result => resultSchema.safeParse(result).success,
-      limitMs: () => 30_000,
-      unavailableMessage: 'The user ID is only available in the DROIDEX desktop app.',
-      closedMessage: 'DROIDEX closed before the user ID was shared.',
-      lateMessage: (_request, seconds) =>
-        `DROIDEX did not answer about the user ID within ${String(seconds)} seconds.`,
-    },
-    channel,
-  );
+export function createDesktopLinkedUser(): LinkedUser {
+  const request = createDesktopRequestChannel<Request, Result>({
+    requestType: 'linkedUser.request',
+    resultType: 'linkedUser.result',
+    isResult: (result): result is Result => resultSchema.safeParse(result).success,
+    limitMs: () => 30_000,
+    unavailableMessage: 'The user ID is only available in the DROIDEX desktop app.',
+    closedMessage: 'DROIDEX closed before the user ID was shared.',
+    lateMessage: (_request, seconds) =>
+      `DROIDEX did not answer about the user ID within ${String(seconds)} seconds.`,
+  });
   const ask = async (wanted: Request) => {
     const result = await request({ id: randomUUID(), request: wanted });
     if (!result.ok) throw new Error(result.error);
@@ -64,7 +58,7 @@ export function createDesktopLinkedUser(channel: DesktopChannelProcess = process
     follow: async (links) => void (await ask({ op: 'follow', links })),
     sync: async (theirs) => sharedUserSchema.parse(await ask({ op: 'sync', theirs })),
     onChange: (listener) => {
-      channel.on('message', (message: unknown) => {
+      process.on('message', (message: unknown) => {
         if ((message as { type?: unknown } | null)?.type === 'linkedUser.changed') listener();
       });
     },
