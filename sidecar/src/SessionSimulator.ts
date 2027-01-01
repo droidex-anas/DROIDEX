@@ -42,7 +42,7 @@ const AGENTS_MS = 30_000;
 // A sleeping app does not answer a command, so one that may be for it wakes it. One that
 // is not costs little: the simulator just sleeps later.
 const SIMULATOR_COMMAND =
-  /simctl|simulator|xcodebuild|udid|\b(ios|idb|axe|maestro|detox|appium|flutter)\b/i;
+  /simctl|simulator|xcodebuild|udid|\b(ios|idb|axe|maestro|detox|appium|flutter [^;&|\n]*\b(run|drive|attach))\b/i;
 
 /** The iOS Simulator for the chats: its tools, the folders agents may use it for, and its picture for a prompt. */
 export class SessionSimulator {

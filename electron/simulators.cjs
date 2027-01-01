@@ -298,18 +298,22 @@ function createSimulators({
   function setAgents(now) {
     const before = agents;
     agents = now;
-    for (const { link, appSessionId } of chats.values()) {
+    for (const chat of chats.values()) {
+      const { link, appSessionId } = chat;
       const was = before[appSessionId];
-      // What the user has just allowed can be a command for it.
-      if (was === 'waiting' && isWorking(appSessionId)) usedFromShell(appSessionId);
+      // The user may just have allowed a command for it.
+      if (was === 'waiting' && isWorking(appSessionId) && chat.hasCommand)
+        usedFromShell(appSessionId);
+      if (!now[appSessionId]) chat.hasCommand = false;
       if (was === 'working' && !isWorking(appSessionId) && link?.uses === 0) restSoon(link);
     }
   }
 
   /** For when a chat's agent starts a command that may use its simulator. */
   function usedFromShell(appSessionId) {
-    const { link } = chatOf(appSessionId);
-    if (link) whileAwake(link, () => {}).catch(() => {});
+    const chat = chatOf(appSessionId);
+    chat.hasCommand = true; // in this turn
+    if (chat.link) whileAwake(chat.link, () => {}).catch(() => {});
   }
 
   /** For when an app was opened on the Mac: in Xcode's, a sleeping device would seem to hang. */
