@@ -40,15 +40,20 @@ export const runOnInput = z.object({
 export const runGuideLine = (pcName: string): string =>
   `This project's tests run on the user's ${pcName}. Run tests, builds and other heavy commands with run_on, not in the shell here.`;
 
+/** The chat's row shows the first line, so what may be cut there comes last. */
 function resultText(report: RemoteRunReport): string {
-  const { pc, command, exitCode, error, notSent, installErrors = [], tail } = report;
+  const { command, exitCode, error, notSent, notSentCount, installErrors = [], tail } = report;
   const how = {
-    finished: `exited ${String(exitCode ?? 'without a code')}`,
-    failed: 'failed',
-    stopped: 'was stopped',
+    finished: `Exited ${String(exitCode ?? 'without a code')}`,
+    failed: 'Failed',
+    stopped: 'Stopped',
   }[report.status];
+  const ended = `${how} after ${(report.durationMs / 1000).toFixed(1)}s`;
+  const stayed =
+    notSentCount &&
+    `${String(notSentCount)} private file${notSentCount === 1 ? '' : 's'} stayed here`;
   return [
-    `Command on ${pc} ${how} after ${(report.durationMs / 1000).toFixed(1)}s: ${command}`,
+    [ended, stayed, command].filter(Boolean).join(' · '),
     error && `Error: ${error}`,
     notSent && `Kept on this PC, not sent: ${notSent}`,
     ...installErrors.map(({ dir, error }) => `Install warning (${dir}): ${error}`),

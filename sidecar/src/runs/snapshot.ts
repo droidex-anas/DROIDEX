@@ -14,6 +14,8 @@ export interface ProjectSnapshot {
   tree: string;
   /** Names the private files that stay on this PC. Never sent. */
   notSent?: string;
+  /** How many those are, since the names are cut short. */
+  notSentCount: number;
 }
 
 export type BundleResult =
@@ -161,7 +163,7 @@ export async function createSnapshot(folder: string): Promise<ProjectSnapshot> {
 
     await assertAllSent(repoRoot, env);
     const tree = (await execGit(repoRoot, ['write-tree'], { env })).trim();
-    return { projectId, repoRoot, tree, notSent: nameFiles(kept) };
+    return { projectId, repoRoot, tree, notSent: nameFiles(kept), notSentCount: kept.length };
   } finally {
     await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
   }
