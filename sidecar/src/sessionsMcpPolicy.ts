@@ -111,17 +111,6 @@ export function sessionsToolDisplay(
       detail,
     };
   }
-  if (name === 'run_on') {
-    const pc = firstLine('pc');
-    const detail = [
-      firstLine('command'),
-      firstLine('folder') && `Folder: ${firstLine('folder')}`,
-      input.always === true && "Save as this project's PC",
-    ]
-      .filter(Boolean)
-      .join('\n');
-    return { title: pc ? `Run on "${pc}"` : title, detail };
-  }
   if (name === 'session_mark') {
     const verb = { pinned: 'Pin', unpinned: 'Unpin', archived: 'Archive', renamed: 'Rename' }[
       firstLine('mark')
@@ -218,10 +207,6 @@ export function sessionsGrantScope(
     // Each new set of instructions is one to agree to.
     case 'teammate_save':
       return '';
-    case 'run_on':
-      return typeof input.pc === 'string' && input.pc.trim()
-        ? input.pc.trim().toLowerCase()
-        : 'default';
     // Allowing a pin must not allow an archive.
     case 'session_mark':
       return typeof input.sessionId === 'string' && typeof input.mark === 'string'
@@ -231,6 +216,9 @@ export function sessionsGrantScope(
       return undefined;
   }
 }
+
+export const isRunOnTool = (tool: { serverName: string; toolName: string }): boolean =>
+  sessionsTool(tool.serverName, tool.toolName) === 'run_on';
 
 /** The bare tool name when this is one of DROIDEX's session tools, or an empty string. */
 function sessionsTool(serverName: string, toolName: string): string {

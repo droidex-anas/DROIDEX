@@ -203,6 +203,7 @@ const permissionRequestSchema = z
     app: computerUseAppSchema.optional(),
     access: computerAccessSchema.optional(),
     simulatorFolder: z.string().optional(),
+    alwaysMeans: z.string().optional(),
     diff: z.string().optional(),
     raw: z.unknown(),
   })

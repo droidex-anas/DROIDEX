@@ -798,9 +798,7 @@ export class SessionManager {
     this.projectForSession = options.projectForSession;
     this.projectTools = options.projectTools;
     this.prWatch = options.prWatch;
-    this.remoteRuns = createSessionRemoteRuns(options.linkedPcs, droidexUserDataDir(), (id, a) =>
-      this.sidebarSessions.reports.answered(id, a),
-    );
+    this.remoteRuns = createSessionRemoteRuns(options.linkedPcs, this.sidebarSessions.reports);
     const canvasHost = resolveCanvasHost(options);
     this.canvasTurns = canvasHost.canvasTurns;
     const deps = options.dependencies;
@@ -956,6 +954,7 @@ export class SessionManager {
         this.registry.updateSummary(id, patch);
       },
       emit,
+      remoteRuns: this.remoteRuns,
       // An approved Spec plan runs in Auto; a failed approval returns to planning.
       setProviderSpecMode: async (appSessionId, spec) => {
         await this.registry
