@@ -164,8 +164,17 @@ test('an id that counting deleted never reaches Sentry and cannot be linked to t
   await diagnostics.initialize();
   const counted = await identity.current();
   const queued = () => [
-    {},
-    [[{ type: 'event' }, { user: { id: counted.installationId }, tags: { pc_id: counted.pcId } }]],
+    { trace: { trace_id: 'one-run' } },
+    [
+      [
+        { type: 'event' },
+        {
+          user: { id: counted.installationId },
+          tags: { pc_id: counted.pcId },
+          contexts: { trace: { trace_id: 'one-run' } },
+        },
+      ],
+    ],
   ];
   const session = (sid) => [{}, [[{ type: 'session' }, { sid, started: clock.now.toISOString() }]]];
   const begun = session('begun');
@@ -177,7 +186,10 @@ test('an id that counting deleted never reaches Sentry and cannot be linked to t
   const { installationId, pcId } = await identity.stored();
   assert.notEqual(installationId, counted.installationId);
   assert.notEqual(pcId, counted.pcId);
-  assert.deepEqual(delivered[0][1][0][1], { user: { id: installationId }, tags: { pc_id: pcId } });
+  assert.deepEqual(delivered[0], [
+    {},
+    [[{ type: 'event' }, { user: { id: installationId }, tags: { pc_id: pcId }, contexts: {} }]],
+  ]);
   // The same session again would carry its `sid` from the old ID to the new one.
   await transport.send(begun);
   assert.equal(delivered.length, 1);

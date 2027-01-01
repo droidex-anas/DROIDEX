@@ -293,7 +293,9 @@ stops counting for one launch without deleting anything.
 The two switches stay independent, under one rule: **turning counting off deletes
 the IDs, and crash reports, if they are on, go on with new ones.** So an ID that
 was counted is never sent again. An app session that began before the user ID
-changed is not reported after it, because its session ID would connect the two. Turning crash reports off deletes the IDs only
+changed is not reported after it, because its session ID would connect the two.
+Sentry's trace ID, which lasts a whole run, is removed from everything sent for
+the same reason. Turning crash reports off deletes the IDs only
 when counting is off too, because counting a person anew for that would count them
 twice. Sentry gets the stored IDs only while crash reports are on. A bug report
 sent while crash reports are off uses an ID made for that one report and not

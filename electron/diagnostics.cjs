@@ -217,11 +217,14 @@ function isSessionFromBefore(envelope, createdAt) {
 }
 
 function identifyEnvelope(envelope, userId, pcId) {
+  // Sentry keeps one trace ID for a whole run, so it would connect two user IDs.
+  delete envelope[0].trace;
   for (const [{ type }, payload] of envelope[1]) {
     if (type === 'session') payload.did = userId;
     if (type === 'event') {
       payload.user = { id: userId };
       payload.tags = { ...payload.tags, pc_id: pcId };
+      delete payload.contexts?.trace;
     }
   }
 }
