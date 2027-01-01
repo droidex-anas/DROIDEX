@@ -56,7 +56,6 @@ const runResult = z.object({
   durationMs: z.number(),
   tail: z.string(),
   outputTruncated: z.boolean(),
-  hint: z.string().optional(),
   installErrors: z.array(z.object({ dir: z.string(), error: z.string() })).optional(),
   error: z.string().optional(),
 });
@@ -105,7 +104,6 @@ export const RUN_CALLS = {
       command: z.string().max(MAX_COMMAND_CHARS),
       bundleBytes: offset.max(MAX_BUNDLE_BYTES),
       subpath: z.string().max(1024),
-      skippedEnv: z.boolean(),
     }),
     /** `not found`: the bundle is not whole there. Send it again. */
     answer: runState,
