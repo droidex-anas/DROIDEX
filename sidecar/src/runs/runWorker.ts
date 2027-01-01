@@ -15,7 +15,7 @@ import {
 } from '../processes/processTree.js';
 import { isNoSpaceError, noSpaceError } from './git.js';
 
-const DEFAULT_MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
+const MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
 export const TAIL_BYTES = 8 * 1024;
 const STREAM_CLOSE_GRACE_MS = 200;
 
@@ -23,11 +23,9 @@ export interface RunCommandOptions {
   cwd: string;
   command: string;
   outputFile: string;
-  maxOutputBytes?: number;
   timeoutMs?: number;
   skippedEnv?: boolean;
   signal?: AbortSignal;
-  onOutput?: (chunk: string) => void;
   onStart?: (pid: number) => void;
 }
 
@@ -35,7 +33,6 @@ export interface RunCommandResult {
   exitCode: number | null;
   stopped: boolean;
   tail: string;
-  outputFile: string;
   outputTruncated: boolean;
   durationMs: number;
   hint?: string;
@@ -51,7 +48,6 @@ function groupAlive(pid: number): boolean {
 }
 
 async function groupPids(pgid: number): Promise<number[]> {
-  if (!groupAlive(pgid)) return [];
   const stdout = await defaultCommandRunner('ps', ['-axo', 'pgid=,pid=']).catch(() => '');
   return stdout
     .split('\n')
@@ -127,11 +123,7 @@ async function waitForClose(
   }
 }
 
-function createOutputSink(
-  writer: WriteStream,
-  maxBytes: number,
-  onOutput?: (chunk: string) => void,
-) {
+function createOutputSink(writer: WriteStream) {
   let writeError: Error | undefined;
   let written = 0;
   let outputTruncated = false;
@@ -145,18 +137,17 @@ function createOutputSink(
       const next = tailBuffer.length > 0 ? Buffer.concat([tailBuffer, chunk]) : chunk;
       tailBuffer = next.length > TAIL_BYTES ? next.subarray(next.length - TAIL_BYTES) : next;
       if (!writeError && !outputTruncated) {
-        const remaining = maxBytes - written;
+        const remaining = MAX_OUTPUT_BYTES - written;
         if (chunk.length <= remaining) {
           writer.write(chunk);
           written += chunk.length;
         } else {
           if (remaining > 0) writer.write(chunk.subarray(0, remaining));
-          written = maxBytes;
+          written = MAX_OUTPUT_BYTES;
           outputTruncated = true;
-          writer.write(`\n[DROIDEX: output truncated at ${String(maxBytes)} bytes]\n`);
+          writer.write(`\n[DROIDEX: output truncated at ${String(MAX_OUTPUT_BYTES)} bytes]\n`);
         }
       }
-      if (onOutput) onOutput(chunk.toString('utf8'));
     },
     async finish() {
       await new Promise<void>((resolve) => {
@@ -185,18 +176,13 @@ export async function runCommand(options: RunCommandOptions): Promise<RunCommand
   const signal = combineSignal(options.signal, options.timeoutMs);
 
   await mkdir(dirname(options.outputFile), { recursive: true });
-  const sink = createOutputSink(
-    createWriteStream(options.outputFile),
-    options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
-    options.onOutput,
-  );
+  const sink = createOutputSink(createWriteStream(options.outputFile));
   if (signal?.aborted) {
     await sink.finish();
     return {
       exitCode: null,
       stopped: true,
       tail: '',
-      outputFile: options.outputFile,
       outputTruncated: false,
       durationMs: Math.round(performance.now() - startedAt),
     };
@@ -260,7 +246,6 @@ export async function runCommand(options: RunCommandOptions): Promise<RunCommand
     exitCode: outcome.exitCode,
     stopped: state.stopped,
     tail,
-    outputFile: options.outputFile,
     outputTruncated,
     durationMs: Math.round(performance.now() - startedAt),
     hint,
