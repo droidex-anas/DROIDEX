@@ -16,15 +16,6 @@ function pictureFrom(dataUrl) {
   return picture.isEmpty() ? null : picture;
 }
 
-// Both windows follow the bot. Its panel tells its news, except while the user
-// is in the main window, which shows a card for it.
-function isToldElsewhere(sender, appSessionId, menuBar) {
-  const mainWindow = getMainWindow();
-  if (!isWindowUsable(mainWindow)) return false;
-  if (isPanelSender(sender)) return mainWindow.isFocused();
-  return sender === mainWindow.webContents && menuBar.tellsNews(appSessionId);
-}
-
 function registerNotificationIpc({ desktopIpc, remoteAccess, notificationActivation, menuBar }) {
   // OS finish/status banners. silent=false plays the system notification sound.
   // Foreground suppress is owned by the renderer; click opens the finished
@@ -34,7 +25,6 @@ function registerNotificationIpc({ desktopIpc, remoteAccess, notificationActivat
       typeof payload.appSessionId === 'string' && payload.appSessionId.trim()
         ? payload.appSessionId.trim().slice(0, 200)
         : null;
-    if (isToldElsewhere(sender, appSessionId, menuBar)) return { shown: true };
     const title =
       typeof payload.title === 'string' && payload.title.trim()
         ? payload.title.trim().slice(0, 120)

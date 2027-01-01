@@ -84,7 +84,7 @@ function useFakeDroid(h: SessionManagerTestContext): void {
   h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
 }
 
-test('shutdown during the deferred help probe does not start the daemon for its catalog', async (t) => {
+test('a second client preserves the deferred help probe and shutdown stops it before the daemon', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = createSessionManagerTestContext({ initialModels: [] });
   let reads = 0;
@@ -101,7 +101,9 @@ test('shutdown during the deferred help probe does not start the daemon for its 
     await h.handle({ type: 'connect' });
     await h.handle({ type: 'catalog.models', passive: true });
     assert.equal(existsSync(probeStarted), false, 'the startup catalog read must wait');
-    t.mock.timers.tick(4_000);
+    t.mock.timers.tick(1_000);
+    await h.handle({ type: 'connect' });
+    t.mock.timers.tick(3_000);
     await probeVisible;
     await h.shutdown();
     assert.equal(reads, 0);

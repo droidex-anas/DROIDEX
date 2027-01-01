@@ -79,9 +79,9 @@ const invokeContract = [
   ],
   ['menuBar.setChats', [[]], 'menu-bar-chats-set', { chats: [] }],
   [
-    'menuBar.panel.setBot',
+    'menuBar.setBot',
     [{ name: 'Anne', status: 'Working', icon: { x1: 'a', x2: 'b' }, extra: true }],
-    'menu-bar-panel-bot-set',
+    'menu-bar-bot-set',
     { name: 'Anne', status: 'Working', icon: { x1: 'a', x2: 'b' } },
   ],
   ['menuBar.panel.openInApp', ['app-1'], 'menu-bar-panel-open-in-app', { appSessionId: 'app-1' }],

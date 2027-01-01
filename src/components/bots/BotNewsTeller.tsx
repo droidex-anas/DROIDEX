@@ -3,13 +3,16 @@ import { bot } from '../../features/bot/bot';
 import { isChatSeen, openChat } from '../../hooks/useFinishNotifications';
 import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
 import { TeammateFace } from '../../features/teammates/TeammateFace';
+import type { BotNewsCursor } from '../../lib/desktopContract';
+import { menuBarApi } from '../../lib/menuBar';
+import { BotMenuBarIcon } from '../../menu-bar/BotMenuBarIcon';
 import { notify } from '../../lib/desktop';
 import { isAppInForeground } from '../../lib/appFocus';
 import { loadFinishNotificationSettings, noticePlace } from '../../lib/finishNotifications';
 import { dismissChatCards, pushChatCard } from '../../lib/toast';
 import { BotAvatar } from './BotAvatar';
 import { BOT_CHAT } from './botChatOpen';
-import { newsSince } from './botNews';
+import { newsSince, waitsForYou } from './botNews';
 import { readBotStatus, useBotStatus } from './botStatus';
 import { BOT_ID } from './chat/botUi';
 import { isOpen } from './chat/doing';
@@ -24,6 +27,8 @@ const DRAWN_AT_PX = 48;
  * notification while the window is in the background.
  */
 export function BotNewsTeller({ cards }: { cards: boolean }) {
+  const menuBar = menuBarApi();
+  const [tellsNews, setTellsNews] = useState(false);
   const store = useStoreApi();
   const dispatch = useStoreDispatch();
   const { look } = useBotStatus();
@@ -39,13 +44,30 @@ export function BotNewsTeller({ cards }: { cards: boolean }) {
   );
 
   useEffect(() => {
-    let heard = bot.getState();
-    return bot.subscribe(() => {
-      const before = heard;
-      heard = bot.getState();
-      if (!heard.snapshot?.decisions.some(isOpen))
+    let heard: BotNewsCursor | null = null;
+    let active = true;
+    const follow = async () => {
+      const state = bot.getState();
+      if (!state.homeLoaded || !state.snapshot) return;
+      const latest = state.homeMessages.at(-1);
+      const message = latest?.id;
+      const decisions = waitsForYou(state);
+      if (
+        heard &&
+        heard.message === message &&
+        heard.decisions.length === decisions.length &&
+        decisions.every((id, i) => heard?.decisions[i] === id)
+      )
+        return;
+      const last = heard;
+      heard = { message, decisions };
+      const before = menuBar ? await menuBar.followBot({ ...heard, at: latest?.at }) : last;
+      if (!active) return;
+      setTellsNews(before !== false);
+      if (before === false) return;
+      if (!state.snapshot.decisions.some(isOpen))
         dismissChatCards((card) => card.appSessionId === BOT_CHAT && card.status !== undefined);
-      const news = newsSince(before, heard);
+      const news = before && newsSince(before, state);
       if (!news) return;
       const settings = loadFinishNotificationSettings();
       const place = noticePlace(
@@ -73,21 +95,40 @@ export function BotNewsTeller({ cards }: { cards: boolean }) {
           picture: from ? undefined : picture.current,
         }).catch(() => undefined);
       }
+    };
+    const listen = () => {
+      void follow().catch((error: unknown) => {
+        console.error('[bot] Could not follow news', error);
+      });
+    };
+    listen();
+    const stop = bot.subscribe(listen);
+    const stopHandover = menuBar?.onBotHandover(() => {
+      heard = null;
+      listen();
     });
-  }, [dispatch, store, cards]);
+    return () => {
+      active = false;
+      stop();
+      stopHandover?.();
+    };
+  }, [dispatch, store, cards, menuBar]);
 
-  if (drawnLook === look) return null;
-  // On the page only until it is drawn, as a notification takes a picture.
   return (
-    <span className="pointer-events-none fixed left-0 top-0 opacity-0" aria-hidden="true">
-      <BotAvatar
-        look={look}
-        mood="idle"
-        size={DRAWN_AT_PX}
-        followPointer={false}
-        onDrawn={keepPicture}
-      />
-    </span>
+    <>
+      {tellsNews && menuBar && <BotMenuBarIcon api={menuBar} />}
+      {drawnLook !== look && (
+        <span className="pointer-events-none fixed left-0 top-0 opacity-0" aria-hidden="true">
+          <BotAvatar
+            look={look}
+            mood="idle"
+            size={DRAWN_AT_PX}
+            followPointer={false}
+            onDrawn={keepPicture}
+          />
+        </span>
+      )}
+    </>
   );
 }
 

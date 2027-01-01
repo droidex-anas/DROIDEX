@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowUp } from '@droidex/icons';
 import { BOT_MESSAGE_LIMIT } from '@droidex/protocol';
@@ -18,11 +18,11 @@ import {
   useDraft,
   type Said,
 } from './draft';
+import MessageEditor from './MessageEditor';
 import { DraftFiles } from './MessageFiles';
 import { useTeammateMenu } from './useTeammateMenu';
 import { writeMessage } from './thread';
 
-const MessageEditor = lazy(() => import('./MessageEditor'));
 const NOTHING = { pasted: [], files: [], library: [] } satisfies Partial<Said>;
 const NO_TEAMMATES: TeammateTags = { tags: [], offers: [] };
 
@@ -129,37 +129,29 @@ export function MessageField({
           />
         )}
         <div className="min-h-control-md min-w-0 flex-1">
-          <Suspense
-            fallback={
-              <p className="max-h-32 overflow-hidden whitespace-pre-wrap break-words px-2 py-1 text-prose text-muted">
-                {draft.text || placeholder}
-              </p>
-            }
-          >
-            <MessageEditor
-              ref={field}
-              value={draft.text}
-              ariaLabel={label}
-              placeholder={placeholder}
-              teammates={teammates}
-              onChange={(text) => {
-                editDraft(draftId, { text });
-              }}
-              onCaret={mentions.onCaret}
-              onKeyDown={onKeyDown}
-              onPasteFiles={(pasted) => {
-                if (!wordsAlone) addFiles(pasted);
-              }}
-              onPasteLongText={(long) => {
-                if (wordsAlone) field.current?.insert(long);
-                else addPaste(draftId, long);
-              }}
-              onReady={() => {
-                if (draft.text) caretToEnd();
-                onReady?.();
-              }}
-            />
-          </Suspense>
+          <MessageEditor
+            ref={field}
+            value={draft.text}
+            ariaLabel={label}
+            placeholder={placeholder}
+            teammates={teammates}
+            onChange={(text) => {
+              editDraft(draftId, { text });
+            }}
+            onCaret={mentions.onCaret}
+            onKeyDown={onKeyDown}
+            onPasteFiles={(pasted) => {
+              if (!wordsAlone) addFiles(pasted);
+            }}
+            onPasteLongText={(long) => {
+              if (wordsAlone) field.current?.insert(long);
+              else addPaste(draftId, long);
+            }}
+            onReady={() => {
+              if (draft.text) caretToEnd();
+              onReady?.();
+            }}
+          />
         </div>
         <Button
           type="submit"

@@ -72,8 +72,11 @@ export function samplePanel(): MenuBarApi | null {
     setChats: () => Promise.resolve(),
     onNewChat: () => () => undefined,
     takeNewChat: () => Promise.resolve(false),
+    setBot: () => Promise.resolve(),
+    followBot: () => Promise.resolve(null),
+    onBotHandover: () => () => undefined,
     panel: {
-      setBot: () => Promise.resolve(),
+      ready: () => Promise.resolve(),
       view: () => Promise.resolve(view),
       onView: heardBy(viewHeard),
       drag: resize,

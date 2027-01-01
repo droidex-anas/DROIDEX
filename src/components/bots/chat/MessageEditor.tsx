@@ -4,8 +4,7 @@ import { EditorView } from '@codemirror/view';
 import ComposerEditor, { type ComposerHandle } from '../../composer/ComposerEditor';
 import { markdownStyles } from '../../composer/liveMarkdownTheme';
 
-// The app's own composer in the bot's field: a link you paste looks like one at
-// once. It loads apart, as the editor is large.
+// The app's own composer in the bot's field: a link you paste looks like one at once.
 
 const THEME = [
   EditorView.theme({

@@ -57,12 +57,14 @@ export function BotComposer({
   entries,
   met,
   takesFocus,
+  onReady,
   besidePanel,
 }: {
   snapshot: BotSnapshot;
   entries: ThreadEntry[];
   met: boolean;
   takesFocus: boolean;
+  onReady?: () => void;
   besidePanel: boolean;
 }) {
   const draft = useDraft(CHAT_DRAFT);
@@ -159,6 +161,7 @@ export function BotComposer({
           field={field}
           onReady={() => {
             setReady(true);
+            onReady?.();
           }}
           onOpenPaste={({ id, text }) => {
             read({ text, pasteId: id });

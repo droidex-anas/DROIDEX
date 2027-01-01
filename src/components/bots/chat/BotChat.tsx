@@ -44,11 +44,14 @@ function open() {
 export default function BotChat({
   phoneNav,
   onOpenApp,
+  onReady,
   takesFocus = true,
 }: {
   phoneNav?: ReactNode;
   /** Opens this chat in DROIDEX's own window, where it stands outside it. */
   onOpenApp?: () => void;
+  /** The field can take the keyboard. */
+  onReady?: () => void;
   /** The field takes the keyboard. False while the chat is shown without being asked for. */
   takesFocus?: boolean;
 }) {
@@ -60,7 +63,12 @@ export default function BotChat({
   return (
     <div className="relative min-h-0 min-w-0 flex-1 phone:pt-safe">
       {snapshot ? (
-        <Conversation snapshot={snapshot} onOpenApp={onOpenApp} takesFocus={takesFocus} />
+        <Conversation
+          snapshot={snapshot}
+          onOpenApp={onOpenApp}
+          onReady={onReady}
+          takesFocus={takesFocus}
+        />
       ) : (
         <NotHereYet failure={failure} onRetry={open} />
       )}
@@ -108,10 +116,12 @@ function NotHereYet({ failure, onRetry }: { failure: string | null; onRetry: () 
 function Conversation({
   snapshot,
   onOpenApp,
+  onReady,
   takesFocus,
 }: {
   snapshot: BotSnapshot;
   onOpenApp: (() => void) | undefined;
+  onReady?: () => void;
   takesFocus: boolean;
 }) {
   const { panel, dialog, pageWindow, settled, inApp } = useBotUi();
@@ -200,6 +210,7 @@ function Conversation({
           <BotComposer
             snapshot={snapshot}
             entries={entries}
+            onReady={onReady}
             takesFocus={met && takesFocus}
             met={met}
             besidePanel={panel.open}
