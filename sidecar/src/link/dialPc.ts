@@ -1,23 +1,23 @@
+import { EventEmitter, once } from 'node:events';
 import WebSocket from 'ws';
-import { linkGreetingSchema, pcKeySchema } from '@droidex/protocol/wire';
-import type { AddedPc, LinkHello, LinkWelcome } from '@droidex/protocol/wire';
-import {
-  acceptHostHello,
-  isRecord,
-  MAX_RELAY_FRAME_BYTES,
-} from '../../../packages/remote/src/index.js';
-import { rawText } from '../remote/relayConnection.js';
-import { Refused } from './joinLink.js';
-import { pcAddress } from './linkStore.js';
-import { PipeClosed, SealedPipe, type LinkBudget } from './sealedPipe.js';
+import * as wire from '@droidex/protocol/wire';
+import * as remote from '../../../packages/remote/src/index.js';
+import { claimHandle, rawText, RelayConnection } from '../remote/relayConnection.js';
+import { pcAddress, type LinkStore } from './linkStore.js';
+import { PcLink, PipeClosed } from './pcLink.js';
 
 const ANSWER_MS = 10_000;
-const HEARTBEAT_MS = 10_000;
-
-/** The other PC, or the relay on the way to it, can't be reached right now. */
+const PROVE_MS = 30_000;
 export class Unreachable extends Error {}
-
-export const noRelay = () =>
+export class Refused extends Error {
+  constructor(
+    reason: string,
+    readonly removal?: wire.RemovedPc,
+  ) {
+    super(reason);
+  }
+}
+const noRelay = () =>
   new Unreachable('Can’t reach the relay. Check your connection and try again.');
 const noAnswer = (name: string) =>
   new Unreachable(`${name} did not answer. Try again in a moment.`);
@@ -25,28 +25,15 @@ const noAnswer = (name: string) =>
 interface Dial {
   relayUrl: string;
   to: { id: string; name: string };
-  budget: LinkBudget;
-  /** Gives up, also while the other PC's user decides. */
+  budget: remote.SendBudget;
   signal: AbortSignal;
-  /** Makes the hello, signed for this one connection. */
-  hello: (proof: string) => Promise<LinkHello>;
-  /** The other PC asks its user first. */
+  hello: (proof: string) => Promise<wire.LinkHello>;
   onWaiting?: () => void;
 }
-
-interface Dialled {
-  pipe: SealedPipe;
-  key: AddedPc['key'];
-}
-
-/** Opens a sealed pipe to the PC with this fingerprint and waits until it lets this one in. */
-export async function dialPc(dial: Dial): Promise<Dialled & { welcome: LinkWelcome }> {
+export async function dialPc(dial: Dial) {
   const { pipe, key } = await openPipe(dial);
-  // The handshake proved the other side's key, so it may send more than a greeting.
-  pipe.trust();
-  const giveUp = () => {
-    pipe.close();
-  };
+  pipe.trusted = true;
+  const giveUp = pipe.close.bind(pipe);
   const deadline = setTimeout(giveUp, ANSWER_MS);
   dial.signal.addEventListener('abort', giveUp);
   let waiting = false;
@@ -55,7 +42,7 @@ export async function dialPc(dial: Dial): Promise<Dialled & { welcome: LinkWelco
     dial.signal.throwIfAborted();
     pipe.send(hello);
     for (;;) {
-      const greeting = linkGreetingSchema.parse(await pipe.next());
+      const greeting = wire.linkGreetingSchema.parse(await pipe.next());
       if (greeting.type === 'welcome') return { pipe, key, welcome: greeting };
       if (greeting.type === 'refused') throw new Refused(greeting.reason, greeting.removal);
       // Only a first-time join with a link may wait for Allow; a listed PC must answer.
@@ -73,79 +60,66 @@ export async function dialPc(dial: Dial): Promise<Dialled & { welcome: LinkWelco
   }
 }
 
-function openPipe({ relayUrl, to, budget }: Dial): Promise<Dialled> {
-  return new Promise((resolve, reject) => {
+function openPipe({ relayUrl, to, budget }: Dial) {
+  return new Promise<{ pipe: PcLink; key: wire.AddedPc['key'] }>((resolve, reject) => {
     const address = pcAddress(to.id);
     const url = new URL(relayUrl);
     url.pathname = `/v1/handles/${address}/socket`;
-    const socket = new WebSocket(url, { maxPayload: MAX_RELAY_FRAME_BYTES });
-    let pipe: SealedPipe | undefined;
+    const socket = new WebSocket(url, { maxPayload: remote.MAX_RELAY_FRAME_BYTES });
+    let pipe: PcLink | undefined;
     let greeted = false;
     let problem: Error = noRelay();
     const giveUp = (error = problem) => {
       problem = error;
       socket.terminate();
     };
+    const sendRaw = (data: string) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(data);
+    };
+    const write = (payload: unknown) => {
+      sendRaw(JSON.stringify({ type: 'forward', payload }));
+    };
     const deadline = setTimeout(giveUp, ANSWER_MS);
-
-    // The relay answers a raw ping itself. Silence until the next one means a dead line.
     let silent = false;
     const heartbeat = setInterval(() => {
       if (silent) socket.terminate();
-      else if (socket.readyState === WebSocket.OPEN) socket.send('ping');
+      else sendRaw('ping');
       silent = true;
-    }, HEARTBEAT_MS).unref();
-
-    const write = (payload: unknown) => {
-      if (socket.readyState === WebSocket.OPEN)
-        socket.send(JSON.stringify({ type: 'forward', payload }));
-    };
-    const greet = async (hostHello: unknown) => {
-      const { channel, clientHello } = await acceptHostHello(address, to.id, hostHello);
-      // The handshake checked that this key has the fingerprint that was dialled.
-      const key = pcKeySchema.parse(isRecord(hostHello) ? hostHello.publicKey : null);
+    }, ANSWER_MS).unref();
+    const accept = async (payload: unknown) => {
+      const { channel, clientHello } = await remote.acceptHostHello(address, to.id, payload);
+      const key = wire.pcKeySchema.parse(remote.isRecord(payload) ? payload.publicKey : null);
       write(clientHello);
-      const close = () => {
-        socket.close();
-      };
-      pipe = new SealedPipe(channel, { write, close }, budget);
+      pipe = new PcLink(channel, { write, close: socket.close.bind(socket) }, budget);
       clearTimeout(deadline);
       resolve({ pipe, key });
     };
-    const receive = (message: unknown) => {
-      if (!isRecord(message)) return;
-      if (message.type === 'relay-ready') {
-        problem = noAnswer(to.name);
-        if (message.laptopOnline !== true)
-          giveUp(
-            new Unreachable(
-              `${to.name} is off or has no internet. Start DROIDEX there and try again.`,
-            ),
-          );
-      } else if (message.type === 'forward' && pipe) pipe.receive(message.payload);
-      else if (message.type === 'forward' && !greeted) {
-        greeted = true;
-        greet(message.payload).catch(() => {
-          giveUp(
-            new Error(`Something else answered in place of ${to.name}, so nothing was sent to it.`),
-          );
-        });
-      }
-    };
-
     socket.on('message', (raw) => {
       silent = false;
       const text = rawText(raw);
       if (text === 'pong') return;
       try {
-        receive(JSON.parse(text));
+        const msg: unknown = JSON.parse(text);
+        if (!remote.isRecord(msg)) return;
+        if (msg.type === 'relay-ready') {
+          problem = noAnswer(to.name);
+          if (msg.laptopOnline !== true) {
+            const m = `${to.name} is off or has no internet. Start DROIDEX there and try again.`;
+            giveUp(new Unreachable(m));
+          }
+        } else if (msg.type === 'forward' && pipe) pipe.receive(msg.payload);
+        else if (msg.type === 'forward' && !greeted) {
+          greeted = true;
+          const wrong = `Something else answered in place of ${to.name}, so nothing was sent to it.`;
+          accept(msg.payload).catch(() => {
+            giveUp(new Error(wrong));
+          });
+        }
       } catch {
         socket.terminate();
       }
     });
-    socket.on('error', () => {
-      socket.terminate();
-    });
+    socket.on('error', socket.terminate.bind(socket));
     socket.on('close', () => {
       clearTimeout(deadline);
       clearInterval(heartbeat);
@@ -153,4 +127,115 @@ function openPipe({ relayUrl, to, budget }: Dial): Promise<Dialled> {
       reject(problem);
     });
   });
+}
+
+export interface ProvenCaller {
+  id: string;
+  hello: wire.LinkHello;
+  pipe: PcLink;
+  letThrough: () => void;
+}
+interface Caller {
+  handshake: remote.HostHandshake;
+  pipe?: Promise<PcLink>;
+  deadline: ReturnType<typeof setTimeout>;
+}
+const onPipe = (c: Caller, fn: (p: PcLink) => void) => void c.pipe?.then(fn, () => undefined);
+
+export class IncomingLinks {
+  private readonly callers = new Map<string, Caller>();
+  private readonly events = new EventEmitter();
+  readonly relay: RelayConnection;
+  private connected = false;
+  constructor(
+    private readonly store: LinkStore,
+    private readonly opts: {
+      relayUrl: string;
+      budget: remote.SendBudget;
+      admit: (caller: ProvenCaller) => Promise<void>;
+      onConnected: () => void;
+    },
+  ) {
+    this.relay = new RelayConnection(() => {
+      const { identity } = store;
+      return { origin: opts.relayUrl, handle: pcAddress(identity.id), identity };
+    }, this);
+  }
+  async goOnline(): Promise<void> {
+    if (!this.store.state.claimed) {
+      const { identity } = this.store;
+      await claimHandle(this.opts.relayUrl, pcAddress(identity.id), identity);
+      await this.store.change((draft) => {
+        draft.claimed = true;
+      });
+    }
+    this.relay.start();
+    if (this.connected) return;
+    await once(this.events, 'connected', { signal: AbortSignal.timeout(ANSWER_MS) }).catch(() => {
+      throw noRelay();
+    });
+  }
+  status(status: string): void {
+    this.connected = status === 'connected';
+    if (!this.connected) return;
+    this.events.emit('connected');
+    this.opts.onConnected();
+  }
+  async open(peerId: string, isCurrent: () => boolean): Promise<void> {
+    const { identity } = this.store;
+    const handshake = await remote.createHostHello(pcAddress(identity.id), identity);
+    if (!isCurrent()) return;
+    this.callers.set(peerId, {
+      handshake,
+      deadline: setTimeout(this.cut.bind(this, peerId), PROVE_MS),
+    });
+    this.relay.send({ type: 'forward', peerId, payload: handshake.hello });
+  }
+  payload(peerId: string, payload: unknown): void {
+    const caller = this.callers.get(peerId);
+    if (!caller) return;
+    if (caller.pipe) {
+      onPipe(caller, (p) => {
+        p.receive(payload);
+      });
+      return;
+    }
+    caller.pipe = this.seal(peerId, caller.handshake, payload);
+    void caller.pipe
+      .then((pipe) => this.prove(peerId, caller, pipe))
+      .catch(this.cut.bind(this, peerId));
+  }
+  close(peerId: string): void {
+    const caller = this.callers.get(peerId);
+    if (!caller) return;
+    this.callers.delete(peerId);
+    clearTimeout(caller.deadline);
+    onPipe(caller, (p) => {
+      p.lineEnded();
+    });
+  }
+  disconnected(): void {
+    for (const peerId of [...this.callers.keys()]) this.close(peerId);
+  }
+  private cut(peerId: string): void {
+    if (!this.callers.has(peerId)) return;
+    this.close(peerId);
+    this.relay.send({ type: 'disconnect-peer', peerId });
+  }
+  private async seal(peerId: string, handshake: remote.HostHandshake, clientHello: unknown) {
+    const address = pcAddress(this.store.identity.id);
+    const channel = await remote.finishHostHello(address, handshake, clientHello);
+    const write = (payload: unknown) => {
+      if (this.callers.has(peerId)) this.relay.send({ type: 'forward', peerId, payload });
+    };
+    return new PcLink(channel, { write, close: this.cut.bind(this, peerId) }, this.opts.budget);
+  }
+  private async prove(peerId: string, caller: Caller, pipe: PcLink): Promise<void> {
+    const hello = wire.linkHelloSchema.parse(await pipe.next());
+    if (!(await remote.verifyIdentity(hello.key, pipe.helloProof, hello.signature)))
+      throw new Error('The signature is wrong');
+    clearTimeout(caller.deadline);
+    const letThrough = this.relay.send.bind(this.relay, { type: 'authorize-peer', peerId });
+    await this.opts.admit({ id: await remote.fingerprint(hello.key), hello, pipe, letThrough });
+  }
 }

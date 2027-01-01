@@ -1,96 +1,162 @@
 import { linkMessageSchema } from '@droidex/protocol/wire';
 import type { LinkAnswer, LinkCall, LinkRefused } from '@droidex/protocol/wire';
-import { PipeClosed, type SealedPipe } from './sealedPipe.js';
+import * as remote from '../../../packages/remote/src/index.js';
 
+const MAX_MESSAGE_CHARS = 1024 * 1024;
+const MAX_PACKET_CHARS = 5 * 1024 * 1024;
+const MAX_STRANGER_CHARS = 4 * 1024;
+const MAX_UNREAD = 64;
+const LAST_WORDS_MS = 2000;
 const QUIET_MS = 5 * 60_000;
 
-interface Waiting {
-  resolve: (value: unknown) => void;
-  reject: (error: Error) => void;
+export const linkBudget = () =>
+  new remote.SendBudget({ bytesPerSecond: 512 * 1024, framesPerSecond: 180 });
+export class PipeClosed extends Error {
+  constructor() {
+    super('The line was lost.');
+  }
+}
+type Pending = [(value: unknown) => void, (error: Error) => void];
+interface Owner {
+  answer: (call: LinkCall) => Promise<LinkAnswer>;
+  refused: (message: LinkRefused) => void;
 }
 
-/** An open link to one PC. Either side may call the other. */
+/** One sealed connection: starts in handshake mode (`next`), then `attach`es for RPC calls. */
 export class PcLink {
-  private readonly waiting = new Map<string, Waiting>();
+  closed = false;
+  trusted = false;
+  pcId = '';
+  startId = '';
+  private readonly tunnel: remote.Tunnel;
+  private frames: Promise<void> = Promise.resolve();
+  private waitingFrames = 0;
+  private unread: unknown[] = [];
+  private waiter?: Pending;
+  private owner?: Owner;
+  private readonly waiting = new Map<string, Pending>();
   private answering = 0;
-  private quiet: ReturnType<typeof setTimeout> | undefined;
-
+  private quiet?: ReturnType<typeof setTimeout>;
   constructor(
-    readonly pcId: string,
-    /** Which start of DROIDEX on the other PC this link leads to. */
-    readonly startId: string,
-    private readonly pipe: SealedPipe,
-    private readonly owner: {
-      answer: (call: LinkCall) => Promise<LinkAnswer>;
-      refused: (message: LinkRefused) => void;
-    },
+    private readonly channel: remote.SecureChannel,
+    private readonly line: { write: (payload: unknown) => void; close: () => void },
+    budget: remote.SendBudget,
   ) {
+    const maxChars = () => (this.trusted ? MAX_PACKET_CHARS : MAX_STRANGER_CHARS);
+    this.tunnel = new remote.Tunnel({
+      budget,
+      get maxReceiveChars() {
+        return maxChars();
+      },
+      write: async (frame) => {
+        line.write(await channel.encrypt(frame));
+      },
+      deliver: this.deliver.bind(this),
+      fail: this.close.bind(this),
+    });
+  }
+  get helloProof(): string {
+    return `droidex-link:hello:1|${this.channel.challenge}`;
+  }
+  send(message: unknown): void {
+    if (JSON.stringify(message).length > MAX_MESSAGE_CHARS)
+      throw new Error('This is too big to send to another PC at once. The limit is 1 MB.');
+    this.tunnel.send(message);
+  }
+  receive(payload: unknown): void {
+    if (++this.waitingFrames > remote.MAX_WAITING_FRAMES) this.close();
+    const step = async () => {
+      if (!this.closed) await this.tunnel.receive(await this.channel.decrypt(payload));
+      this.waitingFrames--;
+    };
+    this.frames = this.frames.then(step).catch(this.close.bind(this));
+  }
+  next(): Promise<unknown> {
+    if (this.unread.length > 0) return Promise.resolve(this.unread.shift());
+    if (this.closed) return Promise.reject(new PipeClosed());
+    return new Promise((resolve, reject) => {
+      this.waiter = [resolve, reject];
+    });
+  }
+  attach(pcId: string, startId: string, owner: Owner): this {
+    this.pcId = pcId;
+    this.startId = startId;
+    this.owner = owner;
+    this.trusted = true;
     this.stayOpen();
-    pipe.trust();
-    pipe.listen(
-      (message) => {
-        this.receive(message);
-      },
-      () => {
-        clearTimeout(this.quiet);
-        for (const call of this.waiting.values()) call.reject(new PipeClosed());
-        this.waiting.clear();
-      },
-    );
+    try {
+      while (this.unread.length > 0 && !this.closed) this.handle(this.unread.shift());
+    } catch {
+      this.close();
+    }
+    return this;
   }
-
-  get closed(): boolean {
-    return this.pipe.closed;
-  }
-
-  /** Rejects with `PipeClosed` when the line is lost before the answer came. */
   call(call: Omit<LinkCall, 'type'>): Promise<unknown> {
     if (this.closed) return Promise.reject(new PipeClosed());
     return new Promise((resolve, reject) => {
-      this.pipe.send({ type: 'call', ...call } satisfies LinkCall);
-      this.waiting.set(call.id, { resolve, reject });
+      this.send({ type: 'call', ...call } satisfies LinkCall);
+      this.waiting.set(call.id, [resolve, reject]);
       this.stayOpen();
     });
   }
-
+  lineEnded(): void {
+    void this.frames.then(this.close.bind(this));
+  }
   close(): void {
-    this.pipe.close();
+    if (this.closed) return;
+    this.closed = true;
+    clearTimeout(this.quiet);
+    this.tunnel.close();
+    this.line.close();
+    this.waiter?.[1](new PipeClosed());
+    this.waiter = undefined;
+    for (const [, reject] of this.waiting.values()) reject(new PipeClosed());
+    this.waiting.clear();
   }
-
-  refuse(message: LinkRefused): Promise<void> {
-    return this.pipe.closeWith(message);
+  async closeWith(message: unknown): Promise<void> {
+    this.send(message);
+    const timer = setTimeout(this.close.bind(this), LAST_WORDS_MS);
+    await this.tunnel.flush();
+    clearTimeout(timer);
+    this.close();
   }
-
-  private receive(value: unknown): void {
-    const message = linkMessageSchema.parse(value);
+  private deliver(message: unknown): void {
+    if (this.owner) this.handle(message);
+    else if (this.waiter) {
+      const [resolve] = this.waiter;
+      this.waiter = undefined;
+      resolve(message);
+    } else if (this.unread.push(message) > MAX_UNREAD)
+      throw new Error('Too many messages before the greeting');
+  }
+  private handle(value: unknown): void {
+    const msg = linkMessageSchema.parse(value);
     this.stayOpen();
-    if (message.type === 'call') void this.answer(message);
-    else if (message.type === 'refused') {
-      this.owner.refused(message);
+    if (msg.type === 'call') void this.answer(msg);
+    else if (msg.type === 'refused') {
+      this.owner?.refused(msg);
       this.close();
     } else {
-      const call = this.waiting.get(message.id);
-      this.waiting.delete(message.id);
-      if (message.ok) call?.resolve(message.value);
-      else call?.reject(new Error(message.error));
+      const pending = this.waiting.get(msg.id);
+      this.waiting.delete(msg.id);
+      if (msg.ok) pending?.[0](msg.value);
+      else pending?.[1](new Error(msg.error));
     }
   }
-
   private async answer(call: LinkCall): Promise<void> {
+    if (!this.owner) return;
     this.answering++;
     const answer = await this.owner.answer(call);
     this.answering--;
     if (this.closed) return;
     this.stayOpen();
     try {
-      this.pipe.send(answer);
+      this.send(answer);
     } catch {
       const error = 'It was done, but the answer is over the limit of 1 MB.';
-      this.pipe.send({ type: 'answer', id: call.id, ok: false, error } satisfies LinkAnswer);
+      this.send({ type: 'answer', id: call.id, ok: false, error } satisfies LinkAnswer);
     }
   }
-
-  /** Starts the five quiet minutes again, after which the link closes. */
   private stayOpen(): void {
     clearTimeout(this.quiet);
     this.quiet = setTimeout(() => {

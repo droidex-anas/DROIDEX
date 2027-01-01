@@ -44,13 +44,12 @@ the old list no longer counts. The key is never part of an error, a log or the l
 
 | File | Owns |
 | --- | --- |
-| `myPcs.ts` | This PC and its links. Start here |
+| `myPcs.ts` | This PC, join links, and its open links. Start here |
 | `linkStore.ts` | The key and everything saved, through the caller's `LinkStorage` |
-| `pcList.ts` | The signed list: add, remove, merge, who may control this PC |
-| `joinLink.ts` | One-time links and who waits for Allow |
-| `linkCalls.ts` | The table of calls, and that none runs twice |
-| `dialPc.ts`, `incomingLinks.ts` | Opening a link, and being dialled |
-| `pcLink.ts`, `sealedPipe.ts` | Calls both ways, and small messages before big ones |
+| `pcList.ts` | The signed list: add, remove, merge, lineage, who may control this PC |
+| `linkCalls.ts` | The table of calls, per-PC running limits, and that none runs twice |
+| `dialPc.ts` | Opening a link, and being dialled |
+| `pcLink.ts` | Sealed pipes and calls both ways over `Tunnel` |
 
 A new call is one entry in `LINK_CALLS`.
 
