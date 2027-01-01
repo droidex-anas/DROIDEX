@@ -215,10 +215,11 @@ export class SessionForks {
       this.d.lineage.record(appSessionId, lineage);
       await this.d.indexSessionFiles(change);
       // The stored row makes the copy a DROIDEX chat and carries the source's
-      // settings, which the provider's file does not always hold.
+      // settings, which the provider's file does not always hold. Read now: the
+      // user may have lowered its autonomy while it was being copied.
       const stored = await this.d.registry.updateStoredSummary(
         appSessionId,
-        copiedSettings(command, source),
+        copiedSettings(command, this.d.registry.resolveSummary(source.appSessionId) ?? source),
         { claimProjectThread: true },
       );
       const session = stored && this.d.registry.resolveSummary(appSessionId);
