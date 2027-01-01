@@ -47,7 +47,7 @@ const savedRun = z.object({
     .extend({
       repoRoot: z.string(),
       commit: z.string(),
-      skippedEnv: z.boolean(),
+      notSent: z.string().optional(),
       /** The chat's folder in the project. */
       subpath: z.string(),
     })
@@ -67,6 +67,8 @@ export interface RemoteRunReport extends RunResult {
   command: string;
   outputFile: string;
   status: Ended;
+  /** The private files that stayed on this PC. */
+  notSent?: string;
 }
 
 interface RemoteRunsOptions {
@@ -351,8 +353,9 @@ export class RemoteRuns {
   }
 
   private report(run: SavedRun, status: Ended, result: Partial<RunResult> = {}): RemoteRunReport {
-    const { runId, pcName: pc, command } = run;
-    const own = { runId, pc, command, status, outputFile: this.outputFile(run) };
+    const { runId, pcName: pc, command, snapshot } = run;
+    const notSent = snapshot?.notSent;
+    const own = { runId, pc, command, status, notSent, outputFile: this.outputFile(run) };
     return { ...own, ...NO_RESULT, durationMs: Date.now() - run.createdAt, ...result };
   }
 

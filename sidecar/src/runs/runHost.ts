@@ -132,7 +132,6 @@ export function createRunHost(
         cwd,
         command: run.command,
         outputFile: folders.file(run.key, 'output.log'),
-        skippedEnv: run.skippedEnv,
         signal: abort.signal,
         onStart: (pid) => {
           const process = { pid, startedAt: Date.now() };
