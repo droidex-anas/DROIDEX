@@ -16,6 +16,8 @@ export class PipeClosed extends Error {
     super('The line was lost.');
   }
 }
+/** What the other PC said no to. Asking again brings the same answer. */
+export class Declined extends Error {}
 type Pending = [(value: unknown) => void, (error: Error) => void];
 interface Owner {
   answer: (call: LinkCall) => Promise<LinkAnswer>;
@@ -140,7 +142,7 @@ export class PcLink {
       const pending = this.waiting.get(msg.id);
       this.waiting.delete(msg.id);
       if (msg.ok) pending?.[0](msg.value);
-      else pending?.[1](new Error(msg.error));
+      else pending?.[1](new (msg.mayRetry ? Error : Declined)(msg.error));
     }
   }
   private async answer(call: LinkCall): Promise<void> {

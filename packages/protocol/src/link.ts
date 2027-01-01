@@ -79,7 +79,12 @@ export type LinkCall = z.infer<typeof callSchema>;
 const ans = z.object({ type: z.literal('answer'), id: uuid });
 const answerSchema = z.discriminatedUnion('ok', [
   ans.extend({ ok: z.literal(true), value: z.unknown() }),
-  ans.extend({ ok: z.literal(false), error: remoteText(2000) }),
+  ans.extend({
+    ok: z.literal(false),
+    error: remoteText(2000),
+    /** It was not started now, but a new call may be. */
+    mayRetry: z.literal(true).optional(),
+  }),
 ]);
 export type LinkAnswer = z.infer<typeof answerSchema>;
 export const linkMessageSchema = z.union([callSchema, answerSchema, refusedSchema]);

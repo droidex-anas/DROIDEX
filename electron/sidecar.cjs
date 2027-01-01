@@ -3,6 +3,7 @@ const { createConnectorVault } = require('./connectorVault.cjs');
 const { createLinkKeyStore } = require('./linkKeyStore.cjs');
 const { createTerminalAdmissionChannel } = require('./terminalAdmission.cjs');
 const { forkUtilitySidecar } = require('./utilitySidecar.cjs');
+const { createYourPcsChannel } = require('./yourPcs.cjs');
 
 const READY_PATTERN = /(?:^|\n)SIDECAR_READY (\d+)(?:\n|$)/;
 const READY_TIMEOUT_MS = 15_000;
@@ -243,6 +244,9 @@ function createSidecarSupervisor(options) {
       nextChild,
       () => activeRun === run,
     );
+    run.askYourPcs = createYourPcsChannel(nextChild, (state) => {
+      if (activeRun === run) options.onYourPcs?.(state);
+    });
 
     const startPromise = new Promise((resolve, reject) => {
       let stdoutBuffer = '';
@@ -521,6 +525,11 @@ function createSidecarSupervisor(options) {
       await getBridgeInfo();
       if (!activeRun) throw new Error('Terminal admission is unavailable.');
       return activeRun.acquireTerminalAdmission(cwd);
+    },
+    async askYourPcs(request) {
+      await getBridgeInfo();
+      if (!activeRun) throw new Error('Sidecar is stopped.');
+      return activeRun.askYourPcs(request);
     },
   };
 }

@@ -150,9 +150,9 @@ Release builds send two kinds of data, and you can turn off each one under
 - **Anonymous usage analytics**, so we know how many people use DROIDEX. On each
   day you open or return to it, the app sends a random user ID, a random ID for this PC,
   how many PCs are linked to it, the app version, your platform and architecture,
-  and whether the installation is new. PCs you link share the user ID. The
-  counting service, PostHog, also sees the IP address the request comes from,
-  and is told not to look up a location from it.
+  and whether the installation is new. Computers you link share the user
+  ID and this switch. The counting service, PostHog, also sees the IP address the
+  request comes from, and is told not to look up a location from it.
 
 DROIDEX never sends your prompts, messages, file contents, repository names, or
 paths. Reports you send with `/bug` or `/feedback` go out only when you submit

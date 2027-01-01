@@ -118,12 +118,20 @@ test('unreadable link key throws and never looks like no key, in both stores', a
   // Open permissions (chmod 644), symlink, empty file, and foreign owner all throw.
   await chmod(keyFile, 0o644);
   await assert.rejects(workerStore.loadKey(), /0644.*chmod 600/i);
+  await assert.rejects(workerStore.saveKey('replacement-key'), /0644.*chmod 600/i);
   await chmod(keyFile, 0o600);
+  assert.equal(await workerStore.loadKey(), secret);
   await writeFile(keyFile, '');
   await assert.rejects(workerStore.loadKey(), /empty/i);
   const linkPath = join(dir, 'worker', 'key-symlink');
   await symlink(keyFile, linkPath);
   await assert.rejects(createWorkerLinkKeyStore(linkPath).loadKey(), /symbolic link/i);
+  const linkedFolder = join(dir, 'folder-symlink');
+  await symlink(join(dir, 'worker'), linkedFolder);
+  await assert.rejects(
+    createWorkerLinkKeyStore(join(linkedFolder, 'new')).saveKey(secret),
+    /symbolic link/i,
+  );
   if (process.getuid && process.getuid() !== 0) {
     await assert.rejects(createWorkerLinkKeyStore('/etc/hosts').loadKey(), /belongs to user 0/i);
   }

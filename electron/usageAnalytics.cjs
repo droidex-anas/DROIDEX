@@ -21,7 +21,7 @@ function createUsageAnalytics({
   env = process.env,
   now = () => new Date(),
 }) {
-  const userDataFile = (name) => path.join(app.getPath('userData'), name);
+  const preferenceFile = () => path.join(app.getPath('userData'), PREFERENCE_FILENAME);
   const isConfigured = Boolean(projectKey && host) && !isTurnedOffByEnvironment(env);
   let reportedDay = null;
   let optOut = new AbortController();
@@ -36,7 +36,7 @@ function createUsageAnalytics({
 
   function preference() {
     return loadBooleanPreference({
-      filePath: userDataFile(PREFERENCE_FILENAME),
+      filePath: preferenceFile(),
       fs: fileSystem,
       fallback: true,
       invalidMessage: 'Usage analytics preference is invalid. Toggle it again in Settings.',
@@ -51,7 +51,7 @@ function createUsageAnalytics({
     else optOut.abort();
     await inTurn(async () => {
       await saveBooleanPreference({
-        filePath: userDataFile(PREFERENCE_FILENAME),
+        filePath: preferenceFile(),
         enabled,
         fs: fileSystem,
       });
@@ -59,7 +59,6 @@ function createUsageAnalytics({
       reportedDay = null;
       await identity.forget();
     });
-    if (enabled) void reportActive();
     return { enabled };
   }
 
@@ -120,9 +119,13 @@ function createUsageAnalytics({
     return event;
   }
 
-  function registerIpc(desktopIpc) {
+  function registerIpc(desktopIpc, linkedUser) {
     desktopIpc.handle('usage-analytics-preference-get', preference);
-    desktopIpc.handle('usage-analytics-preference-set', ({ enabled }) => setEnabled(enabled));
+    desktopIpc.handle('usage-analytics-preference-set', async ({ enabled }) => {
+      const saved = await linkedUser.changeHere('switchRound', () => setEnabled(enabled));
+      if (enabled) void reportActive();
+      return saved;
+    });
   }
 
   return { registerIpc, preference, setEnabled, reportActive };

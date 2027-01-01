@@ -1,8 +1,11 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import * as wire from '@droidex/protocol/wire';
 import { randomNonce, signIdentity } from '../../../packages/remote/src/index.js';
+import { errMsg } from '../errors.js';
+import type { RunHost } from '../runs/runHost.js';
 import { dialPc, IncomingLinks, Refused, Unreachable, type ProvenCaller } from './dialPc.js';
 import * as calls from './linkCalls.js';
+import type { LinkedUser } from './linkedUser.js';
 import { LinkStore, type LinkStorage } from './linkStore.js';
 import { linkBudget, PipeClosed, type PcLink } from './pcLink.js';
 import { PcList } from './pcList.js';
@@ -40,6 +43,16 @@ interface Asking {
   decide: (allowed: boolean | Promise<boolean>) => void;
 }
 
+interface Options {
+  relayUrl: string;
+  name: string;
+  /** What this PC does when another one asks it to run something. */
+  runs?: RunHost;
+  user?: Pick<LinkedUser, 'sync'>;
+  /** The list, who waits for Allow or an open link changed. */
+  onChange?: () => void;
+}
+
 export class MyPcs {
   readonly list: PcList;
   private readonly desk: calls.CallDesk;
@@ -54,13 +67,27 @@ export class MyPcs {
   private readonly askTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private pagesReady: Promise<void> = Promise.resolve();
   private releaseInitialGate?: () => void;
+  private listed: string[];
+  private runsEnded: Promise<unknown> = Promise.resolve();
   private constructor(
     private readonly relayUrl: string,
     readonly name: string,
     private readonly store: LinkStore,
+    private readonly onChange: () => void,
+    private readonly runs: RunHost | undefined,
+    user: Options['user'],
   ) {
     this.list = new PcList(store, this.dropUnlisted.bind(this));
-    this.desk = new calls.CallDesk(this.list, name, (callerId) => this.fetchPage(callerId));
+    this.listed = this.list.pcs.map(({ id }) => id);
+    this.list.onChange = () => {
+      this.endRunsOfUnlisted();
+      this.onChange();
+    };
+    const services = { runs: runs?.handlers, user, stopped: this.stopping.signal };
+    this.desk = new calls.CallDesk(this.list, name, services, async (callerId) => {
+      await this.fetchPage(callerId);
+      await this.runsEnded;
+    });
     if (this.list.ownComputers.length > 0) {
       this.pagesReady = new Promise<void>((resolve) => {
         this.releaseInitialGate = resolve;
@@ -74,8 +101,12 @@ export class MyPcs {
       onConnected: this.onConnected.bind(this),
     });
   }
-  static async open({ relayUrl, name }: { relayUrl: string; name: string }, storage: LinkStorage) {
-    const pcs = new MyPcs(relayUrl, wire.pcNameSchema.parse(name), await LinkStore.open(storage));
+  static async open(
+    { relayUrl, name, runs, user, onChange = () => undefined }: Options,
+    storage: LinkStorage,
+  ) {
+    const store = await LinkStore.open(storage);
+    const pcs = new MyPcs(relayUrl, wire.pcNameSchema.parse(name), store, onChange, runs, user);
     if (pcs.store.state.claimed) pcs.incoming.relay.start();
     return pcs;
   }
@@ -266,6 +297,7 @@ export class MyPcs {
       }
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
+      this.onChange();
       await pipe.closeWith(refusal(error.message, error.notListed));
       return;
     }
@@ -298,6 +330,7 @@ export class MyPcs {
     const asking = await this.checkJoin(id, hello);
     if (!asking) return true;
     send({ type: 'waiting' });
+    this.onChange();
     if (!(await asking.allowed)) throw new Refused('This computer did not allow the join request.');
     return false;
   }
@@ -384,6 +417,7 @@ export class MyPcs {
       },
     });
     this.links.add(pipe);
+    this.onChange();
     // Skip when askAgain itself opened this line, or each repeat would restart with the short pause.
     if (ask && this.list.isOwn(pcId)) void this.askAgain(pcId);
     return pipe;
@@ -495,6 +529,18 @@ export class MyPcs {
         this.links.delete(link);
         link.close();
       }
+    }
+  }
+  /** Only who is off the saved list: a PC that can't be reached stays on it. */
+  private endRunsOfUnlisted(): void {
+    const before = this.listed;
+    this.listed = this.list.pcs.map(({ id }) => id);
+    for (const id of before) {
+      if (this.listed.includes(id) || !this.runs) continue;
+      const ended = this.runs.endRunsOf(id).catch((error: unknown) => {
+        console.error('The runs of a PC could not be ended:', errMsg(error));
+      });
+      this.runsEnded = Promise.all([this.runsEnded, ended]);
     }
   }
   private dial(to: { id: string; name: string }, join?: string, onWaiting?: () => void) {

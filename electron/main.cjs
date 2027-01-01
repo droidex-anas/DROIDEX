@@ -70,6 +70,7 @@ const {
   createAnonymousIdentity,
   registerAnonymousIdentityIpc,
 } = require('./anonymousIdentity.cjs');
+const { createLinkedUser } = require('./linkedUser.cjs');
 const { createDiagnostics } = require('./diagnostics.cjs');
 const { createUsageAnalytics } = require('./usageAnalytics.cjs');
 const { createRemoteAccess } = require('./remoteAccess.cjs');
@@ -126,6 +127,7 @@ const { registerCanvasIpc } = require('./canvasIpc.cjs');
 const { registerSourceControlIpc } = require('./sourceControlIpc.cjs');
 const { registerTerminalIpc } = require('./terminalIpc.cjs');
 const { registerBrowserIpc } = require('./browserIpc.cjs');
+const { registerYourPcsIpc } = require('./yourPcs.cjs');
 
 const APP_NAME = 'DROIDEX';
 // An explicit profile override means a second dev instance is running beside
@@ -189,6 +191,7 @@ const usageAnalytics = createUsageAnalytics({
   ...buildMetadata.posthog,
   logError: (message, error) => console.error('[usage-analytics] %s:', message, error),
 });
+const linkedUser = createLinkedUser({ identity: anonymousIdentity, usageAnalytics, diagnostics });
 const agentSecrets = createAgentSecrets({
   app,
   safeStorage,
@@ -282,10 +285,15 @@ const sidecarSupervisor = createSidecarSupervisor({
       if (!runEnded()) simulators?.usedFromShell(message.appSessionId);
       return;
     }
+    if (linkedUser.answer(message, reply)) return;
     if (agentSecrets.handleSidecarMessage(message, reply, runEnded)) return;
     if (simulatorRequests.handle(message, reply, runEnded)) return;
     if (!projectImageRequests(message, reply, runEnded))
       void nativeBrowserRequests.handle(message, reply, runEnded);
+  },
+  onYourPcs: (state) => {
+    if (isWindowUsable(getMainWindow()))
+      getMainWindow().webContents.send('your-pcs-changed', state);
   },
 });
 const importCanvasImage = createCanvasImageImporter(nativeImage, sidecarSupervisor);
@@ -530,6 +538,11 @@ app.whenReady().then(async () => {
   remoteAccess.registerIpc(desktopIpc);
   registerAgentSecretsIpc({ ipcMain, assertRenderer: assertMainRenderer, agentSecrets });
   void agentSecrets.startConnections();
+  registerYourPcsIpc({
+    ipcMain,
+    assertRenderer: assertMainRenderer,
+    ask: sidecarSupervisor.askYourPcs,
+  });
   registerBrowserSignInsIpc({
     ipcMain,
     assertRenderer: assertMainRenderer,
@@ -568,10 +581,11 @@ app.whenReady().then(async () => {
   registerRendererStorageIpc({ desktopIpc, remoteDesktop });
   appUpdater.registerIpc(desktopIpc);
   registerDiagnosticsIpc({ desktopIpc, diagnostics });
-  usageAnalytics.registerIpc(desktopIpc);
+  usageAnalytics.registerIpc(desktopIpc, linkedUser);
   registerAnonymousIdentityIpc({
     desktopIpc,
     identity: anonymousIdentity,
+    linkedUser,
     usageAnalytics,
     diagnostics,
   });

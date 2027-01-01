@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { readJson } from '../jsonFiles.js';
-import { RUN_REF, RunError, execGit } from './git.js';
+import { HEX_HASH, RUN_REF, RunError, execGit } from './git.js';
 import { runCommand } from './runWorker.js';
 
 export interface ApplyProjectSnapshotResult {
@@ -39,6 +39,19 @@ export async function lastRunIn(copyDir: string): Promise<string | undefined> {
   } catch {
     return undefined;
   }
+}
+
+/** Only the folders made here: nothing a user put beside them or that a link leads to. */
+export async function listProjectCopies(copiesDir: string): Promise<string[]> {
+  const isFolder = await lstat(copiesDir).then(
+    (found) => found.isDirectory(),
+    () => false,
+  );
+  if (!isFolder) return [];
+  const entries = await readdir(copiesDir, { withFileTypes: true });
+  return entries
+    .filter((found) => found.isDirectory() && HEX_HASH.test(found.name))
+    .map(({ name }) => name);
 }
 
 /**

@@ -1,9 +1,21 @@
 import { z } from 'zod';
 import { pageSchema } from '@droidex/protocol/wire';
 import type { LinkAnswer, LinkCall, PcKind } from '@droidex/protocol/wire';
+import type { RunHandlers, RunMethod } from '../runs/runLink.js';
+import { sharedUserSchema, type LinkedUser } from './linkedUser.js';
 import type { PcList } from './pcList.js';
+import { thisPcLoad } from './thisPc.js';
 
-interface CallContext {
+/** What this PC can do for the others, besides its list. */
+interface Services {
+  /** They check their input themselves. */
+  runs?: RunHandlers;
+  /** Absent on a worker, which counts nobody. */
+  user?: Pick<LinkedUser, 'sync'>;
+  /** Aborted when DROIDEX stops here. */
+  stopped: AbortSignal;
+}
+interface CallContext extends Services {
   list: PcList;
   callerId: string;
   refresh: (callerId: string) => Promise<void>;
@@ -18,16 +30,35 @@ interface LinkCallEntry<I extends z.ZodTypeAny, O extends z.ZodTypeAny> {
   run: (ctx: CallContext, input: z.output<I>) => Promise<z.input<O>>;
 }
 const entry = <I extends z.ZodTypeAny, O extends z.ZodTypeAny>(v: LinkCallEntry<I, O>) => v;
+const runEntry = (method: RunMethod, needsControl: boolean) =>
+  entry({
+    from: ['computer'],
+    ownOnly: false,
+    needsControl,
+    isList: false,
+    input: z.unknown(),
+    output: z.unknown(),
+    run: ({ runs, stopped, callerId }, input) => {
+      if (!runs) throw new Error('This PC can’t run commands yet. Update DROIDEX on it.');
+      return runs[method](input, stopped, callerId);
+    },
+  });
 
 export const LINK_CALLS = {
+  /** Answers with how busy this PC is. */
   ping: entry({
     from: ['computer'],
     ownOnly: false,
     needsControl: true,
     isList: false,
     input: z.null(),
-    output: z.object({ at: z.number() }),
-    run: () => Promise.resolve({ at: Date.now() }),
+    output: z.object({
+      freeMemoryMb: z.number(),
+      totalMemoryMb: z.number(),
+      cpuCount: z.number(),
+      loadAverage: z.number().optional(),
+    }),
+    run: () => Promise.resolve(thisPcLoad()),
   }),
   'list.page': entry({
     from: ['computer', 'worker'],
@@ -50,6 +81,25 @@ export const LINK_CALLS = {
       return null;
     },
   }),
+  /** Each side takes the later user ID and counting switch of the two. */
+  'user.sync': entry({
+    from: ['computer'],
+    ownOnly: false,
+    needsControl: false,
+    isList: false,
+    input: sharedUserSchema,
+    output: sharedUserSchema,
+    run: ({ user }, input) => {
+      if (!user) throw new Error('This PC has no user ID.');
+      return user.sync(input);
+    },
+  }),
+  'run.probe': runEntry('run.probe', true),
+  'run.chunk': runEntry('run.chunk', true),
+  'run.start': runEntry('run.start', true),
+  // What was accepted finishes after control is turned off. Both reach only the caller's own runs.
+  'run.follow': runEntry('run.follow', false),
+  'run.stop': runEntry('run.stop', false),
 };
 export type LinkMethod = keyof typeof LINK_CALLS;
 export type LinkInput<M extends LinkMethod> = z.input<(typeof LINK_CALLS)[M]['input']>;
@@ -88,6 +138,7 @@ export class CallDesk {
   constructor(
     private readonly list: PcList,
     private readonly ownName: string,
+    private readonly services: Services,
     private readonly onRefresh: (callerId: string) => Promise<void> = () => Promise.resolve(),
   ) {}
 
@@ -96,8 +147,8 @@ export class CallDesk {
   }
 
   answer(callerId: string, call: LinkCall): Promise<LinkAnswer> {
-    const refuse = (error: string): Promise<LinkAnswer> =>
-      Promise.resolve({ type: 'answer', id: call.id, ok: false, error });
+    const refuse = (error: string, mayRetry?: true): Promise<LinkAnswer> =>
+      Promise.resolve({ type: 'answer', id: call.id, ok: false, error, mayRetry });
     const from = this.list.get(callerId);
     if (!from)
       return refuse(`This PC is not on ${this.ownName}’s list. Join again with a new link.`);
@@ -122,10 +173,11 @@ export class CallDesk {
     if (this.isStale(call, pc, wanted.isList, now))
       return refuse(
         `The line to ${this.ownName} was lost, and it can’t tell whether it already did this. Check there before you ask again.`,
+        true,
       );
     return (
       this.start(callerId, call, method, now) ??
-      refuse(`${this.ownName} is busy. Try again in a moment.`)
+      refuse(`${this.ownName} is busy. Try again in a moment.`, true)
     );
   }
 
@@ -181,7 +233,7 @@ export class CallDesk {
       if (!parsed.success)
         throw new Error(`${this.ownName} did not understand this. Update DROIDEX on both PCs.`);
       const value: unknown = await def.run(
-        { list: this.list, callerId, refresh: this.onRefresh },
+        { ...this.services, list: this.list, callerId, refresh: this.onRefresh },
         parsed.data,
       );
       return { type: 'answer', id: call.id, ok: true, value };

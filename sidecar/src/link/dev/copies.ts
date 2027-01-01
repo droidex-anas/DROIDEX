@@ -1,39 +1,101 @@
-// Starts, asks and stops the pretend PCs. Everything they write is in one folder.
+// Starts, asks and stops the copies. Everything they write is in one folder.
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { closeSync, existsSync, mkdirSync, openSync, rmSync } from 'node:fs';
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { request } from 'node:http';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { text } from 'node:stream/consumers';
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
+import { errMsg } from '../../errors.js';
 
-const COPIES = ['mac', 'linux', 'vm'] as const;
-const START_MS = 30_000;
+const COMPUTERS = ['mac', 'linux'];
+const WORKER = 'vm';
+const START_MS = 60_000;
+// The engine's own shutdown may take eight seconds.
+const STOP_MS = 10_000;
+const sidecar = join(import.meta.dirname, '../../..');
 
 /** Returns the port of the local relay. */
 export async function startCopies(folder: string): Promise<number> {
   mkdirSync(folder, { mode: 0o700 });
   try {
-    const { port } = z.object({ port: z.number() }).parse(await start(folder, 'localRelay', []));
-    await Promise.all(COPIES.map((name) => start(folder, 'pcProcess', [name, String(port)])));
+    for (const name of [...COMPUTERS, WORKER])
+      for (const part of ['home', 'data', 'tmp'])
+        mkdirSync(join(folder, name, part), { recursive: true, mode: 0o700 });
+    execFileSync('npm', ['run', '--silent', 'build:worker', '--', '--log-level=warning'], {
+      cwd: sidecar,
+      stdio: 'inherit',
+    });
+    // Alone in a folder outside the repository, as on a user's PC.
+    copyFileSync(join(sidecar, 'dist/worker.mjs'), workerFile(folder));
+    copyFileSync(join(import.meta.dirname, 'copyName.mjs'), join(folder, 'copyName.mjs'));
+    const started = await start(folder, 'localRelay', 'relay', []);
+    const { port } = z.object({ port: z.number() }).parse(started);
+    writeFileSync(join(folder, 'relay.port'), String(port));
+    await Promise.all(COMPUTERS.map((name) => start(folder, 'computer', name, [name])));
     return port;
   } catch (error) {
-    stopCopies(folder);
+    await stopCopies(folder);
     throw error;
   }
 }
 
+/** Only what a copy needs, so that nothing of this machine's real DROIDEX gets in. */
+function environment(folder: string, name: string): NodeJS.ProcessEnv {
+  const port = join(folder, 'relay.port');
+  // The harnesses keep their sign-ins in the home folder.
+  const hasLogins = process.env.LOGINS === '1' && COMPUTERS.includes(name);
+  const path = hasLogins ? process.env.PATH : '/usr/bin:/bin:/usr/sbin:/sbin';
+  return {
+    PATH: `${dirname(process.execPath)}:${path ?? ''}`,
+    HOME: hasLogins ? process.env.HOME : join(folder, name, 'home'),
+    // Claude Code finds its sign-in in the keychain by this name.
+    USER: hasLogins ? process.env.USER : undefined,
+    TMPDIR: join(folder, name, 'tmp'),
+    COPY_NAME: name,
+    DROIDEX_USER_DATA_DIR: join(folder, name, 'data'),
+    DROIDEX_REMOTE_RELAY_URL: existsSync(port)
+      ? `ws://127.0.0.1:${readFileSync(port, 'utf8')}`
+      : undefined,
+    DELAY_MS: process.env.DELAY_MS,
+    COUNT_URL: process.env.COUNT_URL,
+  };
+}
+
+const logFile = (folder: string, name: string) => join(folder, `${name}.log`);
+
 /** Starts one process that outlives this one, and returns what it reports once it is ready. */
-async function start(folder: string, script: string, args: string[]): Promise<unknown> {
-  const log = openSync(join(folder, `${args[0] ?? script}.log`), 'a', 0o600);
+async function start(
+  folder: string,
+  script: string,
+  name: string,
+  args: string[],
+): Promise<unknown> {
+  const log = openSync(logFile(folder, name), 'a', 0o600);
   const child = spawn(
     process.execPath,
     ['--import', 'tsx', join(import.meta.dirname, `${script}.ts`), ...args, folder],
-    { detached: true, stdio: ['ignore', log, log, 'ipc'] },
+    {
+      cwd: sidecar,
+      detached: true,
+      env: environment(folder, name),
+      stdio: ['ignore', log, log, 'ipc'],
+    },
   );
   closeSync(log);
   const failed = once(child, 'exit').then(() => {
-    throw new Error(`${args[0] ?? script} did not start. Its log is in ${folder}.`);
+    throw new Error(`${name} did not start:\n${readFileSync(logFile(folder, name), 'utf8')}`);
   });
   const [message] = (await Promise.race([
     once(child, 'message', { signal: AbortSignal.timeout(START_MS) }),
@@ -56,15 +118,18 @@ function processes(folder: string): { pid: number; command: string }[] {
     .filter((match) => match !== null)
     .map(([, pid, command]) => ({ pid: Number(pid), command }))
     .filter(
-      ({ command }) => command.includes(import.meta.dirname) && command.endsWith(` ${folder}`),
+      ({ command }) =>
+        command.startsWith(process.execPath) &&
+        (command.endsWith(` ${folder}`) || command.includes(workerFile(folder))),
     );
 }
 
 /** Returns whether there was anything to stop. */
-export function stopCopies(folder: string): boolean {
-  const running = processes(folder);
-  for (const { pid } of running) process.kill(pid, 'SIGKILL');
-  const found = running.length > 0 || existsSync(folder);
+export async function stopCopies(folder: string): Promise<boolean> {
+  const found = areRunning(folder) || existsSync(folder);
+  signal(folder, 'SIGTERM');
+  for (let waited = 0; waited < STOP_MS && areRunning(folder); waited += 100) await delay(100);
+  signal(folder, 'SIGKILL');
   rmSync(folder, { recursive: true, force: true });
   return found;
 }
@@ -73,9 +138,49 @@ export function areRunning(folder: string): boolean {
   return processes(folder).length > 0;
 }
 
+/** Sends a signal to the processes of this folder whose command names `part`. */
+function signal(folder: string, name: NodeJS.Signals, part = ''): void {
+  for (const { pid, command } of processes(folder)) {
+    if (!command.includes(part)) continue;
+    try {
+      process.kill(pid, name);
+    } catch {
+      // It has just ended.
+    }
+  }
+}
+
 export function cutLines(folder: string): void {
-  for (const { pid, command } of processes(folder))
-    if (command.includes('localRelay.ts')) process.kill(pid, 'SIGUSR2');
+  signal(folder, 'SIGUSR2', 'localRelay.ts');
+}
+
+const workerFile = (folder: string) => join(folder, WORKER, 'worker.mjs');
+
+async function askWorker(folder: string, command: string, argument: string): Promise<string> {
+  if (command === 'autostart')
+    throw new Error('A copy can’t start with this PC: it would replace the real worker.');
+  if (command === 'kill') {
+    signal(folder, 'SIGKILL', workerFile(folder));
+    return `${WORKER} was killed. To start it again: npm run link -- ${WORKER} serve`;
+  }
+  const log = openSync(logFile(folder, WORKER), 'a', 0o600);
+  const { size } = statSync(logFile(folder, WORKER));
+  const args = [workerFile(folder), command, ...(argument ? [argument] : [])];
+  const child = spawn(process.execPath, ['--import', join(folder, 'copyName.mjs'), ...args], {
+    cwd: join(folder, WORKER),
+    detached: true,
+    env: environment(folder, WORKER),
+    stdio: ['ignore', log, log],
+  });
+  closeSync(log);
+  const said = () => readFileSync(logFile(folder, WORKER)).subarray(size).toString().trim();
+  while (!said().includes('is ready for')) {
+    if (child.exitCode === 0) return said();
+    if (child.exitCode !== null) throw new Error(said());
+    await delay(50);
+  }
+  child.unref();
+  return said();
 }
 
 export async function ask(
@@ -84,8 +189,17 @@ export async function ask(
   command: string,
   argument = '',
 ): Promise<{ ok: boolean; text: string }> {
-  if (!COPIES.some((copy) => copy === name))
-    throw new Error(`There is no copy called “${name}”. The copies are ${COPIES.join(', ')}.`);
+  if (!areRunning(folder))
+    throw new Error('The copies are not running. Start them with: npm run link -- up');
+  if (name === WORKER)
+    return askWorker(folder, command, argument).then(
+      (answer) => ({ ok: true, text: answer }),
+      (error: unknown) => ({ ok: false, text: errMsg(error) }),
+    );
+  if (!COMPUTERS.includes(name))
+    throw new Error(
+      `There is no copy called “${name}”. There are ${[...COMPUTERS, WORKER].join(', ')}.`,
+    );
   const path = `/${encodeURIComponent(command)}?${new URLSearchParams({ argument }).toString()}`;
   return new Promise((resolve, reject) => {
     request({ socketPath: join(folder, `${name}.sock`), path }, (response) => {
@@ -93,13 +207,7 @@ export async function ask(
         resolve({ ok: response.statusCode === 200, text: answer });
       }, reject);
     })
-      .on('error', () => {
-        reject(new Error('The copies are not running. Start them with: npm run link -- up'));
-      })
+      .on('error', reject)
       .end();
   });
-}
-
-export function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

@@ -12,24 +12,21 @@ const { writeJsonFile } = require('./preferenceFile.cjs');
 // installation that was already counted keeps its ID as its user ID.
 
 const FILENAME = 'usage-analytics.json';
+const LINK_FILENAME = 'user-link.json';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // Files an earlier run leaves in userData. Seeing one means someone who already
 // used DROIDEX updated into a build that counts, not a new installation.
 const EXISTING_INSTALL_MARKERS = ['diagnostics.json', 'onboarding.json', 'chats'];
 
-function createAnonymousIdentity({
-  app,
-  logError,
-  fs: fileSystem = fs,
-  exists = existsSync,
-  now = () => new Date(),
-}) {
+function createAnonymousIdentity({ app, logError, fs: fileSystem = fs, now = () => new Date() }) {
   const userDataFile = (name) => path.join(app.getPath('userData'), name);
   let hadEarlierRun = false;
   let linkedPcCount = 0;
   // The stored record: undefined until read, null when there is none.
   let record;
+  // How the user ID is shared, which linkedUser.cjs decides: null on a PC of its own.
+  let sharing;
   let work = Promise.resolve();
 
   function inTurn(task) {
@@ -40,20 +37,15 @@ function createAnonymousIdentity({
 
   /** Call before this run writes anything to userData. */
   function notePriorInstall() {
-    hadEarlierRun = EXISTING_INSTALL_MARKERS.some((marker) => exists(userDataFile(marker)));
-  }
-
-  async function remove(file) {
-    await fileSystem.unlink(file).catch((error) => {
-      if (error?.code !== 'ENOENT') throw error;
-    });
+    hadEarlierRun = EXISTING_INSTALL_MARKERS.some((marker) => existsSync(userDataFile(marker)));
   }
 
   /**
    * Crashpad puts a random ID of its own, kept in this file, in every native crash
    * dump. Without the file dumps carry zeros, and the next start makes a new ID.
    */
-  const removeCrashpadId = () => remove(path.join(app.getPath('crashDumps'), 'settings.dat'));
+  const removeCrashpadId = () =>
+    fileSystem.rm(path.join(app.getPath('crashDumps'), 'settings.dat'), { force: true });
 
   async function save(next) {
     await writeJsonFile(fileSystem, userDataFile(FILENAME), next);
@@ -76,13 +68,32 @@ function createAnonymousIdentity({
     return saved.pcId ? (record = saved) : save({ ...saved, pcId: crypto.randomUUID() });
   }
 
+  async function loadLink() {
+    if (sharing !== undefined) return sharing;
+    try {
+      sharing = JSON.parse(await fileSystem.readFile(userDataFile(LINK_FILENAME), 'utf8'));
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+      sharing = null;
+    }
+    return sharing;
+  }
+
+  const link = () => inTurn(loadLink);
+  const saveLink = (next) =>
+    inTurn(async () => {
+      if (next) await writeJsonFile(fileSystem, userDataFile(LINK_FILENAME), next);
+      else await fileSystem.rm(userDataFile(LINK_FILENAME), { force: true });
+      sharing = next;
+    });
+
   /** Moves the record to another user ID: nothing was sent under it, and it starts now. */
   async function replaceUserId(before, changes) {
     await removeCrashpadId();
     await save({ ...before, createdAt: now().toISOString(), sent: undefined, ...changes });
   }
 
-  function create(userId = crypto.randomUUID()) {
+  function makeRecord(userId = crypto.randomUUID()) {
     return save({
       version: 1,
       installationId: userId,
@@ -96,8 +107,21 @@ function createAnonymousIdentity({
   /** The stored record, or null. Creates nothing. */
   const stored = () => inTurn(load);
 
-  /** The stored record, made on first use. Only for a sender that is turned on. */
-  const current = () => inTurn(async () => (await load()) ?? create());
+  /**
+   * The stored record, made on first use. Only for a sender that is turned on. Fails on
+   * a worker, and on a linked computer until it has the user ID of the others.
+   */
+  const current = () =>
+    inTurn(async () => {
+      const shared = await loadLink();
+      const saved = await load();
+      if (!shared) return saved ?? makeRecord();
+      if (shared.status === 'joined' && saved) return saved;
+      throw new Error('This PC sends nothing until it has the user ID of its linked PCs.');
+    });
+
+  /** For linked computers, when none of them has a user ID yet. */
+  const create = () => inTurn(() => makeRecord());
 
   /** Changes the stored record, if there is one. */
   const change = (edit) =>
@@ -111,15 +135,18 @@ function createAnonymousIdentity({
   /** Deletes the IDs and everything recorded under them. */
   const forget = () =>
     inTurn(async () => {
-      await remove(userDataFile(FILENAME));
+      await fileSystem.rm(userDataFile(FILENAME), { force: true });
       record = null;
       // Someone who turns counting off and on again is not a new installation.
       hadEarlierRun = true;
       await removeCrashpadId();
     });
 
-  /** For the link: this PC joined the user of the PC that invited it. */
-  function takeUserId(userId) {
+  /**
+   * For the link: this PC joined the user of the PC that invited it, or the user made
+   * a new ID on another PC. The PC ID then changes too, as in `renew`.
+   */
+  function takeUserId(userId, { isJoining }) {
     return inTurn(async () => {
       if (!UUID_PATTERN.test(userId)) throw new Error('The user ID from the other PC is invalid.');
       const before = await load();
@@ -127,8 +154,12 @@ function createAnonymousIdentity({
       // The user was counted before, on the other PC.
       hadEarlierRun = true;
       if (before)
-        await replaceUserId(before, { installationId: userId, origin: 'existing_install' });
-      else await create(userId);
+        await replaceUserId(before, {
+          installationId: userId,
+          origin: 'existing_install',
+          ...(!isJoining && { pcId: crypto.randomUUID() }),
+        });
+      else await makeRecord(userId);
     });
   }
 
@@ -176,6 +207,9 @@ function createAnonymousIdentity({
     notePriorInstall,
     stored,
     current,
+    create,
+    link,
+    saveLink,
     change,
     forget,
     takeUserId,
@@ -185,7 +219,13 @@ function createAnonymousIdentity({
   };
 }
 
-function registerAnonymousIdentityIpc({ desktopIpc, identity, usageAnalytics, diagnostics }) {
+function registerAnonymousIdentityIpc({
+  desktopIpc,
+  identity,
+  linkedUser,
+  usageAnalytics,
+  diagnostics,
+}) {
   async function overview() {
     const [record, counting, automaticDiagnostics] = await Promise.all([
       identity.stored(),
@@ -208,7 +248,7 @@ function registerAnonymousIdentityIpc({ desktopIpc, identity, usageAnalytics, di
   }
   desktopIpc.handle('anonymous-identity-get', overview);
   desktopIpc.handle('anonymous-identity-renew', async () => {
-    await identity.renew();
+    await linkedUser.changeHere('idRound', identity.renew);
     return overview();
   });
 }

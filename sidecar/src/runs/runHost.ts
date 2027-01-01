@@ -1,11 +1,11 @@
 import { EventEmitter, once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { appendFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { z } from 'zod';
 import { errMsg } from '../errors.js';
 import { RunError } from './git.js';
-import { applyProjectSnapshot, lastRunIn } from './projectCopy.js';
+import { applyProjectSnapshot, lastRunIn, listProjectCopies } from './projectCopy.js';
 import { RunFolders, isOver, runKey } from './runHostStore.js';
 import {
   NO_RESULT,
@@ -35,8 +35,10 @@ const OVER_LIMIT = 'The run was ended because it reached the time limit of one h
 
 export interface RunHost {
   readonly handlers: RunHandlers;
-  /** Ends every run of a PC that was removed or may no longer run commands here. Refuse its calls first. */
+  /** Ends every run of a PC that was removed. Refuse its calls first. */
   endRunsOf(callerId: string): Promise<void>;
+  /** For when no PC is linked any more: ends every run, then deletes the project copies. */
+  deleteCopies(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -155,6 +157,14 @@ export function createRunHost(
       return status === 'not found' ? { status } : stateOf(key);
     });
 
+  const endRuns = async (keyStart: string) => {
+    await recovered;
+    // After a start that is still being saved.
+    const open = await inOrder('start', () => Promise.resolve(folders.open()));
+    const own = open.filter(([key]) => key.startsWith(keyStart));
+    await Promise.all(own.map(([key]) => stop(key)));
+  };
+
   const handler =
     <I extends { runId: string }, A>(
       call: RunCall<I, A>,
@@ -219,13 +229,17 @@ export function createRunHost(
       }),
       'run.stop': handler(RUN_CALLS.stop, stop),
     },
-
-    async endRunsOf(callerId) {
-      await recovered;
-      // After a start that is still being saved.
-      const open = await inOrder('start', () => Promise.resolve(folders.open()));
-      const own = open.filter(([key]) => key.startsWith(runKey(callerId, '')));
-      await Promise.all(own.map(([key]) => stop(key)));
+    endRunsOf: (callerId) => endRuns(runKey(callerId, '')),
+    async deleteCopies() {
+      await endRuns('');
+      const projectIds = await listProjectCopies(copiesDir);
+      await Promise.all(
+        projectIds.map((id) =>
+          inOrder(id, () => rm(join(copiesDir, id), { recursive: true, force: true })),
+        ),
+      );
+      // Stays when something else is in it.
+      await rmdir(copiesDir).catch(() => undefined);
     },
     async close() {
       closing.abort();

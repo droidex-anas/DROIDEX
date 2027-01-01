@@ -49,14 +49,16 @@ per computer among its own entries, and **`off`** (the ids forbidden to control 
 8. **Kind and control:** kind comes from the link the user made; workers never
    control anything. Control is checked on each call: not in `off`, and either an own
    computer or called a computer on the page of an own computer not in `off` itself
-   (kind and control come from the same page). `off` stays when a PC leaves.
+   (kind and control come from the same page). `off` stays when a PC leaves. `off`
+   refuses new work only: a run that was accepted finishes and delivers its result.
 9. **Joining, lines, and calls:** a PC joins only without a parent and not with one
    of its own children; a child that lost the line mid-join may come again, while
    re-joining an existing child with a new link uses the link up and refuses if the
    kind differs (remove it there first, then make a new link). At most 4
    open lines per PC (a new one closes the oldest) and 16 running calls per PC
    (running commands still count after a drop, and a retried call id never runs
-   twice).
+   twice). If a call is refused because the other PC restarted or is busy, `mayRetry`
+   tells callers whose work may safely be asked for twice, as a run's may.
 
 ## Why entries are not signed
 
@@ -98,6 +100,24 @@ and settings, and `LinkStorage` has its own calls for it. The caller guarantees:
 `loadKey` returns null only when no key was ever saved: null makes a new key, and then
 the old list no longer counts. The key is never part of an error, a log or the list.
 
+## Who runs it
+
+- **The engine** opens the links through `linkHost.ts`. Before the first link, and after
+  leaving, it opens no line, sets no timer and never asks for the key. From the first link
+  on it goes online at every start, also with an empty list: a PC that was removed while it
+  was off still has to hear it. Only DROIDEX's own window can add, allow or remove PCs:
+  `window.droidex.yourPcs` goes over Electron's private line to the engine
+  (`windowLine.ts`). The bridge, which a phone and agents reach, has no such command.
+- **The worker** is `sidecar/dist/worker.mjs`, one file that needs only Node 22.13 or newer:
+  `serve <link>`, `serve`, `autostart on` or `off`, and `leave`. It keeps everything in `~/.droidex/droidex-worker`, and two
+  never share that folder.
+- **Starting with the PC** is up to the user, whom the worker asks once. `workerService.ts` then
+  makes a systemd user service or a LaunchAgent, and `leave` removes it.
+
+Both answer the `run.*` calls with `createRunHost` from `../runs`, and keep the project copies
+beside the list. On the asking side `LinkHost` is the `LinkedPcs` that `run_on` uses. A chat
+gets that tool when it opens while a PC is linked.
+
 ## Files
 
 | File | Owns |
@@ -108,10 +128,14 @@ the old list no longer counts. The key is never part of an error, a log or the l
 | `linkCalls.ts` | The table of calls, per-PC running limits, and deduplication |
 | `dialPc.ts` | Opening a link, and being dialled |
 | `pcLink.ts` | Sealed pipes and calls both ways over `Tunnel` |
+| `linkHost.ts`, `windowLine.ts` | The links of an engine, and what its window asks |
+| `linkedUser.ts` | The line to Electron, which owns the user ID all linked computers share |
+| `linkFile.ts`, `thisPc.ts` | The list on disk, and this PC's name and relay |
 
 A new call is one entry in `LINK_CALLS`.
 
 ## Try it
 
-`npm run link` shows the commands: two computers and a worker on this machine, with the
-real relay code and no real profile. `npm run link -- check` goes through everything.
+`npm run link -- up` starts and links two real engines and the built worker on this machine,
+with the real relay code and no real profile. `npm run link` shows what to do with them,
+`npm run link -- down` removes them, and `npm run link -- check` goes through everything.
