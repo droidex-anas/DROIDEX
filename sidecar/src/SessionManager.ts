@@ -95,7 +95,8 @@ import { captureTurnFiles, SessionFiles } from './library/libraryCapture.js';
 import { resolveTurnAttachments } from './library/libraryTurnAttachments.js';
 import { promptWithoutWaitingReports } from './sidebar/reportBack.js';
 import type { LinkedPcs } from './runs/runLink.js';
-import { createSessionRemoteRuns, type RemoteRuns } from './runs/runTools.js';
+import type { RemoteRuns } from './runs/runClient.js';
+import { createSessionRemoteRuns } from './runs/runTools.js';
 import { stripLeadingTeammateTags } from './teammates/teammateTags.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 import {
@@ -797,9 +798,9 @@ export class SessionManager {
     this.projectForSession = options.projectForSession;
     this.projectTools = options.projectTools;
     this.prWatch = options.prWatch;
-    this.remoteRuns = createSessionRemoteRuns(options.linkedPcs, droidexUserDataDir(), (id, a) => {
-      this.sidebarSessions.reports.answered(id, a);
-    });
+    this.remoteRuns = createSessionRemoteRuns(options.linkedPcs, droidexUserDataDir(), (id, a) =>
+      this.sidebarSessions.reports.answered(id, a),
+    );
     const canvasHost = resolveCanvasHost(options);
     this.canvasTurns = canvasHost.canvasTurns;
     const deps = options.dependencies;
@@ -1291,7 +1292,6 @@ export class SessionManager {
         this.interactions.cancelSecrets(appSessionId);
         this.toolServers.cancelBotSecrets(appSessionId);
         this.simulator.stopRun(appSessionId);
-        if (!this.shutdownStarted) void this.remoteRuns?.stopForSession(appSessionId);
       },
       cancelPending: this.interactions.cancelPending.bind(this.interactions),
       forgetEventFlow: (appSessionId) => {
@@ -1593,7 +1593,7 @@ export class SessionManager {
     await this.whenSessionsKnown();
     if (!this.shutdownStarted) {
       this.sidebarSessions.reports.start();
-      this.remoteRuns?.resumePending();
+      await this.remoteRuns?.resumePending();
     }
   }
 

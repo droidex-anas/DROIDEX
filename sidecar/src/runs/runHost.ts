@@ -1,299 +1,290 @@
-import { mkdirSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { EventEmitter, once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { mkdir, open, rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { errMsg } from '../errors.js';
 import { RunError, isNoSpaceError, noSpaceError } from './git.js';
-import { applyProjectSnapshot, fetchProjectBase } from './projectCopy.js';
 import {
-  UploadStore,
-  createKeyedLock,
-  enforceOutputBudget,
-  formatFollow,
-  loadRunRecords,
-  markStopped,
-  readOutputSlice,
-  resolveCopyCwd,
-  saveRunRecords,
-  type RunRecord,
-} from './runHostStore.js';
+  applyProjectSnapshot,
+  fetchProjectBase,
+  type FetchProjectBaseResult,
+} from './projectCopy.js';
+import { RESTARTED, RunFolders, endedEarly, isOver, runKey } from './runHostStore.js';
 import {
   MAX_BUNDLE_BYTES,
-  MAX_CHUNK_BYTES,
-  MAX_FOLLOW_WAIT_MS,
+  RUN_CALLS,
   RUN_METHODS,
-  chunkIn,
-  cleanSubpath,
-  decodeChunk,
-  followIn,
-  isTerminalStatus,
-  parseIn,
-  probeIn,
-  runIdIn,
-  startIn,
-  waitOrAbort,
-  type RunFollowResponse,
+  keyedQueue,
+  fileSize,
+  parseRunCall,
+  type HostRun,
+  type RunAnswer,
+  type RunCall,
+  type RunHandler,
   type RunHandlers,
+  type RunInput,
+  type RunResult,
+  type RunState,
 } from './runLink.js';
 import { runCommand } from './runWorker.js';
 
-export interface RunHostOptions {
+const RUN_LIMIT_MS = 60 * 60_000;
+const FETCH_LIMIT_MS = 2 * 60_000;
+const PROBE_WAIT_MS = 20_000;
+const FOLLOW_WAIT_MS = 25_000;
+const HALF_SENT_MS = 60 * 60_000;
+const MAX_INSTALL_ERRORS = 5;
+const MAX_ERROR_CHARS = 1_500;
+const OVER_LIMIT = 'That PC ended the run because it reached the time limit of one hour.';
+
+interface RunHostOptions {
   copiesDir: string;
   runsDir: string;
-  maxOutputsBytes?: number;
-  maxUploadsBytes?: number;
-  maxBundleBytes?: number;
-  maxOutputBytesPerRun?: number;
-  commandTimeoutMs?: number;
+  /** How long one run may take. Tests make it short. */
+  runLimitMs?: number;
 }
+
 export interface RunHost {
   readonly handlers: RunHandlers;
-  activeRunIds(): string[];
   close(): Promise<void>;
 }
 
-/** Asked-PC host: probes copies, receives bundle chunks, queues and runs commands serially. */
+interface Queued extends RunInput<'start'> {
+  key: string;
+}
+
+type Answers = {
+  [C in RunCall]: (key: string, input: RunInput<C>, signal: AbortSignal) => Promise<RunAnswer<C>>;
+};
+
+/** The asked PC: takes in projects and runs one command at a time, in order, each at most once. */
 export function createRunHost(options: RunHostOptions): RunHost {
-  const outputsDir = join(options.runsDir, 'outputs');
-  const statePath = join(options.runsDir, 'runs-state.json');
-  const maxOutputsBytes = options.maxOutputsBytes ?? 100 * 1024 * 1024;
-  const maxBundleBytes = options.maxBundleBytes ?? MAX_BUNDLE_BYTES;
-  mkdirSync(outputsDir, { recursive: true });
+  const { copiesDir, runsDir, runLimitMs = RUN_LIMIT_MS } = options;
+  const folders = new RunFolders(runsDir);
+  const inOrder = keyedQueue();
+  const queue: Queued[] = [];
+  /** Runs that were asked about but have not started. */
+  const arriving = new Map<string, { at: number; base?: Promise<FetchProjectBaseResult> }>();
+  const changes = new EventEmitter().setMaxListeners(0);
+  const closing = new AbortController();
+  let active: { key: string; abort: AbortController; done: Promise<void> } | undefined;
 
-  const uploads = new UploadStore(
-    join(options.runsDir, 'uploads'),
-    options.maxUploadsBytes ?? 256 * 1024 * 1024,
-  );
-  const runs = loadRunRecords(statePath);
-  const starting = new Map<
-    string,
-    { projectId: string; commit: string; command: string; op: Promise<unknown> }
-  >();
-  const pendingBundles = new Map<string, string>();
-  const waiters = new Map<string, Set<() => void>>();
-  const withProjectLock = createKeyedLock();
-  const queue: string[] = [];
-  let activeRunId: string | null = null;
-  let activeAbort: AbortController | null = null;
-  let activeDone: Promise<void> | null = null;
-  let closed = false;
+  const stateOf = (key: string): RunState => ({
+    status: folders.get(key)?.status ?? 'not found',
+    position: queue.findIndex((run) => run.key === key) + 1,
+  });
 
-  const save = () => {
-    saveRunRecords(statePath, runs);
+  const deleteOld = async () => {
+    for (const [key, { at }] of arriving)
+      if (Date.now() - at > HALF_SENT_MS) {
+        arriving.delete(key);
+        await folders.remove(key);
+      }
+    await folders.prune();
   };
-  const pos = (id: string) => queue.indexOf(id) + 1;
-  const notify = (id: string) => {
-    for (const wake of [...(waiters.get(id) ?? [])]) wake();
+  const tidy = () => {
+    deleteOld().catch((error: unknown) => {
+      console.error('Old runs could not be deleted:', errMsg(error));
+    });
   };
+  tidy();
 
-  const executeRun = async (rec: RunRecord) => {
-    const controller = (activeAbort = new AbortController());
-    const bundlePath = pendingBundles.get(rec.runId);
-    pendingBundles.delete(rec.runId);
+  /** Brings the project copy up to date from GitHub, for at most two minutes. */
+  const fetchBase = async (project: RunInput<'probe'>) => {
+    const tooLong = AbortSignal.timeout(FETCH_LIMIT_MS);
+    const signal = AbortSignal.any([closing.signal, tooLong]);
     try {
-      await enforceOutputBudget(runs.values(), maxOutputsBytes);
-      rec.status = 'preparing';
-      save();
-      notify(rec.runId);
-      const applied = await withProjectLock(rec.projectId, () =>
+      return await fetchProjectBase({ copiesDir, ...project, signal });
+    } catch (error) {
+      if (!tooLong.aborted) throw error;
+      return await fetchProjectBase({ copiesDir, ...project, originUrl: undefined });
+    }
+  };
+
+  const runOnce = async (run: Queued, abort: AbortController): Promise<HostRun> => {
+    const startedAt = Date.now();
+    const limit = setTimeout(() => {
+      abort.abort('limit');
+    }, runLimitMs);
+    let status: HostRun['status'] = 'finished';
+    let result: RunResult;
+    try {
+      // Saved before the command starts, so a restart never starts it again.
+      await folders.save(run.key, { status: 'running', savedAt: Date.now() });
+      changes.emit(run.key);
+      const { copyDir, installErrors } = await inOrder(run.projectId, () =>
         applyProjectSnapshot({
-          copiesDir: options.copiesDir,
-          projectId: rec.projectId,
-          commit: rec.commit,
-          bundlePath,
-          signal: controller.signal,
+          copiesDir,
+          projectId: run.projectId,
+          commit: run.commit,
+          bundlePath: run.bundleBytes > 0 ? folders.file(run.key, 'bundle') : undefined,
+          signal: abort.signal,
         }),
       );
-      if (controller.signal.aborted) {
-        markStopped(rec);
-        return;
-      }
-      const cwd = resolveCopyCwd(applied.copyDir, rec.subpath);
-      rec.status = 'running';
-      rec.installErrors = applied.installErrors.length ? applied.installErrors : undefined;
-      save();
-      notify(rec.runId);
-      const res = await runCommand({
+      const cwd = join(copyDir, run.subpath);
+      if (!existsSync(cwd))
+        throw new RunError('INVALID_INPUT', `There is no folder "${run.subpath}" in this project.`);
+      const { exitCode, durationMs, tail, outputTruncated, hint } = await runCommand({
         cwd,
-        command: rec.command,
-        outputFile: rec.outputFile,
-        maxOutputBytes: options.maxOutputBytesPerRun,
-        timeoutMs: options.commandTimeoutMs,
-        skippedEnv: rec.skippedEnv,
-        signal: controller.signal,
-        onOutput: () => {
-          notify(rec.runId);
-        },
+        command: run.command,
+        outputFile: folders.file(run.key, 'output.log'),
+        skippedEnv: run.skippedEnv,
+        signal: abort.signal,
       });
-      Object.assign(rec, { status: res.stopped ? 'stopped' : 'finished', ...res });
-    } catch (err) {
-      if (controller.signal.aborted) markStopped(rec);
-      else
-        Object.assign(rec, {
-          status: 'failed',
-          error: isNoSpaceError(err) ? noSpaceError().message : errMsg(err),
-        });
-    } finally {
-      if (bundlePath) await rm(bundlePath, { force: true }).catch(() => undefined);
-      rec.finishedAt ??= Date.now();
-      save();
-      await enforceOutputBudget(runs.values(), maxOutputsBytes);
-      activeAbort = activeRunId = activeDone = null;
-      notify(rec.runId);
-      pump();
-    }
-  };
-
-  const pump = () => {
-    if (closed || activeRunId !== null) return;
-    const nextId = queue.shift();
-    if (!nextId) return;
-    const rec = runs.get(nextId);
-    if (!rec || isTerminalStatus(rec.status)) {
-      pump();
-      return;
-    }
-    activeRunId = nextId;
-    for (const id of queue) notify(id);
-    activeDone = executeRun(rec);
-  };
-
-  const handlers: RunHandlers = {
-    [RUN_METHODS.probe]: async (raw, signal) => {
-      const i = parseIn(probeIn, raw);
-      const base = await withProjectLock(i.projectId, () =>
-        fetchProjectBase({ copiesDir: options.copiesDir, ...i, signal }),
-      );
-      return {
-        have: base.have,
-        ...(base.lastRun && { lastRun: base.lastRun }),
-        ...(base.remoteWarning && { remoteWarning: base.remoteWarning }),
+      result = {
+        exitCode,
+        durationMs,
+        tail,
+        outputTruncated,
+        hint,
+        installErrors: installErrors
+          .slice(0, MAX_INSTALL_ERRORS)
+          .map(({ dir, error }) => ({ dir, error: error.slice(-MAX_ERROR_CHARS) })),
       };
-    },
-    [RUN_METHODS.chunk]: async (raw) => {
-      const i = parseIn(chunkIn, raw);
-      if (i.totalBytes > maxBundleBytes)
-        throw new RunError('INVALID_INPUT', 'Bundle exceeds size limit.');
-      const chunk = decodeChunk(i.data);
-      if (i.offset + chunk.length > i.totalBytes)
-        throw new RunError('INVALID_INPUT', 'Chunk exceeds declared bundle size.');
-      return uploads.putChunk(i.uploadId, i.offset, i.totalBytes, chunk);
-    },
-    [RUN_METHODS.start]: (raw) => {
-      const i = parseIn(startIn, raw);
-      const subpath = cleanSubpath(i.subpath);
-      const same = (x: { projectId: string; commit: string; command: string }) =>
-        x.projectId === i.projectId && x.commit === i.commit && x.command === i.command;
-      const existing = runs.get(i.runId);
-      if (existing) {
-        if (!same(existing))
-          return Promise.reject(
-            new RunError('INVALID_INPUT', 'Run id already exists with different parameters.'),
-          );
-        return Promise.resolve({ runId: i.runId, status: existing.status, position: pos(i.runId) });
-      }
-      const inFlight = starting.get(i.runId);
-      if (inFlight) {
-        if (!same(inFlight))
-          return Promise.reject(
-            new RunError('INVALID_INPUT', 'Run id already exists with different parameters.'),
-          );
-        return inFlight.op;
-      }
-      const op = (async () => {
-        if (i.uploadId !== undefined) pendingBundles.set(i.runId, await uploads.claim(i.uploadId));
-        const rec: RunRecord = {
-          runId: i.runId,
-          projectId: i.projectId,
-          commit: i.commit,
-          command: i.command,
-          subpath,
-          skippedEnv: i.skippedEnv,
-          status: 'queued',
-          outputFile: join(outputsDir, `${i.runId}.log`),
-        };
-        runs.set(i.runId, rec);
-        queue.push(i.runId);
-        save();
-        pump();
-        return { runId: i.runId, status: rec.status, position: pos(i.runId) };
-      })().finally(() => starting.delete(i.runId));
-      starting.set(i.runId, { projectId: i.projectId, commit: i.commit, command: i.command, op });
-      return op;
-    },
-    [RUN_METHODS.follow]: async (raw, signal): Promise<RunFollowResponse> => {
-      const i = parseIn(followIn, raw);
-      const rec = runs.get(i.runId);
-      if (!rec) throw new RunError('INVALID_INPUT', 'Run not found on this PC.');
-      const waitMs = i.waitMs ?? MAX_FOLLOW_WAIT_MS;
-      let slice = await readOutputSlice(rec.outputFile, i.offset, MAX_CHUNK_BYTES);
-      const unchanged = i.lastPosition === undefined || pos(i.runId) === i.lastPosition;
-      if (
-        !isTerminalStatus(rec.status) &&
-        !slice.data.length &&
-        unchanged &&
-        waitMs > 0 &&
-        !signal.aborted
-      ) {
-        await waitOrAbort(waitMs, signal, (wake) => {
-          const set = waiters.get(i.runId) ?? new Set<() => void>();
-          waiters.set(i.runId, set.add(wake));
-          return () => set.delete(wake);
-        });
-        slice = await readOutputSlice(rec.outputFile, i.offset, MAX_CHUNK_BYTES);
-      }
-      return formatFollow(rec, pos(i.runId), i.offset, slice);
-    },
-    [RUN_METHODS.stop]: async (raw, signal) => {
-      const { runId } = parseIn(runIdIn, raw);
-      const inFlight = starting.get(runId);
-      if (inFlight) await inFlight.op.catch(() => undefined);
-      const rec = runs.get(runId);
-      if (!rec) return { runId, status: 'unknown' as const };
-      if (isTerminalStatus(rec.status)) return { runId, status: rec.status };
-      const qIdx = queue.indexOf(runId);
-      if (qIdx !== -1) {
-        queue.splice(qIdx, 1);
-        markStopped(rec);
-        const bundle = pendingBundles.get(runId);
-        pendingBundles.delete(runId);
-        if (bundle) await rm(bundle, { force: true }).catch(() => undefined);
-        save();
-        notify(runId);
-        for (const id of queue) notify(id);
-        return { runId, status: rec.status };
-      }
-      if (activeRunId === runId && activeAbort) {
-        activeAbort.abort();
-        if (activeDone) await Promise.race([activeDone, waitOrAbort(5_000, signal)]);
-      }
-      return { runId, status: rec.status };
-    },
-    [RUN_METHODS.ack]: async (raw) => {
-      const { runId } = parseIn(runIdIn, raw);
-      const rec = runs.get(runId);
-      if (rec && isTerminalStatus(rec.status)) {
-        rec.fetched = true;
-        await rm(rec.outputFile, { force: true }).catch(() => undefined);
-        save();
-      }
-      return { ok: true as const };
-    },
+    } catch (error) {
+      const reason = isNoSpaceError(error) ? noSpaceError().message : errMsg(error);
+      status = 'failed';
+      result = endedEarly(reason.slice(0, MAX_ERROR_CHARS));
+    } finally {
+      clearTimeout(limit);
+    }
+    if (abort.signal.aborted) {
+      const { reason } = abort.signal as { reason: 'stop' | 'limit' | 'quit' };
+      status = reason === 'stop' ? 'stopped' : 'failed';
+      result.error = { stop: undefined, limit: OVER_LIMIT, quit: RESTARTED }[reason];
+    }
+    result.durationMs ||= Date.now() - startedAt;
+    return { status, savedAt: Date.now(), result };
   };
+
+  const carryOut = async (run: Queued, abort: AbortController) => {
+    const ended = await runOnce(run, abort);
+    await rm(folders.file(run.key, 'bundle'), { force: true }).catch(() => undefined);
+    await folders.save(run.key, ended).catch((error: unknown) => {
+      console.error('A run’s result could not be saved:', errMsg(error));
+      folders.keepInMemory(run.key, ended);
+    });
+    changes.emit(run.key);
+    active = undefined;
+    startNext();
+  };
+
+  const startNext = () => {
+    if (active || closing.signal.aborted) return;
+    const run = queue.shift();
+    if (!run) return;
+    const abort = new AbortController();
+    active = { key: run.key, abort, done: carryOut(run, abort) };
+    for (const { key } of queue) changes.emit(key);
+  };
+
+  const answers: Answers = {
+    async probe(key, input) {
+      const base = arriving.get(key)?.base ?? inOrder(input.projectId, () => fetchBase(input));
+      arriving.set(key, { at: Date.now(), base });
+      base.catch(() => arriving.delete(key));
+      const ready = await Promise.race([base, delay(PROBE_WAIT_MS, undefined, { ref: false })]);
+      return ready ? { have: ready.have, lastRun: ready.lastRun } : {};
+    },
+
+    chunk: (key, { offset, data }) =>
+      inOrder(key, async () => {
+        const bytes = Buffer.from(data, 'base64');
+        const received = offset + bytes.length;
+        if (folders.get(key)) return { received };
+        if (received > MAX_BUNDLE_BYTES)
+          throw new RunError('INVALID_INPUT', 'The project is too large to send.');
+        const path = folders.file(key, 'bundle');
+        const size = await fileSize(path);
+        if (offset > size) return { received: size };
+        arriving.set(key, { ...arriving.get(key), at: Date.now() });
+        await mkdir(dirname(path), { recursive: true });
+        const file = await open(path, offset === 0 ? 'w' : 'r+');
+        try {
+          await file.write(bytes, 0, bytes.length, offset);
+        } finally {
+          await file.close();
+        }
+        return { received };
+      }),
+
+    start: (key, input) =>
+      inOrder(key, async () => {
+        if (!folders.get(key)) {
+          const sent = await fileSize(folders.file(key, 'bundle'));
+          if (input.bundleBytes > 0 && sent !== input.bundleBytes) return stateOf(key);
+          await folders.save(key, { status: 'queued', savedAt: Date.now() });
+          arriving.delete(key);
+          queue.push({ ...input, key });
+          startNext();
+          tidy();
+        }
+        return stateOf(key);
+      }),
+
+    async follow(key, { offset, ...seen }, signal) {
+      const isSame = () => {
+        const { status, position } = stateOf(key);
+        return status === seen.status && position === seen.position;
+      };
+      const run = folders.get(key);
+      if (run && !isOver(run) && isSame())
+        await once(changes, key, {
+          signal: AbortSignal.any([signal, closing.signal, AbortSignal.timeout(FOLLOW_WAIT_MS)]),
+        }).catch(() => undefined);
+      const state = stateOf(key);
+      const result = folders.get(key)?.result;
+      const { data, isEnd } = await folders.readOutput(key, offset);
+      return { ...state, data: data.toString('base64'), ...(isEnd && result && { result }) };
+    },
+
+    stop: (key) =>
+      inOrder(key, async () => {
+        const before = stateOf(key);
+        const isWaiting = before.status === 'not found' || before.status === 'queued';
+        if (active?.key === key) {
+          active.abort.abort('stop');
+          await active.done;
+        } else if (isWaiting) {
+          // Saved also for a run that is unknown here: its start may still be on the way.
+          await folders.save(key, {
+            status: 'stopped',
+            savedAt: Date.now(),
+            result: endedEarly('It was stopped before it began.'),
+          });
+          arriving.delete(key);
+          if (before.position > 0) queue.splice(before.position - 1, 1);
+          for (const waiting of [key, ...queue.map((run) => run.key)]) changes.emit(waiting);
+          await rm(folders.file(key, 'bundle'), { force: true });
+        }
+        return before.status === 'not found' ? before : stateOf(key);
+      }),
+  };
+
+  const handler =
+    <C extends RunCall>(call: C, answer: Answers[C]): RunHandler =>
+    async (raw, signal, callerId) => {
+      const input = parseRunCall(RUN_CALLS[call].input, raw);
+      try {
+        return await answer(runKey(callerId, input.runId), input, signal);
+      } catch (error) {
+        throw isNoSpaceError(error) ? noSpaceError() : error;
+      }
+    };
 
   return {
-    handlers,
-    activeRunIds: () => [...(activeRunId ? [activeRunId] : []), ...queue],
+    handlers: {
+      [RUN_METHODS.probe]: handler('probe', answers.probe),
+      [RUN_METHODS.chunk]: handler('chunk', answers.chunk),
+      [RUN_METHODS.start]: handler('start', answers.start),
+      [RUN_METHODS.follow]: handler('follow', answers.follow),
+      [RUN_METHODS.stop]: handler('stop', answers.stop),
+    },
     async close() {
-      closed = true;
-      for (const id of queue.splice(0)) {
-        const rec = runs.get(id);
-        if (rec) markStopped(rec);
-        notify(id);
-      }
-      activeAbort?.abort();
-      await activeDone;
-      for (const set of waiters.values()) for (const wake of [...set]) wake();
-      waiters.clear();
+      closing.abort();
+      active?.abort.abort('quit');
+      await active?.done;
     },
   };
 }

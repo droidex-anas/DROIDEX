@@ -173,6 +173,7 @@ export class SessionToolServers {
         ? await simulatorMcpServer(await simulatorTools, appSessionId)
         : undefined;
     const tasks = managesChats && attended ? this.d.taskSuggester(cwd) : undefined;
+    const remoteRuns = this.d.remoteRuns?.hasPcs() ? this.d.remoteRuns : undefined;
     const canvas = await this.canvasMcpServer(kind, ref);
     const makeSessionsServer = () =>
       createSessionsMcpServer(
@@ -184,16 +185,16 @@ export class SessionToolServers {
         this.d.secretTools,
         this.d.prWatch,
         tasks,
-        this.d.remoteRuns,
+        remoteRuns,
         (id) => this.d.projectFolder(id) ?? undefined,
       );
-    const savedPc = cwd ? this.d.remoteRuns?.preferredPc(cwd) : undefined;
+    const savedPc = cwd && managesChats ? await remoteRuns?.preferred.nameFor(cwd) : undefined;
     const guidance = managesChats
       ? [
           SECRETS_GUIDANCE,
           tasks && TASK_GUIDANCE,
           !attended && SCHEDULED_GUIDANCE,
-          savedPc && runGuideLine(savedPc.pcName),
+          savedPc && runGuideLine(savedPc),
         ]
           .filter(Boolean)
           .join('\n\n')
