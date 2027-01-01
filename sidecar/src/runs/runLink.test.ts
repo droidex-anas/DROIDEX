@@ -84,31 +84,30 @@ describe('sidecar/src/runs remote run orchestration', () => {
     const { dir, open } = await makeHost();
     const countFile = join(dir, 'count.txt');
     let host = open();
-    let sent: unknown;
+    const starts: unknown[] = [];
     const pcs = linkTo(
       () => host,
       (method, _answer, input) => {
         if (method !== 'run.start') return;
-        assert.equal(sent, undefined, 'The client asks before it starts a run again.');
-        sent = input;
-        throw new Error('The line was lost.');
+        starts.push(input);
+        if (starts.length === 1) throw new Error('The line was lost.');
       },
     );
     const client = new RemoteRuns({
       pcs,
       dataDir: await makeTempDir('droidex-runlink-client-'),
       folderOf: () => repo,
-      hasResult: () => false,
       onResult: () => assert.fail('The tool call was still waiting.'),
     });
     const command = node(`require("fs").appendFileSync(${JSON.stringify(countFile)}, "x")`);
     const result = await client.start('sess-1', { command });
     assert.equal(result.status, 'finished');
+    assert.equal(starts.length, 2);
 
     await host.close();
     host = open();
     const signal = new AbortController().signal;
-    const again = await host.handlers['run.start'](sent, signal, 'pc-laptop');
+    const again = await host.handlers['run.start'](starts[0], signal, 'pc-laptop');
     assert.deepEqual(again, { status: 'finished' });
     // Another PC that knows the run's id learns nothing about it.
     const stranger = await host.handlers['run.follow'](
@@ -140,7 +139,6 @@ describe('sidecar/src/runs remote run orchestration', () => {
       dataDir,
       waitMs: 500,
       folderOf: () => repo,
-      hasResult: () => false,
       onResult: () => assert.fail('A stopped run has no result.'),
     });
     const long = node(

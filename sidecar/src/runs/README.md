@@ -12,18 +12,19 @@ Each side saves one record per run, and everything follows from it.
 
 - **Asking PC:** `remote-runs/runs/<id>.json` is written before the first message
   and deleted once the chat has the result or the other PC confirmed the stop. One
-  worker per record packs, sends, starts, follows and delivers. Each step may be
-  repeated, so after a lost line or a restart it goes on. The tool call only
-  watches it, for 45 seconds.
+  worker per record packs, sends, starts, follows and delivers, in that order. Every
+  call may be repeated, so a lost line only makes it ask again. After a restart it asks
+  the other PC for the run: what is there it follows, and what never arrived it packs
+  and sends anew. The tool call only watches it, for 45 seconds.
 - **Asked PC:** `runs/<caller>-<id>/` holds the record, the output and the bundle.
   The caller is part of the name, so no other PC finds the run. The record is
   saved before the command starts and kept for a day, so the same run never
-  starts twice. What a restart interrupts becomes failed, not run again. The record
-  also names the command's process, so the next start ends what a crash left running
-  before it answers any call.
+  starts twice, even when its start arrives again. What a restart interrupts becomes
+  failed, not run again. The record also names the command's process, so the next start
+  ends what a crash left running before it answers any call.
 - `endRunsOf(callerId)` ends all runs of a PC that was removed or may no longer run
   commands here.
-- A stop is saved first, then sent until it is confirmed. It is also remembered for a
+- A stop is saved, and sent until it is confirmed. It is also remembered for a
   run the asked PC doesn't know yet, because its start may still be on the way.
 
 One run at a time, for at most an hour each. Finished outputs go after a day. On the
