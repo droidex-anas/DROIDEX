@@ -75,13 +75,15 @@ async function serve(link?: string, wantsService = false): Promise<void> {
   const name = thisPcName();
   const runHost = openRunHost();
   let isStopping = false;
+  // With a new link, it goes on when it was removed.
+  let isLinking = Boolean(link);
   const pcs = await MyPcs.open(
     {
       name,
       relayUrl: linkRelayUrl(),
       runs: runHost,
       onChange: () => {
-        if (pcs.isRemoved && !isStopping) void endRemoved();
+        if (pcs.isRemoved && !isLinking && !isStopping) void endRemoved();
       },
     },
     { ...createWorkerLinkKeyStore(join(folder, 'key')), ...linkFile(join(folder, 'list.json')) },
@@ -112,6 +114,9 @@ async function serve(link?: string, wantsService = false): Promise<void> {
     process.once(signal, () => {
       stop(0);
     });
+  const { parent } = pcs.list;
+  // It may have been removed while it was off.
+  if (link && parent) await pcs.call(parent.id, 'list.page', null).catch(() => undefined);
   const isLinked = pcs.list.pcs.length > 0 && !pcs.isRemoved;
   if (!isLinked) {
     // The last process may have ended before it could do this.
@@ -122,6 +127,7 @@ async function serve(link?: string, wantsService = false): Promise<void> {
       throw new Stop('This link is for a computer. Make one for a worker and use that.');
     });
   } else if (link) say(`${name} is already linked, so this link was not used.`);
+  isLinking = false;
   const computers = pcs.list.pcs.map((pc) => pc.name).join(', ');
   say(`${name} is ready for ${computers}. Keep this running. Ctrl+C stops it.`);
 

@@ -38,9 +38,9 @@ const runEntry = (method: RunMethod, needsControl: boolean) =>
     isList: false,
     input: z.unknown(),
     output: z.unknown(),
-    run: ({ runs, stopped, callerId }, input) => {
+    run: ({ runs, stopped, callerId, list }, input) => {
       if (!runs) throw new Error('This PC can’t run commands yet. Update DROIDEX on it.');
-      return runs[method](input, stopped, callerId);
+      return runs[method](input, stopped, callerId, list.mayControl(callerId));
     },
   });
 
@@ -141,10 +141,6 @@ export class CallDesk {
     private readonly services: Services,
     private readonly onRefresh: (callerId: string) => Promise<void> = () => Promise.resolve(),
   ) {}
-
-  forgetAll(): void {
-    this.pcs.clear();
-  }
 
   answer(callerId: string, call: LinkCall): Promise<LinkAnswer> {
     const refuse = (error: string, mayRetry?: true): Promise<LinkAnswer> =>

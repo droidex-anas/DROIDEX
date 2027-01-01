@@ -125,20 +125,10 @@ export class MyPcs {
   stop(): void {
     this.stopping.abort();
     this.clearAsks();
-    this.releaseGate();
-    this.closeAll();
-  }
-  async leave(): Promise<void> {
-    for (const asking of this.asking.values()) asking.decide(false);
-    this.joinSecrets.clear();
-    this.clearAsks();
-    this.pageReads.clear();
-    await this.store.startOver();
-    this.desk.forgetAll();
-    this.releaseGate();
-    this.pagesReady = Promise.resolve();
-    this.closeAll();
-    this.list.onChange();
+    this.releaseInitialGate?.();
+    this.incoming.relay.stop();
+    for (const link of this.links) link.close();
+    this.links.clear();
   }
   async invite(kind: wire.PcKind): Promise<{ link: string; note: string | null }> {
     if (this.kind !== 'computer')
@@ -163,7 +153,6 @@ export class MyPcs {
         `${this.name} is already linked to ${this.list.parent.name}. Remove it or leave first.`,
       );
     if (this.list.isChild(id)) throw new Error('This PC can’t join one of its own linked PCs.');
-    const ownId = this.store.identity.id;
     await this.incoming.goOnline();
     const { pipe, key, welcome } = await this.comeBack(
       () => this.dial({ id, name: 'The other computer' }, secret, onWaiting),
@@ -171,7 +160,7 @@ export class MyPcs {
     );
     const { name, kind, startId } = welcome;
     try {
-      await this.list.joinAs(ownId, kind, { key, name });
+      await this.list.joinAs(kind, { key, name });
     } catch (error) {
       pipe.close();
       throw error;
@@ -240,16 +229,6 @@ export class MyPcs {
   }
   private async refreshOwnPages(): Promise<void> {
     await Promise.allSettled(this.list.ownComputers.map((pc) => this.fetchPage(pc.id)));
-  }
-  private releaseGate(): void {
-    const release = this.releaseInitialGate;
-    this.releaseInitialGate = undefined;
-    release?.();
-  }
-  private closeAll(): void {
-    this.incoming.relay.stop();
-    for (const link of this.links) link.close();
-    this.links.clear();
   }
   private linksFor(pcId: string): PcLink[] {
     for (const link of this.links) if (link.closed) this.links.delete(link);

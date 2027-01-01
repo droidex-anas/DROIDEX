@@ -25,8 +25,9 @@ Each side saves one record per run, and everything follows from it.
   failed, not run again. The record also names the command's process, so the next start
   ends what a crash left running before it answers any call.
 - `endRunsOf(callerId)` ends all runs of a PC that was removed.
-- A stop is saved, and sent until it is confirmed. It is also remembered for a
-  run the asked PC doesn't know yet, because its start may still be on the way.
+- A stop is saved, and sent until it is confirmed. From a PC that may control
+  the asked one, it is also remembered for a run that is unknown there, because its start may
+  still be on the way.
 
 A failure names the PC it happened on, `This PC: …` or `Desktop: …`, and then uses the
 system's own words, for example for a full disk.

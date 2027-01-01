@@ -138,7 +138,7 @@ export function createRunHost(
     active = { key: run.key, abort, done: carryOut(run, abort) };
   };
 
-  const stop = (key: string): Promise<RunState> =>
+  const stop = (key: string, mayControl: boolean): Promise<RunState> =>
     inOrder(key, async () => {
       const { status } = stateOf(key);
       if (active?.key === key) {
@@ -148,10 +148,12 @@ export function createRunHost(
         // Off the queue before the first wait, in which the active run may end.
         const place = queue.findIndex((run) => run.key === key);
         if (place >= 0) queue.splice(place, 1);
-        // Saved also for a run that is unknown here: its start may still be on the way.
-        const savedAt = Date.now();
-        await folders.save(key, { status: 'stopped', savedAt, result: NO_RESULT });
-        changes.emit(key);
+        // Saved also for a run that is unknown here, if its start may still be on the way.
+        if (status === 'queued' || mayControl) {
+          const savedAt = Date.now();
+          await folders.save(key, { status: 'stopped', savedAt, result: NO_RESULT });
+          changes.emit(key);
+        }
         await rm(folders.file(key, 'bundle'), { force: true });
       }
       return status === 'not found' ? { status } : stateOf(key);
@@ -162,18 +164,18 @@ export function createRunHost(
     // After a start that is still being saved.
     const open = await inOrder('start', () => Promise.resolve(folders.open()));
     const own = open.filter(([key]) => key.startsWith(keyStart));
-    await Promise.all(own.map(([key]) => stop(key)));
+    await Promise.all(own.map(([key]) => stop(key, false)));
   };
 
   const handler =
     <I extends { runId: string }, A>(
       call: RunCall<I, A>,
-      answer: (key: string, input: I, signal: AbortSignal) => Promise<A>,
+      answer: (key: string, input: I, signal: AbortSignal, mayControl: boolean) => Promise<A>,
     ): RunHandler =>
-    async (raw, signal, callerId) => {
+    async (raw, signal, callerId, mayControl) => {
       const input = parseRunCall(call.input, raw);
       await recovered;
-      return answer(runKey(callerId, input.runId), input, signal);
+      return answer(runKey(callerId, input.runId), input, signal, mayControl);
     };
 
   return {
@@ -227,7 +229,9 @@ export function createRunHost(
           ...(isEnd && result && { result }),
         };
       }),
-      'run.stop': handler(RUN_CALLS.stop, stop),
+      'run.stop': handler(RUN_CALLS.stop, (key, _input, _signal, mayControl) =>
+        stop(key, mayControl),
+      ),
     },
     endRunsOf: (callerId) => endRuns(runKey(callerId, '')),
     async deleteCopies() {

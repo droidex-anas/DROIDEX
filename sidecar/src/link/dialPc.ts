@@ -170,18 +170,17 @@ export class IncomingLinks {
   }
   async goOnline(): Promise<void> {
     const { identity } = this.store;
-    const checkCurrent = () => {
-      if (this.opts.signal.aborted || this.store.identity.id !== identity.id)
-        throw new Error('This PC was stopped or reset.');
+    const checkRunning = () => {
+      if (this.opts.signal.aborted) throw new Error('This PC was stopped.');
     };
     if (!this.store.state.claimed) {
       await claimHandle(this.opts.relayUrl, pcAddress(identity.id), identity);
-      checkCurrent();
+      checkRunning();
       await this.store.change((draft) => {
-        if (draft.ownId === identity.id && !this.opts.signal.aborted) draft.claimed = true;
+        if (!this.opts.signal.aborted) draft.claimed = true;
       });
     }
-    checkCurrent();
+    checkRunning();
     this.relay.start();
     if (this.connected) return;
     await once(this.events, 'connected', {
@@ -189,7 +188,7 @@ export class IncomingLinks {
     }).catch(() => {
       throw this.opts.signal.aborted ? new Error('This PC was stopped.') : noRelay();
     });
-    checkCurrent();
+    checkRunning();
   }
   status(status: string): void {
     this.connected = status === 'connected';

@@ -51,8 +51,11 @@ function pageSources(
 ) {
   const ownIds = new Set(own.map((pc) => pc.id));
   const picked = new Map<string, { owner: SavedPc; entry: SavedPc; rank: number }>();
-  for (const owner of own) {
-    if (owner.kind !== 'computer') continue;
+  // Names are given out in this order, so a computer that is off can't take one from the others.
+  const computers = own
+    .filter((pc) => pc.kind === 'computer')
+    .sort((a, b) => Number(off.has(a.id)) - Number(off.has(b.id)));
+  for (const owner of computers) {
     const seen = new Set<string>();
     for (const entry of state.pages[owner.id] ?? []) {
       if (entry.id === state.ownId || ownIds.has(entry.id) || seen.has(entry.id)) continue;
@@ -150,6 +153,8 @@ export class PcList {
         throw new Error('Only a computer on the list can control this one. A worker never can.');
       draft.off = draft.off.filter((item) => item !== id);
       if (!allowed) draft.off.push(id);
+      else if (pc.via && !derive(draft).find((item) => item.id === id)?.mayControl)
+        throw new Error(`Turn control on for ${pc.via} first. ${pc.name} is linked through it.`);
     });
   }
   async add(pc: PagePc): Promise<void> {
@@ -162,14 +167,13 @@ export class PcList {
       if (draft.children.some((c) => c.id === id)) return;
       if (draft.children.length >= MAX_CHILDREN)
         throw new Error('The list of PCs is full. Remove a PC before adding another.');
+      draft.isRemoved = false;
       draft.children.push({ ...pc, id });
     });
   }
-  async joinAs(ownId: string, kind: PcKind, inviter: Pick<PagePc, 'key' | 'name'>): Promise<void> {
+  async joinAs(kind: PcKind, inviter: Pick<PagePc, 'key' | 'name'>): Promise<void> {
     const id = await fingerprint(inviter.key);
     await this.edit((draft) => {
-      if (draft.ownId !== ownId)
-        throw new Error('This PC was reset while it waited. Join with a new link.');
       if (draft.parent) throw new Error('This PC already has a parent. Remove it or leave first.');
       if (id === draft.ownId)
         throw new Error('This link was made on this PC. Use it on the one you want to add.');

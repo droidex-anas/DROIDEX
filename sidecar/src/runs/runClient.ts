@@ -12,6 +12,7 @@ import {
   DAY_MS,
   KEEP_MS,
   MAX_BUNDLE_BYTES,
+  MAX_OUTPUT_BYTES,
   NO_RESULT,
   RUN_CALLS,
   fileSize,
@@ -220,7 +221,9 @@ export class RemoteRuns {
     await this.save(run).catch((error: unknown) => {
       console.error('The stop of a run could not be saved:', errMsg(error));
     });
-    job.watcher?.(this.report(run, 'stopped'));
+    const report = this.report(run, 'stopped');
+    if (job.watcher) job.watcher(report);
+    else this.options.onResult(run.appSessionId, report);
   }
 
   /** Carries the run out, hands its result over and deletes its record. */
@@ -312,8 +315,11 @@ export class RemoteRuns {
       const { status, result } = await this.repeat(job, async () => {
         const sent = { runId: run.runId, offset: await fileSize(path), status: seen };
         const { data, ...answer } = await this.ask(job, RUN_CALLS.follow, sent);
+        const output = Buffer.from(data, 'base64');
+        if (sent.offset + output.length > MAX_OUTPUT_BYTES)
+          throw new RunError(`${run.pcName} sent more output than it may.`);
         await mkdir(dirname(path), { recursive: true });
-        await appendFile(path, Buffer.from(data, 'base64'));
+        await appendFile(path, output);
         return answer;
       });
       if (status === 'not found') throw new RunError(`${run.pcName} no longer knows this run.`);

@@ -13,8 +13,8 @@ import {
   tolerantCommandRunner,
   type ProcessRecord,
 } from '../processes/processTree.js';
+import { MAX_OUTPUT_BYTES } from './runLink.js';
 
-const MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
 const TAIL_BYTES = 8 * 1024;
 const STREAM_CLOSE_GRACE_MS = 200;
 
