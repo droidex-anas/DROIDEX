@@ -44,4 +44,5 @@ export * from './design-system-document.js';
 export * from './library.js';
 export * from './record.js';
 export * from './bots.js';
+export * from './link.js';
 export * from './constants.js';
