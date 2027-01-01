@@ -1,6 +1,7 @@
 import { pcNameSchema } from '@droidex/protocol/wire';
 import type { LinkGreeting, PcKind, RemovedPc } from '@droidex/protocol/wire';
 import { signIdentity } from '../../../packages/remote/src/index.js';
+import type { RunHandlers } from '../runs/runLink.js';
 import { dialPc, Unreachable } from './dialPc.js';
 import { IncomingLinks, type ProvenCaller } from './incomingLinks.js';
 import { JoinLinks, readJoinLink, Refused } from './joinLink.js';
@@ -10,7 +11,6 @@ import {
   type LinkInput,
   type LinkMethod,
   type LinkOutput,
-  type RunHandlers,
 } from './linkCalls.js';
 import { LinkStore, type LinkStorage } from './linkStore.js';
 import { PcLink } from './pcLink.js';

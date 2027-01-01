@@ -10,6 +10,7 @@ import {
   waitOrAbort,
   type LinkedPc,
   type LinkedPcs,
+  type RunMethod,
   type RemoteRunStatus,
 } from './runLink.js';
 import { createBundle, type createSnapshot } from './snapshot.js';
@@ -139,7 +140,7 @@ export function resolveLinkedPc(
 export async function callWithRetry<T>(
   rpc: RpcTarget,
   pcId: string,
-  method: string,
+  method: RunMethod,
   input: unknown,
   opts: { signal: AbortSignal; retries?: number },
 ): Promise<T> {

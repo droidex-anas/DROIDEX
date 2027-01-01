@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { pcKeySchema } from '@droidex/protocol/wire';
 import { createIdentity, fingerprint } from '../../../packages/remote/src/index.js';
 import { REMOTE_DESKTOP_METHODS } from '../../../packages/remote/src/application.js';
-import { CallDesk, LINK_CALLS, type RunHandlers } from './linkCalls.js';
+import type { RunHandlers } from '../runs/runLink.js';
+import { CallDesk, LINK_CALLS } from './linkCalls.js';
 import { LinkStore } from './linkStore.js';
 import { PcList } from './pcList.js';
 

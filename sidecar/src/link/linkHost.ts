@@ -3,10 +3,13 @@ import { z } from 'zod';
 import type { PcKind, YourPcs, YourPcsAnswers, YourPcsRequest } from '@droidex/protocol/wire';
 import { asError, errMsg } from '../errors.js';
 import type { DesktopLinkKeyStore } from '../linkKeyStore.js';
+import { RunError } from '../runs/git.js';
+import type { LinkedPcs, RunHandlers, RunMethod } from '../runs/runLink.js';
 import { Unreachable } from './dialPc.js';
-import type { RunHandlers } from './linkCalls.js';
+import { Refused } from './joinLink.js';
 import type { linkFile } from './linkFile.js';
 import { MyPcs } from './myPcs.js';
+import { Declined } from './pcLink.js';
 
 // A link works for ten minutes. A PC that is alone stays reachable a little longer.
 const ALONE_MS = 11 * 60_000;
@@ -27,7 +30,7 @@ interface Options {
  * The links of the PC this engine runs on. Without any linked PC there is no line to
  * the relay, and the key is neither made nor read.
  */
-export class LinkHost {
+export class LinkHost implements LinkedPcs {
   private pcs: MyPcs | undefined;
   private opening: Promise<MyPcs> | undefined;
   private problem: string | null = null;
@@ -100,15 +103,23 @@ export class LinkHost {
     );
   }
 
-  /** Asks another PC. Once `signal` aborts nobody waits here, but the call may still run there. */
+  hasPcs(): boolean {
+    return this.opening !== undefined;
+  }
+
+  /**
+   * Asks another PC to run something. A `RunError` is its final no; after any other
+   * error the call may be repeated. Once `signal` aborts nobody waits here, but the
+   * call may still run there.
+   */
   async call(
     pcId: string,
-    method: keyof RunHandlers,
+    method: RunMethod,
     input: unknown,
     signal?: AbortSignal,
   ): Promise<unknown> {
     signal?.throwIfAborted();
-    const answer = this.linked.call(pcId, method, input);
+    const answer = this.ask(pcId, method, input);
     if (!signal) return answer;
     return new Promise((resolve, reject) => {
       const abort = () => {
@@ -119,6 +130,20 @@ export class LinkHost {
         signal.removeEventListener('abort', abort);
       });
     });
+  }
+
+  private async ask(pcId: string, method: RunMethod, input: unknown): Promise<unknown> {
+    // A run from before a restart may ask before the links are open again.
+    if (!this.pcs && !this.stopped) await this.start();
+    const { pcs } = this;
+    try {
+      return await this.linked.call(pcId, method, input);
+    } catch (error) {
+      // A run that goes on while DROIDEX restarts here is asked about again afterwards.
+      const isGone = !this.stopped && !pcs?.list.get(pcId);
+      const isFinal = isGone || error instanceof Declined || error instanceof Refused;
+      throw isFinal ? new RunError('INVALID_INPUT', errMsg(error)) : error;
+    }
   }
 
   private get linked(): MyPcs {

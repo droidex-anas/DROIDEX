@@ -4,6 +4,9 @@ import { PipeClosed, type SealedPipe } from './sealedPipe.js';
 
 const QUIET_MS = 5 * 60_000;
 
+/** What the other PC said no to. Asking again brings the same answer. */
+export class Declined extends Error {}
+
 interface Waiting {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
@@ -72,7 +75,7 @@ export class PcLink {
       const call = this.waiting.get(message.id);
       this.waiting.delete(message.id);
       if (message.ok) call?.resolve(message.value);
-      else call?.reject(new Error(message.error));
+      else call?.reject(new (message.mayRetry ? Error : Declined)(message.error));
     }
   }
 

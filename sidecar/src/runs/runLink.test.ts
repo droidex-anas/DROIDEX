@@ -65,6 +65,7 @@ describe('sidecar/src/runs remote run orchestration', () => {
     let capturedStartInput: Record<string, unknown> | undefined;
 
     const pcs: LinkedPcs = {
+      hasPcs: () => true,
       list: () =>
         Promise.resolve([{ id: 'pc-desktop', name: 'Desktop', kind: 'computer', online: true }]),
       async call(_pcId, method, input, signal) {
@@ -73,7 +74,7 @@ describe('sidecar/src/runs remote run orchestration', () => {
         if (method === RUN_METHODS.start) {
           startCalls += 1;
           capturedStartInput = input as Record<string, unknown>;
-          const res = await handler(input, signal ?? new AbortController().signal);
+          const res = await handler(input, signal ?? new AbortController().signal, 'pc-laptop');
           if (!droppedStartReply) {
             droppedStartReply = true;
             throw new Error('link dropped after host accepted run.start');
@@ -84,7 +85,7 @@ describe('sidecar/src/runs remote run orchestration', () => {
           droppedFollowOnce = true;
           throw new Error('link dropped during run.follow');
         }
-        return handler(input, signal ?? new AbortController().signal);
+        return handler(input, signal ?? new AbortController().signal, 'pc-laptop');
       },
     };
 
@@ -103,6 +104,7 @@ describe('sidecar/src/runs remote run orchestration', () => {
     const replay = (await host.handlers[RUN_METHODS.start](
       capturedStartInput,
       new AbortController().signal,
+      'pc-laptop',
     )) as { status: string };
     assert.equal(replay.status, 'finished');
     assert.equal(await readFile(countFile, 'utf8'), '1');
@@ -112,6 +114,7 @@ describe('sidecar/src/runs remote run orchestration', () => {
       host.handlers[RUN_METHODS.start](
         { ...capturedStartInput, command: 'echo different' },
         new AbortController().signal,
+        'pc-laptop',
       ),
       /different parameters/,
     );
@@ -136,12 +139,13 @@ describe('sidecar/src/runs remote run orchestration', () => {
     let seen = '';
 
     const pcs: LinkedPcs = {
+      hasPcs: () => true,
       list: () =>
         Promise.resolve([{ id: 'pc-desktop', name: 'Desktop', kind: 'computer', online: true }]),
       async call(_pcId, method, input, signal) {
         const handler = host.handlers[method as RunMethod];
         if (!handler) throw new Error(`Unknown method ${method}`);
-        const res = await handler(input, signal ?? new AbortController().signal);
+        const res = await handler(input, signal ?? new AbortController().signal, 'pc-laptop');
         if (method === RUN_METHODS.follow) {
           const chunk = (res as RunFollowResponse).data;
           if (chunk) {

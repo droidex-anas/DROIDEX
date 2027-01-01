@@ -63,6 +63,10 @@ export class RemoteRuns {
     this.prefs = new Map(Object.entries(readJson<Record<string, SavedPc>>(this.prefsPath, {})));
   }
 
+  hasPcs(): boolean {
+    return this.options.pcs.hasPcs();
+  }
+
   preferredPc(folder: string): SavedPc | undefined {
     for (let dir = canonicalDir(folder); ; ) {
       const saved = this.prefs.get(dir);

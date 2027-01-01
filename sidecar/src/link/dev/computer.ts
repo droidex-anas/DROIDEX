@@ -1,17 +1,20 @@
 // One computer without its window: the real supervisor from electron/ with the real
 // engine under it. It takes the window's requests as commands on a socket in its folder:
 // node computer.ts <name> <folder of all copies>
-import { fork } from 'node:child_process';
+import { fork, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
 import Module, { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { z } from 'zod';
 import { pcKindSchema } from '@droidex/protocol/wire';
 import type { YourPcs, YourPcsAnswers, YourPcsReply, YourPcsRequest } from '@droidex/protocol/wire';
+import { chat } from './chat.js';
 import { messageOf } from './copies.js';
 
 const [name = '', folder = ''] = process.argv.slice(2);
 const profile = join(folder, name, 'data');
+const here = (file: string) => join(import.meta.dirname, file);
 const root = join(import.meta.dirname, '../../../..');
 
 // Stands in for the system keychain, which a copy must not touch.
@@ -29,7 +32,7 @@ fromElectron.cache[electron] = Object.assign(new Module(electron), {
 });
 
 interface Supervisor {
-  start: () => Promise<unknown>;
+  start: () => Promise<{ port: number; token: string }>;
   stop: () => Promise<void>;
   askYourPcs: (request: YourPcsRequest) => Promise<YourPcsReply>;
 }
@@ -37,20 +40,25 @@ const { createSidecarSupervisor } = fromElectron('./sidecar.cjs') as {
   createSidecarSupervisor: (options: object) => Supervisor;
 };
 
+let engine: ChildProcess | undefined;
 const pushes = new EventEmitter<{ state: [YourPcs] }>();
 const supervisor = createSidecarSupervisor({
   entryPath: () => join(root, 'sidecar/src/index.ts'),
-  cwd: () => root,
+  // tsx takes the paths to the packages from the tsconfig.json here.
+  cwd: () => join(root, 'sidecar'),
   userData: () => profile,
   historyDir: () => join(profile, 'history'),
   onYourPcs: (state: YourPcs) => pushes.emit('state', state),
   // The folder tells its process apart, so that `down` finds it.
   spawnProcess: (entry: string, options: { cwd: string; env: NodeJS.ProcessEnv }) =>
-    fork(entry, [folder], {
+    (engine = fork(entry, [folder], {
       ...options,
-      execArgv: ['--import', 'tsx', '--import', join(import.meta.dirname, 'copyName.mjs')],
+      execArgv: ['tsx', ...['copyName.mjs', 'engineRuns.ts'].map(here)].flatMap((file) => [
+        '--import',
+        file,
+      ]),
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    }),
+    })),
 });
 process.once('SIGTERM', () => {
   void supervisor.stop().then(() => process.exit());
@@ -100,11 +108,34 @@ const commands: Partial<Record<string, (argument: string) => Promise<string>>> =
     const { ms } = await ask({ type: 'ping', id: await find(target, 'pcs') });
     return `${target} answered in ${String(ms)} ms.`;
   },
+  run: runOn,
+  chat: async (words) =>
+    chat(await supervisor.start(), words, join(folder, `${name}-chat-${String(Date.now())}.md`)),
   leave: async () => {
     await ask({ type: 'leave' });
     return `${name} forgot every PC and its key is deleted. Remove it on the others too.`;
   },
 };
+
+/** What run_on does in a chat, without the chat. */
+async function runOn(words: string): Promise<string> {
+  const [, pc, cwd, command] = /^(\S+) (\S+) (.+)$/s.exec(words) ?? [];
+  if (!command || !engine) throw new Error(`Say: ${run(`${name} run vm <folder> <command>`)}`);
+  const ran = new Promise<unknown>((resolve) => {
+    const listen = (message: unknown) => {
+      const { type } = message as { type?: string };
+      if (type !== 'copy.ran') return;
+      engine?.off('message', listen);
+      resolve(message);
+    };
+    engine?.on('message', listen);
+  });
+  engine.send({ type: 'copy.run', pc, folder: cwd, command });
+  const { ok, text } = ranSchema.parse(await ran);
+  if (!ok) throw new Error(text);
+  return text;
+}
+const ranSchema = z.object({ ok: z.boolean(), text: z.string() });
 
 async function find(target: string, where: 'pcs' | 'waiting'): Promise<string> {
   const listed = (await stateNow())[where];

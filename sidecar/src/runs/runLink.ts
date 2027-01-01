@@ -24,8 +24,10 @@ export interface LinkedPc {
 
 /** The link seam: list linked PCs and send one bounded RPC call to a PC. */
 export interface LinkedPcs {
+  /** Without any, no chat carries the tools for them. */
+  hasPcs(): boolean;
   list(): Promise<LinkedPc[]>;
-  call(pcId: string, method: string, input: unknown, signal?: AbortSignal): Promise<unknown>;
+  call(pcId: string, method: RunMethod, input: unknown, signal?: AbortSignal): Promise<unknown>;
 }
 
 export const RUN_METHODS = {
@@ -38,7 +40,12 @@ export const RUN_METHODS = {
 } as const;
 
 export type RunMethod = (typeof RUN_METHODS)[keyof typeof RUN_METHODS];
-export type RunHandler = (input: unknown, signal: AbortSignal) => Promise<unknown>;
+/** `callerId` is the PC whose key the link proved, never what a message claims. */
+export type RunHandler = (
+  input: unknown,
+  signal: AbortSignal,
+  callerId: string,
+) => Promise<unknown>;
 export type RunHandlers = Record<RunMethod, RunHandler>;
 export type RemoteRunStatus =
   | 'queued'

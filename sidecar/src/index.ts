@@ -22,6 +22,7 @@ import { LinkHost } from './link/linkHost.js';
 import { linkFile } from './link/linkFile.js';
 import { linkRelayUrl, thisPcName } from './link/thisPc.js';
 import { answerWindow, pushToWindow } from './link/windowLine.js';
+import { createRunHost } from './runs/runHost.js';
 import { createDesktopLinkKeyStore } from './linkKeyStore.js';
 import { registerTerminalAdmission } from './terminalAdmission.js';
 import { SessionManager } from './SessionManager.js';
@@ -291,6 +292,19 @@ const agentDesktop = process.env.DROIDEX_AGENT_DESKTOP;
 const cursors = import.meta.url.endsWith('.ts')
   ? '../../src/components/computer-use/cursors'
   : './cursors';
+const linkFolder = join(droidexUserDataDir(), 'link');
+const runHost = createRunHost({
+  copiesDir: join(linkFolder, 'copies'),
+  runsDir: join(linkFolder, 'runs'),
+});
+const link = new LinkHost({
+  name: thisPcName(),
+  relayUrl: linkRelayUrl(),
+  keys: createDesktopLinkKeyStore(),
+  file: linkFile(join(linkFolder, 'list.json')),
+  onChange: pushToWindow,
+  runs: runHost.handlers,
+});
 manager = new SessionManager(
   (event) => {
     if (event.type === 'session.created') void usageSessions.queue([event.session.appSessionId]);
@@ -315,6 +329,7 @@ manager = new SessionManager(
   {
     loadProjects,
     prWatch,
+    linkedPcs: link,
     initialFactoryApiKey: initialFactoryApiKey ?? undefined,
     canvasTurns,
     canvasWorkspace: () => loadCanvasWorkspace(),
@@ -420,13 +435,6 @@ if (interruptedRemovals.size > 0) {
   reconciliationTimer.unref();
   void reconcileInterruptedRemovals();
 }
-const link = new LinkHost({
-  name: thisPcName(),
-  relayUrl: linkRelayUrl(),
-  keys: createDesktopLinkKeyStore(),
-  file: linkFile(join(droidexUserDataDir(), 'link', 'list.json')),
-  onChange: pushToWindow,
-});
 answerWindow(link);
 registerTerminalAdmission((cwd) => manager.lifecycle.acquireTerminalAdmission(cwd), process);
 void loadProjectRuntime()
@@ -827,7 +835,7 @@ async function shutdown(): Promise<void> {
         canvasAdmission.abort();
       },
       shutdownSessions: async () => {
-        await Promise.all([manager.shutdown(), savedWatches, settleBotCommands()]);
+        await Promise.all([manager.shutdown(), savedWatches, settleBotCommands(), runHost.close()]);
         // Closing Home's session settles what was being handed to it.
         await Promise.race([openBot?.runtime.settled(), delay(2_000)]);
         await openBot?.service.idle();

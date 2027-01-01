@@ -11,6 +11,7 @@ import { linkFile } from './link/linkFile.js';
 import { MyPcs } from './link/myPcs.js';
 import { linkRelayUrl, thisPcName } from './link/thisPc.js';
 import { createWorkerLinkKeyStore } from './linkKeyStore.js';
+import { createRunHost } from './runs/runHost.js';
 
 const folder = join(
   nonEmptyEnv(process.env.DROIDEX_USER_DATA_DIR, join(homedir(), '.droidex')),
@@ -52,21 +53,35 @@ async function lockFolder(): Promise<void> {
 async function serve(link: string | undefined): Promise<void> {
   await lockFolder();
   const name = thisPcName();
+  const runHost = createRunHost({
+    copiesDir: join(folder, 'copies'),
+    runsDir: join(folder, 'runs'),
+  });
+  let isStopping = false;
   const pcs = await MyPcs.open(
     {
       name,
       relayUrl: linkRelayUrl(),
+      runs: runHost.handlers,
       onChange: () => {
-        if (pcs.isRemoved) end(`${name} was removed on your computer. ${MAKE_LINK}`);
+        if (pcs.isRemoved && !isStopping) end(`${name} was removed on your computer. ${MAKE_LINK}`);
       },
     },
     { ...createWorkerLinkKeyStore(join(folder, 'key')), ...linkFile(join(folder, 'list.json')) },
   );
+  const stop = (exitCode: number) => {
+    isStopping = true;
+    pcs.stop();
+    void runHost.close().finally(() => process.exit(exitCode));
+  };
   const end = (reason: string) => {
     say(reason);
-    pcs.stop();
-    process.exit(1);
+    stop(1);
   };
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
+    process.once(signal, () => {
+      stop(0);
+    });
   const isLinked = pcs.list.pcs.length > 0 && !pcs.isRemoved;
   if (link && !isLinked) {
     say('Linking…');

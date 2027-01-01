@@ -53,9 +53,12 @@ export async function startCopies(folder: string): Promise<number> {
 /** Only what a copy needs, so that nothing of this machine's real DROIDEX gets in. */
 function environment(folder: string, name: string): NodeJS.ProcessEnv {
   const port = join(folder, 'relay.port');
+  // The harnesses keep their sign-ins in the home folder.
+  const hasLogins = process.env.LOGINS === '1' && COMPUTERS.includes(name);
+  const path = hasLogins ? process.env.PATH : '/usr/bin:/bin:/usr/sbin:/sbin';
   return {
-    PATH: `${dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`,
-    HOME: join(folder, name, 'home'),
+    PATH: `${dirname(process.execPath)}:${path ?? ''}`,
+    HOME: hasLogins ? process.env.HOME : join(folder, name, 'home'),
     TMPDIR: join(folder, name, 'tmp'),
     COPY_NAME: name,
     DROIDEX_USER_DATA_DIR: join(folder, name, 'data'),

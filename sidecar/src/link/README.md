@@ -17,7 +17,8 @@ relay that Remote uses, which can't read it. No PC is in the middle.
    to join again, a PC makes a new key.
 4. Each call is checked when it arrives, against the list and the table `LINK_CALLS`.
 5. When the line drops, the caller dials again and sends the call with the same id. It
-   gets the first answer. If the other PC restarted meanwhile, the call is refused.
+   gets the first answer. If the other PC restarted meanwhile, the call is refused, and
+   `mayRetry` tells callers whose work may safely be asked for twice, as a run's may.
 6. After five quiet minutes the link closes. The next call opens a new one.
 
 ## The key
@@ -42,6 +43,10 @@ the old list no longer counts. The key is never part of an error, a log or the l
 - **The worker** is `sidecar/dist/worker.mjs`, one file that needs only Node 22.13 or newer:
   `serve <link>`, `serve` and `leave`. It keeps everything in `~/.droidex/worker`, and two
   never share that folder.
+
+Both answer the `run.*` calls with `createRunHost` from `../runs`, and keep the project copies
+beside the list. On the asking side `LinkHost` is the `LinkedPcs` that `run_on` uses. A chat
+gets that tool when it opens while a PC is linked.
 
 ## What it never does
 

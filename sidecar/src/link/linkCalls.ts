@@ -1,18 +1,13 @@
 import { z } from 'zod';
 import { signedListSchema } from '@droidex/protocol/wire';
 import type { LinkAnswer, LinkCall, PcKind } from '@droidex/protocol/wire';
+import type { RunHandlers, RunMethod } from '../runs/runLink.js';
 import type { PcList } from './pcList.js';
-
-/** What the runs on this PC do with a call. They check its input themselves. */
-export type RunHandlers = Record<
-  RunMethod,
-  (input: unknown, stopped: AbortSignal) => Promise<unknown>
->;
-type RunMethod = 'run.probe' | 'run.chunk' | 'run.start' | 'run.follow' | 'run.stop' | 'run.ack';
 
 /** What a call works with on the PC that answers it. */
 interface Answering {
   list: PcList;
+  /** They check their input themselves. */
   runs?: RunHandlers;
   /** Aborted when DROIDEX stops here. */
   stopped: AbortSignal;
@@ -25,7 +20,7 @@ interface LinkCallEntry<Input extends z.ZodTypeAny, Output extends z.ZodTypeAny>
   needsControl: boolean;
   input: Input;
   output: Output;
-  run: (pc: Answering, input: z.output<Input>) => Promise<z.input<Output>>;
+  run: (pc: Answering, input: z.output<Input>, callerId: string) => Promise<z.input<Output>>;
 }
 
 // Lets TypeScript check each `run` against the input and output beside it.
@@ -39,9 +34,9 @@ const runEntry = (method: RunMethod) =>
     needsControl: true,
     input: z.unknown(),
     output: z.unknown(),
-    run: ({ runs, stopped }, input) => {
+    run: ({ runs, stopped }, input, callerId) => {
       if (!runs) throw new Error('This PC can’t run commands yet. Update DROIDEX on it.');
-      return runs[method](input, stopped);
+      return runs[method](input, stopped, callerId);
     },
   });
 
@@ -100,8 +95,8 @@ export class CallDesk {
   ) {}
 
   answer(callerId: string, call: LinkCall): Promise<LinkAnswer> {
-    const refuse = (error: string): Promise<LinkAnswer> =>
-      Promise.resolve({ type: 'answer', id: call.id, ok: false, error });
+    const refuse = (error: string, mayRetry?: true): Promise<LinkAnswer> =>
+      Promise.resolve({ type: 'answer', id: call.id, ok: false, error, mayRetry });
 
     const from = this.pc.list.get(callerId);
     if (!from)
@@ -126,11 +121,12 @@ export class CallDesk {
     if (call.startId !== this.startId || call.age > MAX_AGE_MS)
       return refuse(
         `The line to ${this.ownName} was lost, and it can’t tell whether it already did this. Check there before you ask again.`,
+        true,
       );
     if (this.running >= MAX_RUNNING)
-      return refuse(`${this.ownName} is busy. Try again in a moment.`);
+      return refuse(`${this.ownName} is busy. Try again in a moment.`, true);
 
-    const started: Started = { answer: this.run(call, call.method), finishedAt: null };
+    const started: Started = { answer: this.run(call, call.method, callerId), finishedAt: null };
     this.calls.set(key, started);
     this.running++;
     void started.answer.then(() => {
@@ -140,9 +136,9 @@ export class CallDesk {
     return started.answer;
   }
 
-  private async run(call: LinkCall, method: LinkMethod): Promise<LinkAnswer> {
+  private async run(call: LinkCall, method: LinkMethod, callerId: string): Promise<LinkAnswer> {
     try {
-      const value = await runCall(method, this.pc, call.input);
+      const value = await runCall(method, this.pc, call.input, callerId);
       return { type: 'answer', id: call.id, ok: true, value };
     } catch (cause) {
       return { type: 'answer', id: call.id, ok: false, error: this.explain(cause) };
@@ -169,7 +165,12 @@ function isLinkMethod(method: string): method is LinkMethod {
 
 // The table pairs each input with its own `run`, which one method name over the
 // whole table no longer shows. Parsing the input first keeps the pair true.
-function runCall(method: LinkMethod, pc: Answering, input: unknown): Promise<unknown> {
+function runCall(
+  method: LinkMethod,
+  pc: Answering,
+  input: unknown,
+  callerId: string,
+): Promise<unknown> {
   const { input: schema, run } = LINK_CALLS[method] as LinkCallEntry<z.ZodTypeAny, z.ZodTypeAny>;
-  return run(pc, schema.parse(input));
+  return run(pc, schema.parse(input), callerId);
 }

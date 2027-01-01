@@ -1,5 +1,6 @@
 // Goes through everything a link must do and refuse, with its own copies.
-import { existsSync, globSync, readFileSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, globSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
@@ -108,8 +109,27 @@ async function goThrough(steps: Steps, folder: string, relayUrl: string): Promis
   await works('linux reaches mac', ['linux', 'ping', 'mac'], 'answered');
   await refusesWorker(steps, folder, relayUrl, readJoinLink(workerLink).id);
 
+  const project = makeProject(folder);
+  await works(
+    'mac runs a passing command on vm, with unsaved work',
+    ['mac', 'run', `vm ${project} node app.test.js`],
+    '"exitCode":0,"durationMs"',
+  );
+  await works('and gets its output', ['mac', 'run', `vm ${project} node app.test.js`], 'ok on vm');
+  const failing = await works(
+    'a failing command comes back with its exit code',
+    ['mac', 'run', `vm ${project} node app.test.js fail`],
+    '"exitCode":3',
+  );
+  steps.report('and with its output', failing.includes('failed on vm'), failing);
+
   await works('mac turns linux’s control off', ['mac', 'control', 'linux off']);
   await refused('linux can’t control mac now', ['linux', 'ping', 'mac'], 'may not control');
+  await refused(
+    'nor run a command there, and hears why',
+    ['linux', 'run', `mac ${project} true`],
+    'may not control',
+  );
   await works('mac still controls linux', ['mac', 'ping', 'linux'], 'answered');
   await works('mac turns it on again', ['mac', 'control', 'linux on']);
   await works('linux controls mac again', ['linux', 'ping', 'mac'], 'answered');
@@ -210,6 +230,25 @@ async function tryModified(steps: Steps, { relayUrl, link, run }: Modified): Pro
     'it can’t come back with its old key',
     typeof back === 'string' && back.includes('was removed'),
   );
+}
+
+/** A project with one saved and one unsaved file. */
+function makeProject(folder: string): string {
+  const project = join(folder, 'project');
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', project, '-c', 'user.name=a', '-c', 'user.email=a@b.c', ...args]);
+  mkdirSync(project);
+  git('init', '--quiet');
+  writeFileSync(
+    join(project, 'app.test.js'),
+    `const place = require('./unsaved.js');
+if (process.argv[2]) { console.error('failed on ' + place); process.exit(3); }
+console.log('ok on ' + place);`,
+  );
+  git('add', '.');
+  git('commit', '--quiet', '--no-gpg-sign', '-m', 'start');
+  writeFileSync(join(project, 'unsaved.js'), 'module.exports = process.env.COPY_NAME;');
+  return project;
 }
 
 function keyIsSafe(folder: string, keyFile: string): boolean {

@@ -24,11 +24,15 @@ Each has its own data and home folder. None touches your own DROIDEX.
   npm run link -- mac ping vm              ask another PC for an answer
   npm run link -- mac control linux off    stop linux from controlling mac, or on
   npm run link -- mac remove linux         remove a PC, or turn a waiting one away
+  npm run link -- mac run vm <folder> <command>   run a command there, as run_on does in a chat
+  npm run link -- mac chat claude <folder> <message>   start a chat (or codex, droid)
   npm run link -- vm kill                  end the worker as a crash would
   npm run link -- linux leave              make a PC forget all others
   npm run link -- down                     stop them and delete their data
   npm run link -- check                    go through all of it with fresh copies
 
+Start with LOGINS=1 to let chats use your own sign-ins: mac and linux then get your home folder
+and PATH, but still their own DROIDEX data.
 Start with DELAY_MS=20 to hold every message 20 ms on its way in and out of the relay.`;
 
 /** Links them as a user would, and shows each step. */
