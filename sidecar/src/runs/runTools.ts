@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { z } from 'zod';
 import { sessionTool } from '../mcpToolUtils.js';
-import { RUN_ASK_ID } from '../sidebar/reportBack.js';
+import { RUN_ASK_ID, type ReportBack } from '../sidebar/reportBack.js';
 import { RemoteRuns, type RemoteRunReport } from './runClient.js';
 import { MAX_COMMAND_CHARS, type LinkedPcs } from './runLink.js';
 
@@ -9,7 +9,7 @@ const RUN_ON_DESCRIPTION =
   "Run one command on another of the user's PCs, in a copy of this project as it is now, unsaved work included. Use it for tests, builds, installs, and other heavy work. Send the plain command itself without local shell wrappers or prefixes from this machine, since they may not exist on the other PC.";
 
 const PC_LIST_DESCRIPTION =
-  "List the user's linked PCs, whether each one answers, its kind, and its free memory and CPU. Call this before run_on when you need to choose a PC.";
+  "List the user's linked PCs, whether each one answers and its kind. Call this before run_on when you need to choose a PC.";
 
 const runOnInput = z.object({
   command: z
@@ -41,54 +41,42 @@ const runOnInput = z.object({
 export const runGuideLine = (pcName: string): string =>
   `This project's tests run on the user's ${pcName}. Run tests, builds and other heavy commands with run_on, not in the shell here.`;
 
-/** Formats a completed >45s remote run report for ReportBack delivery into the asking chat. */
-export function formatRunReport(report: RemoteRunReport): string {
-  const secs = (report.durationMs / 1000).toFixed(1);
-  let head = `Command on ${report.pcName} exited ${String(report.exitCode ?? 'unknown')} in ${secs}s: ${report.command}`;
-  if (report.status === 'failed')
-    head = `Command on ${report.pcName} failed after ${secs}s: ${report.command}`;
-  else if (report.status === 'stopped')
-    head = `Command on ${report.pcName} stopped after ${secs}s: ${report.command}`;
+function resultText(report: RemoteRunReport): string {
+  const { pc, command, exitCode, error, hint, installErrors = [], tail } = report;
+  const how = {
+    finished: `exited ${String(exitCode ?? 'without a code')}`,
+    failed: 'failed',
+    stopped: 'was stopped',
+  }[report.status];
   return [
-    head,
-    report.error && `Error: ${report.error}`,
-    report.hint && `Note: ${report.hint}`,
-    ...(report.installErrors?.map((e) => `Install warning (${e.dir}): ${e.error}`) ?? []),
-    `Full output: ${report.outputFile}`,
-    report.tail && `Output tail:\n${report.tail}`,
+    `Command on ${pc} ${how} after ${(report.durationMs / 1000).toFixed(1)}s: ${command}`,
+    error && `Error: ${error}`,
+    hint && `Note: ${hint}`,
+    ...installErrors.map(({ dir, error }) => `Install warning (${dir}): ${error}`),
+    `Full output${report.outputTruncated ? ', cut short' : ''}: ${report.outputFile}`,
+    tail && `Output tail:\n${tail}`,
   ]
     .filter(Boolean)
     .join('\n');
 }
 
-export type { RemoteRuns } from './runClient.js';
-
+/** The engine's runs on linked PCs. A result no tool call waits for wakes its chat. */
 export function createSessionRemoteRuns(
   pcs: LinkedPcs | undefined,
   userDataDir: string,
-  onAnswered: (
-    appSessionId: string,
-    answer: {
-      source: string;
-      ask: string;
-      outcome: 'finished' | 'failed' | 'stopped';
-      text: string;
-    },
-  ) => void,
+  answered: ReportBack['answered'],
 ): RemoteRuns | undefined {
   if (!pcs) return undefined;
   return new RemoteRuns({
     pcs,
     dataDir: join(userDataDir, 'remote-runs'),
-    onResult: (report) => {
-      const safeName = report.pcName.replace(/[)\r\n]/g, '').trim() || 'Remote run';
-      onAnswered(report.appSessionId, {
-        source: `${RUN_ASK_ID}${safeName}`,
+    onResult: (appSessionId, report) =>
+      answered(appSessionId, {
+        source: `${RUN_ASK_ID}${report.pc}`,
         ask: `${RUN_ASK_ID}${report.runId}`,
         outcome: report.status,
-        text: formatRunReport(report),
-      });
-    },
+        text: resultText(report),
+      }),
   });
 }
 

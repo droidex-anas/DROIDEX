@@ -188,13 +188,13 @@ export class SessionToolServers {
         remoteRuns,
         (id) => this.d.projectFolder(id) ?? undefined,
       );
-    const savedPc = cwd ? remoteRuns?.preferredPc(cwd) : undefined;
+    const savedPc = cwd && managesChats ? await remoteRuns?.preferred.nameFor(cwd) : undefined;
     const guidance = managesChats
       ? [
           SECRETS_GUIDANCE,
           tasks && TASK_GUIDANCE,
           !attended && SCHEDULED_GUIDANCE,
-          savedPc && runGuideLine(savedPc.pcName),
+          savedPc && runGuideLine(savedPc),
         ]
           .filter(Boolean)
           .join('\n\n')

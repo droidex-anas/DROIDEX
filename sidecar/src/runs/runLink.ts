@@ -1,32 +1,24 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  writeFileSync,
-} from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { stat } from 'node:fs/promises';
 import { z } from 'zod';
 import { HEX_HASH, RunError } from './git.js';
-
-export type PcKind = 'computer' | 'worker';
 
 /** One linked PC as seen by the asking PC. */
 export interface LinkedPc {
   id: string;
   name: string;
-  kind: PcKind;
+  kind: 'computer' | 'worker';
   online: boolean;
-  freeMemoryMb?: number;
-  cpuCount?: number;
 }
 
-/** The link seam: list linked PCs and send one bounded RPC call to a PC. */
+/** The link seam: list linked PCs and send one bounded call to a PC. */
 export interface LinkedPcs {
   /** Without any, no chat carries the tools for them. */
   hasPcs(): boolean;
   list(): Promise<LinkedPc[]>;
+  /**
+   * Rejects with a `RunError` when the other PC said no or is no longer linked.
+   * After any other error the call may have been carried out, and may be sent again.
+   */
   call(pcId: string, method: RunMethod, input: unknown, signal?: AbortSignal): Promise<unknown>;
 }
 
@@ -36,7 +28,6 @@ export const RUN_METHODS = {
   start: 'run.start',
   follow: 'run.follow',
   stop: 'run.stop',
-  ack: 'run.ack',
 } as const;
 
 export type RunMethod = (typeof RUN_METHODS)[keyof typeof RUN_METHODS];
@@ -47,158 +38,123 @@ export type RunHandler = (
   callerId: string,
 ) => Promise<unknown>;
 export type RunHandlers = Record<RunMethod, RunHandler>;
-export type RemoteRunStatus =
-  | 'queued'
-  | 'preparing'
-  | 'running'
-  | 'finished'
-  | 'failed'
-  | 'stopped';
 
-export interface RunFollowResponse {
-  runId: string;
-  status: RemoteRunStatus;
-  position: number;
-  offset: number;
-  nextOffset: number;
-  data: string;
-  hasMore: boolean;
-  exitCode?: number | null;
-  stopped?: boolean;
-  durationMs?: number;
-  outputTruncated?: boolean;
-  hint?: string;
-  installErrors?: { dir: string; error: string }[];
-  error?: string;
-}
-
+export const DAY_MS = 24 * 60 * 60_000;
 export const MAX_COMMAND_CHARS = 8_192;
-export const MAX_CHUNK_BYTES = 128 * 1024;
-export const MAX_FOLLOW_WAIT_MS = 25_000;
 export const MAX_BUNDLE_BYTES = 200 * 1024 * 1024;
+export const CHUNK_BYTES = 128 * 1024;
 
-export const isTerminalStatus = (s: RemoteRunStatus) =>
-  s === 'finished' || s === 'failed' || s === 'stopped';
-
-const safeId = z.string().regex(/^[a-zA-Z0-9_-]{8,64}$/);
 const hash = z.string().regex(HEX_HASH);
-const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+const runId = z.string().regex(/^[a-zA-Z0-9_-]{8,64}$/);
+const offset = z.number().int().min(0);
+const runStatus = z.enum(['not found', 'queued', 'running', 'finished', 'failed', 'stopped']);
+/** Where a run is: `position` counts the place in the queue from 1, and is 0 outside it. */
+const runState = z.object({ status: runStatus, position: z.number() });
 
-export const probeIn = z
-  .object({
-    projectId: hash,
-    originUrl: z.string().max(2048).optional(),
-    upstreamRef: z.string().max(256).optional(),
-    offer: z.array(hash).max(512).optional(),
-  })
-  .strict();
+const runResult = z.object({
+  exitCode: z.number().nullable(),
+  durationMs: z.number(),
+  tail: z.string(),
+  outputTruncated: z.boolean(),
+  hint: z.string().optional(),
+  installErrors: z.array(z.object({ dir: z.string(), error: z.string() })).optional(),
+  error: z.string().optional(),
+});
 
-export const chunkIn = z
-  .object({
-    uploadId: safeId,
-    totalBytes: z.number().int().min(1),
-    offset: z.number().int().min(0),
-    data: z.string().min(1),
-  })
-  .strict();
+/** What the asked PC saves of a run. */
+export const hostRun = z.object({
+  status: runStatus.exclude(['not found']),
+  savedAt: z.number(),
+  result: runResult.optional(),
+});
 
-export const startIn = z
-  .object({
-    runId: safeId,
-    projectId: hash,
-    commit: hash,
-    command: z
-      .string()
-      .max(MAX_COMMAND_CHARS)
-      .refine((s) => s.trim().length > 0, 'Invalid command.'),
-    uploadId: safeId.optional(),
-    subpath: z.string().max(1024).optional(),
-    skippedEnv: z.boolean().optional(),
-  })
-  .strict();
+const calls = {
+  probe: {
+    input: z
+      .object({
+        runId,
+        projectId: hash,
+        originUrl: z.string().max(2048).optional(),
+        upstreamRef: z.string().max(256).optional(),
+        offer: z.array(hash).max(512),
+      })
+      .strict(),
+    /** Without `have`, GitHub is still being fetched there. Ask again. */
+    answer: z.object({ have: z.array(hash).optional(), lastRun: hash.optional() }),
+  },
+  chunk: {
+    input: z
+      .object({ runId, offset, data: z.string().max(Math.ceil(CHUNK_BYTES / 3) * 4) })
+      .strict(),
+    /** Where the next chunk starts, also after a restart lost the earlier ones. */
+    answer: z.object({ received: offset }),
+  },
+  start: {
+    input: z
+      .object({
+        runId,
+        projectId: hash,
+        commit: hash,
+        command: z.string().max(MAX_COMMAND_CHARS),
+        bundleBytes: offset.max(MAX_BUNDLE_BYTES),
+        subpath: z.string().max(1024),
+        skippedEnv: z.boolean(),
+      })
+      .strict(),
+    /** `not found`: the bundle is not whole there. Send it again. */
+    answer: runState,
+  },
+  follow: {
+    /** With the state last seen, the answer waits until that changes. */
+    input: z.object({ runId, offset }).merge(runState.partial()).strict(),
+    /** `data` is base64. `result` comes with the last of it. */
+    answer: runState.extend({ data: z.string(), result: runResult.optional() }),
+  },
+  stop: { input: z.object({ runId }).strict(), answer: runState },
+};
 
-export const followIn = z
-  .object({
-    runId: safeId,
-    offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-    waitMs: z.number().int().min(0).max(MAX_FOLLOW_WAIT_MS).optional(),
-    lastPosition: z.number().int().min(0).max(10_000).optional(),
-  })
-  .strict();
+export type RunState = z.infer<typeof runState>;
+export type RunResult = z.infer<typeof runResult>;
+export type HostRun = z.infer<typeof hostRun>;
+export type RunCall = keyof typeof calls;
+interface Shapes {
+  input: { [C in RunCall]: z.infer<(typeof calls)[C]['input']> };
+  answer: { [C in RunCall]: z.infer<(typeof calls)[C]['answer']> };
+}
+export type RunInput<C extends RunCall> = Shapes['input'][C];
+export type RunAnswer<C extends RunCall> = Shapes['answer'][C];
 
-export const runIdIn = z.object({ runId: safeId }).strict();
+/** What each call takes and answers. */
+export const RUN_CALLS: {
+  [C in RunCall]: { input: z.ZodType<RunInput<C>>; answer: z.ZodType<RunAnswer<C>> };
+} = calls;
 
-export function parseIn<T>(schema: z.ZodType<T>, raw: unknown): T {
-  const res = schema.safeParse(raw);
-  if (!res.success)
-    throw new RunError('INVALID_INPUT', res.error.issues[0]?.message ?? 'Invalid input.');
-  return res.data;
+export function parseRunCall<T>(schema: z.ZodType<T>, raw: unknown): T {
+  const parsed = schema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  throw new RunError(
+    'INVALID_INPUT',
+    'The two PCs did not understand each other. Update DROIDEX on both.',
+  );
 }
 
-export function cleanSubpath(v: string | undefined): string | undefined {
-  if (!v) return undefined;
-  if (v.includes('\0') || /^([/\\]|[A-Za-z]:)/.test(v))
-    throw new RunError('INVALID_INPUT', 'Invalid subpath.');
-  const parts = v.split(/[\\/]+/).filter((p) => p !== '.');
-  if (parts.some((p) => !p || p === '..')) throw new RunError('INVALID_INPUT', 'Invalid subpath.');
-  return parts.length ? parts.join('/') : undefined;
+/** Runs the work for one key in order, and for different keys side by side. */
+export function keyedQueue() {
+  const tails = new Map<string, Promise<unknown>>();
+  return <T>(key: string, work: () => Promise<T>): Promise<T> => {
+    const done = (tails.get(key) ?? Promise.resolve()).then(work);
+    const tail = done
+      .catch(() => undefined)
+      .then(() => {
+        if (tails.get(key) === tail) tails.delete(key);
+      });
+    tails.set(key, tail);
+    return done;
+  };
 }
 
-export function decodeChunk(data: string): Buffer {
-  const maxEncoded = Math.ceil((MAX_CHUNK_BYTES * 4) / 3) + 4;
-  if (data.length > maxEncoded || data.length % 4 !== 0 || !BASE64_RE.test(data))
-    throw new RunError('INVALID_INPUT', 'Invalid chunk data.');
-  const buf = Buffer.from(data, 'base64');
-  if (!buf.length || buf.length > MAX_CHUNK_BYTES)
-    throw new RunError('INVALID_INPUT', 'Invalid chunk size.');
-  return buf;
-}
-
-export function waitOrAbort(
-  ms: number,
-  signal: AbortSignal,
-  register?: (wake: () => void) => () => void,
-) {
-  return new Promise<void>((res) => {
-    if (signal.aborted) {
-      res();
-      return;
-    }
-    let cleanup: (() => void) | undefined;
-    const done = () => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', done);
-      cleanup?.();
-      cleanup = undefined;
-      res();
-    };
-    const timer = setTimeout(done, ms);
-    timer.unref();
-    signal.addEventListener('abort', done, { once: true });
-    cleanup = register?.(done);
-  });
-}
-
-export function readJson<T>(path: string, fallback: T): T {
-  if (!existsSync(path)) return fallback;
-  try {
-    return JSON.parse(readFileSync(path, 'utf8')) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-export function canonicalDir(p: string): string {
-  try {
-    return realpathSync(p);
-  } catch {
-    return resolve(p);
-  }
-}
-
-export function writeJsonAtomic(path: string, value: unknown): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`);
-  renameSync(tmp, path);
-}
+export const fileSize = (path: string): Promise<number> =>
+  stat(path).then(
+    ({ size }) => size,
+    () => 0,
+  );

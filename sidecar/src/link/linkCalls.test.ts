@@ -16,7 +16,6 @@ const INPUTS: Record<keyof typeof LINK_CALLS, unknown> = {
   'run.start': {},
   'run.follow': {},
   'run.stop': {},
-  'run.ack': {},
 };
 const answer = () => Promise.resolve(null);
 const RUNS: RunHandlers = {
@@ -25,7 +24,6 @@ const RUNS: RunHandlers = {
   'run.start': answer,
   'run.follow': answer,
   'run.stop': answer,
-  'run.ack': answer,
 };
 
 async function addPc(list: PcList, name: string, kind: 'computer' | 'worker') {

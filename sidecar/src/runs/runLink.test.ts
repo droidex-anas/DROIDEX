@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { EventEmitter, on } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, watch, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { promisify } from 'node:util';
-import { RemoteRuns, type RemoteRunReport } from './runClient.js';
+import { RemoteRuns } from './runClient.js';
 import { createRunHost, type RunHost } from './runHost.js';
-import { RUN_METHODS, type LinkedPcs, type RunFollowResponse, type RunMethod } from './runLink.js';
+import { RUN_METHODS, type LinkedPcs, type RunMethod } from './runLink.js';
 
 const execFileAsync = promisify(execFile);
 const tempDirs: string[] = [];
@@ -47,146 +48,116 @@ afterEach(async () => {
   }
 });
 
-describe('sidecar/src/runs remote run orchestration', () => {
-  it('starts the same run id once, also after a dropped line', async () => {
-    const repo = await makeRepo();
-    const hostDir = await makeTempDir('droidex-runlink-host-');
-    const clientDir = await makeTempDir('droidex-runlink-client-');
-    const countFile = join(hostDir, 'count.txt');
-    const host = createRunHost({
-      copiesDir: join(hostDir, 'copies'),
-      runsDir: join(hostDir, 'runs'),
-    });
+const node = (script: string) => `"${process.execPath}" -e '${script}'`;
+
+/** A PC that is linked with a host in this process. `onAnswer` may lose an answer. */
+function linkTo(
+  host: () => RunHost,
+  onAnswer: (method: RunMethod, answer: unknown, input: unknown) => void,
+): LinkedPcs {
+  return {
+    hasPcs: () => true,
+    list: () =>
+      Promise.resolve([{ id: 'pc-desktop', name: 'Desktop', kind: 'computer', online: true }]),
+    async call(_pcId, method, input, signal = new AbortController().signal) {
+      signal.throwIfAborted();
+      const answer = await host().handlers[method](input, signal, 'pc-laptop');
+      onAnswer(method, answer, input);
+      return answer;
+    },
+  };
+}
+
+async function makeHost(): Promise<{ dir: string; open: () => RunHost }> {
+  const dir = await makeTempDir('droidex-runlink-host-');
+  const open = () => {
+    const host = createRunHost({ copiesDir: join(dir, 'copies'), runsDir: join(dir, 'runs') });
     hosts.push(host);
+    return host;
+  };
+  return { dir, open };
+}
 
-    let startCalls = 0;
-    let droppedStartReply = false;
-    let droppedFollowOnce = false;
-    let capturedStartInput: Record<string, unknown> | undefined;
-
-    const pcs: LinkedPcs = {
-      hasPcs: () => true,
-      list: () =>
-        Promise.resolve([{ id: 'pc-desktop', name: 'Desktop', kind: 'computer', online: true }]),
-      async call(_pcId, method, input, signal) {
-        const handler = host.handlers[method as RunMethod];
-        if (!handler) throw new Error(`Unknown method ${method}`);
-        if (method === RUN_METHODS.start) {
-          startCalls += 1;
-          capturedStartInput = input as Record<string, unknown>;
-          const res = await handler(input, signal ?? new AbortController().signal, 'pc-laptop');
-          if (!droppedStartReply) {
-            droppedStartReply = true;
-            throw new Error('link dropped after host accepted run.start');
-          }
-          return res;
-        }
-        if (method === RUN_METHODS.follow && !droppedFollowOnce) {
-          droppedFollowOnce = true;
-          throw new Error('link dropped during run.follow');
-        }
-        return handler(input, signal ?? new AbortController().signal, 'pc-laptop');
+describe('sidecar/src/runs remote run orchestration', () => {
+  it('starts one run once, also when the answer is lost and the other PC restarts', async () => {
+    const repo = await makeRepo();
+    const { dir, open } = await makeHost();
+    const countFile = join(dir, 'count.txt');
+    let host = open();
+    let sent: unknown;
+    const pcs = linkTo(
+      () => host,
+      (method, _answer, input) => {
+        if (method !== RUN_METHODS.start) return;
+        assert.equal(sent, undefined, 'The client asks before it starts a run again.');
+        sent = input;
+        throw new Error('The line was lost.');
       },
-    };
-
-    const client = new RemoteRuns({ pcs, dataDir: clientDir, retryBaseMs: 25, waitMs: 15_000 });
-    const command = `"${process.execPath}" -e 'const fs=require("fs"); const p=${JSON.stringify(countFile)}; const n=(fs.existsSync(p)?Number(fs.readFileSync(p,"utf8")):0)+1; fs.writeFileSync(p,String(n)); console.log("RUN="+n)'`;
-    const result = await client.start('sess-1', { command }, repo);
-
-    assert.equal(result.status, 'finished');
-    assert.equal(result.exitCode, 0);
-    assert.match(result.tail, /RUN=1/);
-    assert.equal(startCalls, 2);
-    assert.equal(await readFile(countFile, 'utf8'), '1');
-
-    // Replaying the exact same runId again returns the finished record without re-running.
-    assert.ok(capturedStartInput);
-    const replay = (await host.handlers[RUN_METHODS.start](
-      capturedStartInput,
-      new AbortController().signal,
-      'pc-laptop',
-    )) as { status: string };
-    assert.equal(replay.status, 'finished');
-    assert.equal(await readFile(countFile, 'utf8'), '1');
-
-    // Reusing the same runId with different parameters is rejected.
-    await assert.rejects(
-      host.handlers[RUN_METHODS.start](
-        { ...capturedStartInput, command: 'echo different' },
-        new AbortController().signal,
-        'pc-laptop',
-      ),
-      /different parameters/,
     );
+    const client = new RemoteRuns({
+      pcs,
+      dataDir: await makeTempDir('droidex-runlink-client-'),
+      onResult: () => assert.fail('The tool call was still waiting.'),
+    });
+    const command = node(`require("fs").appendFileSync(${JSON.stringify(countFile)}, "x")`);
+    const result = await client.start('sess-1', { command }, repo);
+    assert.equal(result.status, 'finished');
+
+    await host.close();
+    host = open();
+    const signal = new AbortController().signal;
+    const again = await host.handlers[RUN_METHODS.start](sent, signal, 'pc-laptop');
+    assert.deepEqual(again, { status: 'finished', position: 0 });
+    // Another PC that knows the run's id learns nothing about it.
+    const stranger = await host.handlers[RUN_METHODS.follow](
+      { runId: result.runId, offset: 0 },
+      signal,
+      'pc-other',
+    );
+    assert.deepEqual(stranger, { status: 'not found', position: 0, data: '' });
+    assert.equal(await readFile(countFile, 'utf8'), 'x');
     client.close();
   });
 
-  it('leaves nothing running when a turn stops', async () => {
+  it('ends the command with its children, and a queued one, when the chat stops', async () => {
     const repo = await makeRepo();
-    const hostDir = await makeTempDir('droidex-runlink-stop-host-');
-    const clientDir = await makeTempDir('droidex-runlink-stop-client-');
-    const queuedMarker = join(hostDir, 'queued-ran.txt');
-    const host = createRunHost({
-      copiesDir: join(hostDir, 'copies'),
-      runsDir: join(hostDir, 'runs'),
-    });
-    hosts.push(host);
-
-    let resolveReady!: (pids: [number, number]) => void;
-    const ready = new Promise<[number, number]>((r) => {
-      resolveReady = r;
-    });
-    let seen = '';
-
-    const pcs: LinkedPcs = {
-      hasPcs: () => true,
-      list: () =>
-        Promise.resolve([{ id: 'pc-desktop', name: 'Desktop', kind: 'computer', online: true }]),
-      async call(_pcId, method, input, signal) {
-        const handler = host.handlers[method as RunMethod];
-        if (!handler) throw new Error(`Unknown method ${method}`);
-        const res = await handler(input, signal ?? new AbortController().signal, 'pc-laptop');
-        if (method === RUN_METHODS.follow) {
-          const chunk = (res as RunFollowResponse).data;
-          if (chunk) {
-            seen += Buffer.from(chunk, 'base64').toString('utf8');
-            const m = /READY:(\d+):(\d+)/.exec(seen);
-            if (m) resolveReady([Number(m[1]), Number(m[2])]);
-          }
-        }
-        return res;
+    const { dir, open } = await makeHost();
+    const queuedMarker = join(dir, 'queued-ran.txt');
+    const pidsFile = join(dir, 'pids.json');
+    const host = open();
+    const stops = new EventEmitter();
+    const pcs = linkTo(
+      () => host,
+      (method, answer) => {
+        if (method === RUN_METHODS.stop) stops.emit('confirmed', answer);
       },
-    };
-
-    const lateReports: RemoteRunReport[] = [];
+    );
+    const dataDir = await makeTempDir('droidex-runlink-client-');
     const client = new RemoteRuns({
       pcs,
-      dataDir: clientDir,
+      dataDir,
       waitMs: 500,
-      retryBaseMs: 25,
-      onResult: (report) => lateReports.push(report),
+      onResult: () => assert.fail('A stopped run has no result.'),
     });
+    const long = node(
+      `const child = require("child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 60000)"]); const fs = require("fs"); fs.writeFileSync("pids", JSON.stringify([process.pid, child.pid])); fs.renameSync("pids", ${JSON.stringify(pidsFile)}); setInterval(() => {}, 60000)`,
+    );
+    const queued = node(`require("fs").writeFileSync(${JSON.stringify(queuedMarker)}, "ran")`);
+    const started = (async () => {
+      for await (const { filename } of watch(dir)) if (filename === 'pids.json') return;
+    })();
+    assert.equal((await client.start('sess-1', { command: long }, repo)).status, 'running');
+    await started;
+    assert.equal((await client.start('sess-1', { command: queued }, repo)).status, 'running');
 
-    const longCmd = `"${process.execPath}" -e 'const cp=require("child_process"); const c=cp.spawn(process.execPath,["-e","setInterval(()=>{},60000)"]); console.log("READY:"+process.pid+":"+c.pid); setInterval(()=>{},60000)'`;
-    const queuedCmd = `"${process.execPath}" -e 'require("fs").writeFileSync(${JSON.stringify(queuedMarker)}, "ran")'`;
+    const confirmed = on(stops, 'confirmed');
+    await client.stopForSession('sess-1');
+    await confirmed.next();
+    await confirmed.next();
 
-    const first = await client.start('sess-stop', { command: longCmd }, repo);
-    assert.equal(first.status, 'running');
-    const pids = await ready;
-
-    const second = await client.start('sess-stop', { command: queuedCmd }, repo);
-    assert.equal(second.status, 'running');
-    assert.equal(host.activeRunIds().length, 2);
-
-    await client.stopForSession('sess-stop');
-    assert.deepEqual(host.activeRunIds(), []);
-
-    for (const pid of pids) {
+    for (const pid of JSON.parse(await readFile(pidsFile, 'utf8')) as number[])
       assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
-    }
     assert.equal(existsSync(queuedMarker), false);
-    assert.equal(lateReports.length, 0);
-    assert.deepEqual(JSON.parse(await readFile(join(clientDir, 'active-runs.json'), 'utf8')), []);
     client.close();
   });
 });

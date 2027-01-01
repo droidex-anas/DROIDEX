@@ -256,11 +256,14 @@ export class ReportBack {
     );
   }
 
-  /** What came of an ask, which goes to `asker` as soon as that is idle, or shows quietly when non-waking. */
+  /**
+   * What came of an ask, which goes to `asker` as soon as that is idle, or shows quietly when
+   * non-waking. False when it could not be stored.
+   */
   answered(
     asker: string,
     answer: AskRef & Pick<StoredReport, 'outcome' | 'text'> & { quiet?: boolean },
-  ): void {
+  ): boolean {
     const { quiet: requested, ...rest } = answer;
     const target = this.host.summary(asker);
     const quiet =
@@ -269,9 +272,10 @@ export class ReportBack {
       store.put(asker, { ...rest, coPiloted: false, ...(quiet ? { quiet: 1 as const } : {}) }),
     );
     this.asked.delete(answer.ask);
-    if (put === undefined) return;
+    if (put === undefined) return false;
     if (quiet) this.showQuiet(asker);
     else this.arrived(asker, 0);
+    return true;
   }
 
   /** Takes back an ask that was never sent, or that another answer covers. */

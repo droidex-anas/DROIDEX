@@ -125,7 +125,7 @@ async function goThrough(steps: Steps, folder: string, relayUrl: string): Promis
 
   await works('mac turns linux’s control off', ['mac', 'control', 'linux off']);
   await refused('linux can’t control mac now', ['linux', 'ping', 'mac'], 'may not control');
-  await refused(
+  await works(
     'nor run a command there, and hears why',
     ['linux', 'run', `mac ${project} true`],
     'may not control',

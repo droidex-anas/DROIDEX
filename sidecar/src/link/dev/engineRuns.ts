@@ -12,9 +12,8 @@ const askedSchema = z.object({
 });
 
 const original = Object.getOwnPropertyDescriptor(RemoteRuns.prototype, 'resumePending')
-  ?.value as () => void;
+  ?.value as () => Promise<void>;
 RemoteRuns.prototype.resumePending = function (this: RemoteRuns) {
-  original.call(this);
   process.on('message', (message) => {
     const asked = askedSchema.safeParse(message);
     if (!asked.success) return;
@@ -24,4 +23,5 @@ RemoteRuns.prototype.resumePending = function (this: RemoteRuns) {
       (error: unknown) => process.send?.({ type: 'copy.ran', ok: false, text: messageOf(error) }),
     );
   });
+  return original.call(this);
 };

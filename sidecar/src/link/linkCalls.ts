@@ -65,7 +65,6 @@ export const LINK_CALLS = {
   'run.start': runEntry('run.start'),
   'run.follow': runEntry('run.follow'),
   'run.stop': runEntry('run.stop'),
-  'run.ack': runEntry('run.ack'),
 };
 export type LinkMethod = keyof typeof LINK_CALLS;
 export type LinkInput<M extends LinkMethod> = z.input<(typeof LINK_CALLS)[M]['input']>;
