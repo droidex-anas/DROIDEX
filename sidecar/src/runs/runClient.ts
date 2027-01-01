@@ -221,7 +221,9 @@ export class RemoteRuns {
     await this.save(run).catch((error: unknown) => {
       console.error('The stop of a run could not be saved:', errMsg(error));
     });
-    job.watcher?.(this.report(run, 'stopped'));
+    const report = this.report(run, 'stopped');
+    if (job.watcher) job.watcher(report);
+    else this.options.onResult(run.appSessionId, report);
   }
 
   /** Carries the run out, hands its result over and deletes its record. */

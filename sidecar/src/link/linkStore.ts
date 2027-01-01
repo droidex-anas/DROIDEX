@@ -44,7 +44,7 @@ export class LinkStore {
   private changes: Promise<unknown> = Promise.resolve();
   private constructor(
     private readonly storage: LinkStorage,
-    public identity: Readonly<OwnKey>,
+    readonly identity: Readonly<OwnKey>,
     public state: Readonly<LinkState>,
     private unsavedKey: string | null,
   ) {}
@@ -57,7 +57,7 @@ export class LinkStore {
     return new LinkStore(storage, own, state, saved ? null : secret);
   }
   change(edit: (draft: LinkState) => Promise<void> | void): Promise<void> {
-    return this.inTurn(async () => {
+    const done = this.changes.then(async () => {
       const draft = structuredClone(this.state);
       await edit(draft);
       const text = JSON.stringify(draft);
@@ -69,18 +69,6 @@ export class LinkStore {
       await this.storage.saveList(text);
       this.state = draft;
     });
-  }
-  startOver(): Promise<void> {
-    return this.inTurn(async () => {
-      const { secret, own } = await newKey();
-      await this.storage.saveKey(secret);
-      this.unsavedKey = null;
-      this.identity = own;
-      this.state = empty(own.id);
-    });
-  }
-  private inTurn(run: () => Promise<void>): Promise<void> {
-    const done = this.changes.then(run);
     this.changes = done.catch(() => undefined);
     return done;
   }

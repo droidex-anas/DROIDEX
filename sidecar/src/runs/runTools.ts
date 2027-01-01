@@ -81,6 +81,8 @@ export function createRemoteRuns(
         ask: `${RUN_ASK_ID}${report.runId}`,
         outcome: report.status,
         text: resultText(report),
+        // The user has just stopped the chat, so this starts no new turn.
+        quiet: report.status === 'stopped',
       }),
   });
 }

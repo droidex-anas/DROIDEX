@@ -144,12 +144,13 @@ describe('sidecar/src/runs remote run orchestration', () => {
       },
     );
     const dataDir = await makeTempDir('droidex-runlink-client-');
+    const reported: string[] = [];
     const client = new RemoteRuns({
       pcs,
       dataDir,
       waitMs: 500,
       folderOf: () => repo,
-      onResult: () => assert.fail('A stopped run has no result.'),
+      onResult: (_chat, { status }) => reported.push(status) > 0,
     });
     const long = node(
       `const child = require("child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 60000)"]); const fs = require("fs"); fs.writeFileSync("pids", JSON.stringify([process.pid, child.pid])); fs.renameSync("pids", ${JSON.stringify(pidsFile)}); setInterval(() => {}, 60000)`,
@@ -170,6 +171,7 @@ describe('sidecar/src/runs remote run orchestration', () => {
     for (const pid of JSON.parse(await readFile(pidsFile, 'utf8')) as number[])
       assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
     assert.equal(existsSync(queuedMarker), false);
+    assert.deepEqual(reported, ['stopped', 'stopped']);
     client.close();
   });
 });

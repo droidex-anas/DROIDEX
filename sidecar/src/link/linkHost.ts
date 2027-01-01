@@ -205,7 +205,8 @@ export class LinkHost implements LinkedPcs {
 
   /** What fails is repeated with the next change, and when DROIDEX starts. */
   private follow(links: UserLinks): Promise<void> {
-    if (links.linkedPcs === 0 && links.status !== 'joining')
+    // Only computers run something here.
+    if (links.status === 'left' || links.status === 'alone')
       this.options.runs?.deleteCopies().catch((error: unknown) => {
         console.error('The project copies could not be deleted:', errMsg(error));
       });
@@ -292,6 +293,10 @@ export class LinkHost implements LinkedPcs {
       return await pcs.join(link, () => {
         setJoining('waiting');
       });
+    } catch (error) {
+      // The user ID counts as joining until another computer is asked again.
+      this.synced.clear();
+      throw error;
     } finally {
       setJoining(null);
     }

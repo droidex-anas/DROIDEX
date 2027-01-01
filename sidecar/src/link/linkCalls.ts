@@ -142,10 +142,6 @@ export class CallDesk {
     private readonly onRefresh: (callerId: string) => Promise<void> = () => Promise.resolve(),
   ) {}
 
-  forgetAll(): void {
-    this.pcs.clear();
-  }
-
   answer(callerId: string, call: LinkCall): Promise<LinkAnswer> {
     const refuse = (error: string, mayRetry?: true): Promise<LinkAnswer> =>
       Promise.resolve({ type: 'answer', id: call.id, ok: false, error, mayRetry });
