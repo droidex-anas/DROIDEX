@@ -59,6 +59,8 @@ function environment(folder: string, name: string): NodeJS.ProcessEnv {
   return {
     PATH: `${dirname(process.execPath)}:${path ?? ''}`,
     HOME: hasLogins ? process.env.HOME : join(folder, name, 'home'),
+    // Claude Code finds its sign-in in the keychain by this name.
+    USER: hasLogins ? process.env.USER : undefined,
     TMPDIR: join(folder, name, 'tmp'),
     COPY_NAME: name,
     DROIDEX_USER_DATA_DIR: join(folder, name, 'data'),
