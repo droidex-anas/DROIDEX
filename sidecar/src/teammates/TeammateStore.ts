@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { isRecord, type Teammate } from '@droidex/protocol';
 import { teammateSchema } from '@droidex/protocol/wire';
 import { z } from 'zod';
-import { droidexHistoryDir } from '../droidexPaths.js';
+import { chatFolder, droidexHistoryDir } from '../droidexPaths.js';
 import { errMsg } from '../errors.js';
 import { writeFileAtomically } from '../projects/atomicWrite.js';
 import { paragraphs } from '../toolGuide.js';
@@ -18,7 +18,7 @@ const COMMON_INSTRUCTIONS =
 export const SCHEDULED_GUIDANCE =
   '# Your schedule\nYour schedule started this chat, so nobody waits for its answer or reads along. Before your last message, tell Bot what needs the user or a fix, or what blocks you: session_send with "Bot" as sessionId, short and complete, since Bot acts on it and the user reads it. Stay quiet when there is nothing.';
 const OWN_COMMON_INSTRUCTIONS =
-  'This is your own conversation, where the user, their chats and Bot all write to you. You own this work and stand for the result. How you get there is yours to decide for each task: do it yourself here, or hand it to jobs of your own that work beside you. Do it yourself unless your instructions say that you lead a team, or it splits into parts worth doing at the same time. A job is session_start with your own name as teammate and the folder it is about; it knows only what you write it, so add what you know of the work. End your turn while jobs work: that keeps you free for the next message, and the answer goes back once they finish. Check what they bring, then say plainly what is to be fixed. When asked to look again at the same work, write to that job with session_send instead of starting another; session_read checks your jobs. You have no folder here: when asked about "my changes" or "this project", take the folder the user worked in last from session_list (workspaceFolders) and go ahead; if none, ask which folder, and never name your own chat\'s folder. When you learn something nobody asked about that needs the user or a fix, tell "Bot" with session_send. Asked to do your work on every pull request from now on, set onPullRequest for yourself with teammate_save and say it covers those that chats in DROIDEX open; make an automation only for a time or a rhythm. Each scheduled run is a job beside this chat. Reply like a text message.';
+  'This is your own conversation, where the user, their chats and Bot all write to you. You own this work and stand for the result. How you get there is yours to decide for each task: do it yourself here, or hand it to jobs of your own that work beside you. Do it yourself unless your instructions say that you lead a team, or it splits into parts worth doing at the same time. A job is session_start with your own name as teammate and the folder it is about; it knows only what you write it, so add what you know of the work. End your turn while jobs work: that keeps you free for the next message, and the answer goes back once they finish. Check what they bring, then say plainly what is to be fixed. When asked to look again at the same work, write to that job with session_send instead of starting another; session_read checks your jobs. When asked about "my changes" or "this project", take the folder the user worked in last from session_list (workspaceFolders) and go ahead; if none, ask which folder. It is never your own folder. When you learn something nobody asked about that needs the user or a fix, tell "Bot" with session_send. Asked to do your work on every pull request from now on, set onPullRequest for yourself with teammate_save and say it covers those that chats in DROIDEX open; make an automation only for a time or a rhythm. Each scheduled run is a job beside this chat. Reply like a text message.';
 
 function byName(saved: readonly Teammate[], name: string): Teammate | undefined {
   const key = teammateKey(name);
@@ -68,10 +68,11 @@ export class TeammateStore {
     const about = teammate.about.trim();
     const who = about ? `You are ${teammate.name}. ${about}` : `You are ${teammate.name}.`;
     const common = `${own ? OWN_COMMON_INSTRUCTIONS : COMMON_INSTRUCTIONS} ${SHARED_INSTRUCTIONS}`;
+    const folder = `Your own folder is "${chatFolder(teammate)}". Keep there what should last and is too long to remember, such as notes, checklists and scripts. It is not a project.`;
     const opening =
       own && teammate.hello ? `You opened this conversation with: "${teammate.hello}"` : '';
     return paragraphs(
-      [FIRST_LINE, who, common, opening, memory ?? '', teammate.instructions].join('\n'),
+      [FIRST_LINE, who, common, folder, opening, memory ?? '', teammate.instructions].join('\n'),
     ).join('\n');
   }
 

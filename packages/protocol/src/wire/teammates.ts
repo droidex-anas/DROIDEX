@@ -17,7 +17,10 @@ const nameSchema = z
   .regex(TEAMMATE_NAME, 'A name takes 1 to 40 letters, digits, dashes or underscores.');
 
 export const teammateSchema = z.object({
-  id: z.string().min(1).max(80),
+  /** Names its folder too. */
+  id: z
+    .string()
+    .regex(/^[\p{L}\p{N}_-]{1,80}$/u, 'An id takes letters, digits, dashes or underscores.'),
   name: nameSchema,
   look: lookSchema,
   /** One line, shown beside the name. Agents read it to pick the right one. */

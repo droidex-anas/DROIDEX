@@ -11,7 +11,6 @@ import { randomUUID } from 'node:crypto';
 import { temporaryWorktreeAdmissionBlocked } from '../../electron/gitWorktrees.cjs';
 import { accessSync, constants } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import { stripLeadingTeammateTags } from './teammates/teammateTags.js';
 import {
@@ -41,7 +40,7 @@ import {
 } from './projects/projectSessionTools.js';
 import type { ProjectExports } from './canvas/projectExports.js';
 import type { FactorySession } from './DroidRuntime.js';
-import { droidexUserDataDir } from './droidexPaths.js';
+import { chatFolder } from './droidexPaths.js';
 import { isBotTranscriptFile, sessionFilePath } from './history.js';
 import { hasCanvas, withoutSwitchedOff, withoutUnusableMemory } from './chatMcpServers.js';
 import type { ChatConnectors } from './connectors/chatConnectors.js';
@@ -128,9 +127,9 @@ export interface SessionBranch {
   prompt: string;
 }
 
-async function sessionRuntimeCwd(appCwd: string): Promise<string> {
+async function sessionRuntimeCwd(appCwd?: string, teammate?: { id: string }): Promise<string> {
   if (appCwd) return appCwd;
-  const chatCwd = join(droidexUserDataDir(), 'chats');
+  const chatCwd = chatFolder(teammate);
   await mkdir(chatCwd, { recursive: true });
   return chatCwd;
 }
@@ -802,7 +801,7 @@ export class SessionLifecycle {
       )
         throw new Error('A Bot chat opens only with its role and current Bot tools.');
       const launch = await this.prepareCreateLaunch(command, botTools);
-      const runtimeCwd = await sessionRuntimeCwd(appCwd);
+      const runtimeCwd = await sessionRuntimeCwd(appCwd, command.teammate);
       const appDesignSystem =
         appCwd && hasCanvas(launch.kind, command.sessionPurpose)
           ? await readDesignSystemManifest(appCwd)
@@ -1357,7 +1356,7 @@ export class SessionLifecycle {
         );
       if (historical && projectToolRole(historical) === 'worker' && !projectTools)
         throw new Error('This Project worker is no longer active.');
-      const runtimeCwd = await sessionRuntimeCwd(historical?.cwd ?? '');
+      const runtimeCwd = await sessionRuntimeCwd(historical?.cwd, historical?.teammate);
       const appDesignSystem =
         historical?.cwd && hasCanvas(kind, historical.sessionPurpose)
           ? await readDesignSystemManifest(historical.cwd)

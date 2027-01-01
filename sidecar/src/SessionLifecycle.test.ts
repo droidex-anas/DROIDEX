@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import type {
-  CanvasTurnContext,
-  ProviderKind,
-  ProviderMention,
-  SessionSummary,
-  TranscriptEvent,
+import {
+  randomLook,
+  type CanvasTurnContext,
+  type ProviderKind,
+  type ProviderMention,
+  type SessionSummary,
+  type TranscriptEvent,
 } from '@droidex/protocol';
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -200,7 +201,7 @@ test('extra provider roots reach retirement visibility and recovery, and ignore 
   assert.deepEqual(monitor.snapshotPids(), []);
 });
 
-test('folder-less chats run and resume in the DROIDEX chats directory', async (t) => {
+test('folder-less chats run and resume in the DROIDEX chats directory, and those of a teammate in its own', async (t) => {
   const userDataDir = await mkdtemp(join(tmpdir(), 'droidex-user-data-'));
   const previousUserDataDir = process.env.DROIDEX_USER_DATA_DIR;
   process.env.DROIDEX_USER_DATA_DIR = userDataDir;
@@ -232,6 +233,27 @@ test('folder-less chats run and resume in the DROIDEX chats directory', async (t
   queueLoad(resumed, 'provider-old');
   await resumed.lifecycle.resume('old-chat');
   assert.equal(resumed.runtime.loadCalls[0]?.handlers.cwd, chatCwd);
+
+  const teammate = { id: 'reviewer', name: 'Reviewer', look: randomLook(), own: true } as const;
+  const teammateCwd = join(userDataDir, 'teammates', 'reviewer');
+  const talk = queueCreate(harness, 'teammate-chat');
+  await harness.lifecycle.create({ ...createCommand(), cwd: '', teammate });
+  await talk.waitForPrompts(1);
+  assert.equal(harness.runtime.createCalls[1]?.cwd, teammateCwd);
+  assert.equal((await stat(teammateCwd)).isDirectory(), true);
+  assert.equal(harness.registry.getCanonicalSummary('teammate-chat')?.cwd, '');
+
+  const renamed = { ...teammate, name: 'Rex' };
+  const reopened = createHarness([
+    summary('teammate-chat', 'provider-talk', {
+      cwd: '',
+      workspaceKind: 'none',
+      teammate: renamed,
+    }),
+  ]);
+  queueLoad(reopened, 'provider-talk');
+  await reopened.lifecycle.resume('teammate-chat');
+  assert.equal(reopened.runtime.loadCalls[0]?.handlers.cwd, teammateCwd);
 });
 
 test('a session in a folder whose design-system.json names a kit opens told to build from it', async (t) => {

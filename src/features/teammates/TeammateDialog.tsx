@@ -4,6 +4,7 @@ import {
   renamedHello,
   TEAMMATE_INSTRUCTIONS_LIMIT,
   TEAMMATE_NAME,
+  teammateId,
   type Teammate,
 } from '@droidex/protocol';
 import AutonomySelector from '../../components/AutonomySelector';
@@ -119,9 +120,10 @@ export function TeammateDialog({
       await proposal.add(next);
       return;
     }
-    await saveTeammate(next);
+    const id = saved ? saved.id : teammateId(name);
+    await saveTeammate({ ...next, id });
     if (saved) return;
-    writeTo(next.id);
+    writeTo(id);
     onAdded?.();
   };
 

@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   continuesIn,
   newTeammate,
+  teammateId,
   ownChats,
   renamedHello,
   teammateOf,
@@ -476,7 +477,11 @@ export class TeammateChats {
       const suggested = PRESETS.find(
         ({ id, name }) => name.toLowerCase() === key && !this.store.byId(id),
       );
-      base = suggested ?? { ...newTeammate(this.store.list()), name: input.name };
+      base = suggested ?? {
+        ...newTeammate(this.store.list()),
+        id: teammateId(input.name),
+        name: input.name,
+      };
     }
     const note = cappedNote(base, input.effort);
     const name = existing ? (input.name ?? existing.name) : base.name;

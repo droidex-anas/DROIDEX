@@ -488,7 +488,8 @@ export function* profileFiles(
   const root = library.userDataDir;
   const chats = join(root, 'chats');
   if (!live || live.workspaceKind === 'none' || live.cwd === chats) {
-    for (const path of filesUnder(chats)) yield [{ root, path, from: 'chat', since }, {}];
+    const folder = live?.teammate ? join(root, 'teammates', live.teammate.id) : chats;
+    for (const path of filesUnder(folder)) yield [{ root, path, from: 'chat', since }, {}];
   }
   const projects = join(root, 'projects');
   for (const [projectId, projectTitle] of projectTitles) {

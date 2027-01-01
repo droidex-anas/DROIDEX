@@ -116,14 +116,17 @@ does.
 
 Its instructions are read from the store each time its chat opens or reopens, so
 an edit reaches the chats it already has; its own conversation is also told its `hello` when
-set. Its conversation has no folder. Its page opens
-it with `teammateId` on `session.create`. `session_list` leaves it out, except for the
+set. Its conversation shows no folder, and runs in the one DROIDEX keeps for the teammate,
+`teammates/<id>` under its data. Jobs and scheduled runs that name no folder run there too,
+and every chat of the teammate is told the path, so its notes, checklists and scripts last
+from one piece of work to the next. The folder keeps its name when the teammate gets a new
+one. Its page opens the conversation with `teammateId` on `session.create`. `session_list` leaves it out, except for the
 teammate itself, while `session_read` still reaches it by id, and marks a teammate's
 jobs with `teammate`. Editing a teammate or what it [remembers](library-memory.md)
 updates its continuing conversation. Moving it to another harness opens a new chat
 under the same conversation, whose first message carries what was said before.
 Removing one deletes what it remembers and its scheduled automations, stops its running
-turns and ends its open asks, while leaving its chats in history. A fork of its chat is
+turns and ends its open asks, while leaving its chats in history and its folder on disk. A fork of its chat is
 an ordinary chat.
 
 The answer of a teammate's job waits while a chat it started is starting, working or about
