@@ -29,7 +29,6 @@ async function setUp(t: TestContext, answer: PermissionOutcome) {
       isActive: () => true,
       cancelPending: () => undefined,
     }),
-    workingChats: () => [],
     allowed: () => undefined,
   });
   return { tools, asked, main };

@@ -1,8 +1,10 @@
 import { setImmediate } from 'node:timers/promises';
-import type { ClientCommand, ServerEvent } from '@droidex/protocol';
+import { isDeepStrictEqual } from 'node:util';
+import type { ClientCommand, ServerEvent, SimulatorAgents, SimulatorNews } from '@droidex/protocol';
 import { errMsg } from './errors.js';
 import type { ProviderInteractions } from './providers/interactions.js';
 import type { TurnPicture } from './providers/turnAttachments.js';
+import { findInCommand } from './pullRequests/openedPullRequests.js';
 import type { RequestSimulator } from './simulator/desktopSimulatorChannel.js';
 import { SimulatorPermissions } from './simulator/simulatorPermissions.js';
 import { deviceName } from './simulator/simulatorText.js';
@@ -15,11 +17,32 @@ export interface SessionSimulatorDependencies {
   interactionsFor: (appSessionId: string) => ProviderInteractions;
   /** What an open chat's agent may do now, and the project folder it works in, if any. */
   chat: (appSessionId: string) => SimulatorChat | undefined;
-  workingChats: () => string[];
+  agents: () => SimulatorAgents;
+  tell: (news: SimulatorNews) => void;
 }
 
 // Looking for Xcode takes a moment, which not every chat that opens is to wait for.
 const UNSUPPORTED_MS = 60_000;
+// What can begin or end an agent's work, or its wait for the user.
+const AGENT_EVENTS = new Set<ServerEvent['type']>([
+  'session.updated',
+  'session.closed',
+  'session.child',
+  'approval.requested',
+  'question.requested',
+  'secret.requested',
+  'secret.run_requested',
+  'secret.connection_requested',
+  'secret.sign_in_requested',
+  'interaction.cancelled',
+]);
+// Not every end of an agent's work comes with an event: a sub-agent's last step can have none.
+const AGENTS_MS = 30_000;
+
+// A sleeping app does not answer a command, so one that may be for it wakes it. One that
+// is not costs little: the simulator just sleeps later.
+const SIMULATOR_COMMAND =
+  /simctl|simulator|xcodebuild|udid|\b(ios|idb|axe|maestro|detox|appium|flutter [^;&|\n]*\b(run|drive|attach))\b/i;
 
 /** The iOS Simulator for the chats: its tools, the folders agents may use it for, and its picture for a prompt. */
 export class SessionSimulator {
@@ -27,6 +50,8 @@ export class SessionSimulator {
   private readonly tools: SimulatorTools | undefined;
   private isSupported = false;
   private askAgainAt = 0;
+  private agents: SimulatorAgents = {};
+  private agentsTimer?: NodeJS.Timeout;
   /** The last prompt of each chat that waits for its picture, or for the one before it. */
   private readonly waiting = new Map<string, Promise<unknown>>();
 
@@ -40,7 +65,6 @@ export class SessionSimulator {
         ask,
         permissions: this.permissions,
         interactionsFor: (id) => d.interactionsFor(id),
-        workingChats: () => d.workingChats(),
         chat: (id) => {
           const chat = d.chat(id);
           if (!chat) throw new Error('This chat is no longer open.');
@@ -65,6 +89,28 @@ export class SessionSimulator {
       console.warn(`Could not tell whether this Mac can show simulators: ${errMsg(error)}`);
     }
     return this.isSupported ? this.tools : undefined;
+  }
+
+  observe(event: ServerEvent): void {
+    if (AGENT_EVENTS.has(event.type)) this.agentsChanged();
+    if (event.type !== 'event.appended' || event.event.kind !== 'tool_call') return;
+    const { appSessionId, toolName, toolArgs } = event.event;
+    if (!this.ask) return;
+    if (SIMULATOR_COMMAND.test(toolName ?? '') || findInCommand(toolArgs, SIMULATOR_COMMAND))
+      this.d.tell({ type: 'simulator.used', appSessionId });
+  }
+
+  /** For when a chat's agent may have begun or ended its work. */
+  agentsChanged(): void {
+    if (!this.ask) return;
+    clearTimeout(this.agentsTimer);
+    const agents = this.d.agents();
+    if (!isDeepStrictEqual(agents, this.agents)) this.d.tell({ type: 'simulator.agents', agents });
+    this.agents = agents;
+    if (Object.keys(agents).length === 0) return;
+    this.agentsTimer = setTimeout(() => {
+      this.agentsChanged();
+    }, AGENTS_MS).unref();
   }
 
   async handle(cmd: SettingsCommand): Promise<void> {

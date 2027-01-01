@@ -4,7 +4,7 @@ import type {
   Autonomy,
   PermissionOutcome,
   SessionInteractionMode,
-  SimulatorDevice,
+  ListedSimulator,
   SimulatorElement,
   SimulatorRequest,
 } from '@droidex/protocol';
@@ -44,8 +44,6 @@ export interface SimulatorToolsHost {
   permissions: SimulatorPermissions;
   chat: (id: string) => SimulatorChat;
   interactionsFor: (chat: string) => ProviderInteractions;
-  /** The chats whose agent is at work. */
-  workingChats: () => string[];
   /** An allowed folder was added, so Settings is out of date. */
   allowed: () => void;
 }
@@ -171,12 +169,8 @@ export class SimulatorTools {
 
   private async ask(chat: string, request: SimulatorRequest) {
     const checkWanted = this.wanted(chat);
-    const picksDevice = request.action === 'run' || request.action === 'attach';
     this.asked.add(chat);
-    const answer = await this.host.ask(
-      chat,
-      picksDevice ? { ...request, working: this.host.workingChats() } : request,
-    );
+    const answer = await this.host.ask(chat, request);
     // A late answer says nothing about what the chat has begun since.
     checkWanted();
     if (answer.elements) this.lastRead.set(chat, answer.elements);
@@ -274,7 +268,7 @@ export class SimulatorTools {
   }
 }
 
-function devicesText(chat: string, devices: (SimulatorDevice & { usedBy?: string })[]): string {
+function devicesText(chat: string, devices: ListedSimulator[]): string {
   if (!devices.length)
     return 'This Mac has no simulators. The user can add one in the Simulator pane.';
   const lines = devices.map((device) => {
