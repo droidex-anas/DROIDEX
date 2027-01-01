@@ -137,10 +137,8 @@ export class PcLink {
     const msg = parsed.data;
     this.stayOpen();
     if (msg.type === 'call') void this.answer(msg);
-    else if (msg.type === 'refused') {
-      this.owner?.refused(msg);
-      this.close();
-    } else {
+    else if (msg.type === 'refused') this.owner?.refused(msg);
+    else {
       const pending = this.waiting.get(msg.id);
       this.waiting.delete(msg.id);
       if (msg.ok) pending?.[0](msg.value);
