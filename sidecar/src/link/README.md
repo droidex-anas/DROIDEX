@@ -23,17 +23,25 @@ per computer among its own entries, and **`off`** (the ids forbidden to control 
    entries; anything longer is refused unread) and replaces the saved one. Only the
    answer to the newest question to that computer counts. Answers are never kept and
    repeated. A worker gets only computers and is never asked.
-4. **Ask me again (`list.refresh`):** sent to own entries when a computer comes online,
-   after Allow, after Remove, and on every new line. It is confirmed only after the other side fetches and saves
-   the new page and ends the lines and commands of whoever left it. Until confirmed,
-   it is repeated with longer and longer pauses.
-5. **Coming online:** a PC asks its own computers for their pages before taking calls
-   from PCs known only from a page. An unreachable computer keeps its saved page.
-6. **Remove:** removing a child drops it from the page, closes its lines, stops its
-   commands, and returns `untold` (who did not confirm yet) and `linkedThere` (PCs
-   that were on the list only through the removed one and still obey it). Removing
-   the parent drops it and its page here. For a PC known only from a page, remove it
-   on the computer where it was added.
+4. **Ask me again (`list.refresh` / `list.page`):** a computer sends `list.refresh`
+   to its own entries when it comes online, after Allow, after Remove, and on every
+   new line; a worker asks its parent for `list.page` through the same loop. It is
+   confirmed only after the other side fetches and saves the new page and ends the
+   lines and commands of whoever left it. Until confirmed, it is repeated with longer
+   pauses (starting at 1 minute when the relay says a PC is off, up to 10 minutes),
+   and every child checks in with its parent every 10 minutes. Any `list.*` call from
+   a PC that is not an own entry is refused as not listed so an old child lets go of
+   its parent.
+5. **Coming online:** a PC that has ever linked someone goes online at start, even
+   with an empty list, so a removed child can still ask. Before taking calls from PCs
+   known only from a page, a PC asks its own computers for their pages; an unreachable
+   computer keeps its saved page.
+6. **Remove:** removing a child drops it from the page, closes its lines (or dials it
+   once to tell it if no line is open), stops its commands, and returns `untold` (who
+   did not confirm yet, including the child if that dial failed) and `linkedThere`
+   (PCs that were on the list only through the removed one and still obey it).
+   Removing the parent drops it and its page here. For a PC known only from a page,
+   remove it on the computer where it was added.
 7. **Thrown out:** only the parent can end this PC's link to it by saying over its
    proven line that this PC is not on its list. The parent and its page go; children
    stay. The same words from others change nothing. A removed PC may join again with
@@ -43,7 +51,9 @@ per computer among its own entries, and **`off`** (the ids forbidden to control 
    computer or called a computer on the page of an own computer not in `off` itself
    (kind and control come from the same page). `off` stays when a PC leaves.
 9. **Joining, lines, and calls:** a PC joins only without a parent and not with one
-   of its own children; a child that lost the line mid-join may come again. At most 4
+   of its own children; a child that lost the line mid-join may come again, while
+   re-joining an existing child with a new link uses the link up and refuses if the
+   kind differs (remove it there first, then make a new link). At most 4
    open lines per PC (a new one closes the oldest) and 16 running calls per PC
    (running commands still count after a drop, and a retried call id never runs
    twice).

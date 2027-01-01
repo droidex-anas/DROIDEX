@@ -12,6 +12,7 @@ const RETRY_MS = 500;
 const TELL_MS = 10_000;
 const JOIN_MS = 10 * 60_000;
 const ASK_FIRST_MS = 500;
+const ASK_OFF_MS = 60_000;
 const ASK_MAX_MS = 10 * 60_000;
 const MAX_LINKS_PER_PC = 4;
 
@@ -73,7 +74,7 @@ export class MyPcs {
   }
   static async open({ relayUrl, name }: { relayUrl: string; name: string }, storage: LinkStorage) {
     const pcs = new MyPcs(relayUrl, wire.pcNameSchema.parse(name), await LinkStore.open(storage));
-    if (pcs.list.ownEntries.length > 0) pcs.incoming.relay.start();
+    if (pcs.store.state.claimed) pcs.incoming.relay.start();
     return pcs;
   }
   get kind(): wire.PcKind {
@@ -165,7 +166,8 @@ export class MyPcs {
       asking.decide(false);
       return { untold: [], linkedThere: [] };
     }
-    const childLinks = this.list.isChild(id) ? this.linksFor(id) : [];
+    const child = this.list.isChild(id) ? this.list.get(id) : undefined;
+    const childLinks = child ? this.linksFor(id) : [];
     for (const link of childLinks) this.links.delete(link);
     let linkedThere: string[];
     try {
@@ -174,11 +176,13 @@ export class MyPcs {
       for (const link of childLinks) if (!link.closed) this.links.add(link);
       throw error;
     }
-    for (const link of childLinks)
-      void link
-        .closeWith(refusal('This PC is no longer on the list.', true))
-        .catch(() => undefined);
-    const untold = this.kind === 'computer' ? await this.tellOwn() : [];
+    const goodbye = refusal('This PC is no longer on the list.', true);
+    for (const link of childLinks) void link.closeWith(goodbye).catch(() => undefined);
+    const [untold, toldChild] = await Promise.all([
+      this.kind === 'computer' ? this.tellOwn() : Promise.resolve<string[]>([]),
+      child && childLinks.length === 0 ? this.tellRemoved(child, goodbye) : Promise.resolve(true),
+    ]);
+    if (child && !toldChild) untold.push(child.name);
     return { untold, linkedThere };
   }
   async call<M extends calls.LinkMethod>(
@@ -200,7 +204,8 @@ export class MyPcs {
     return parsed.data;
   }
   private onConnected(): void {
-    const refresh = this.refreshOwnPages();
+    const refresh =
+      this.kind === 'computer' ? this.refreshOwnPages() : this.tellOwn().then(() => undefined);
     this.pagesReady = refresh;
     const release = this.releaseInitialGate;
     if (release) {
@@ -277,7 +282,16 @@ export class MyPcs {
   ): Promise<boolean> {
     if (this.list.isParent(id))
       throw new Refused('This computer is already the parent of this PC.');
-    if (this.list.isChild(id)) return false;
+    if (this.list.isChild(id)) {
+      const link = hello.join ? this.joinSecrets.get(hello.join) : undefined;
+      if (hello.join) this.joinSecrets.delete(hello.join);
+      const existing = this.list.get(id);
+      if (link && existing && link.kind !== existing.kind)
+        throw new Refused(
+          `This PC is already linked on ${this.name} as a ${existing.kind}. On ${this.name}, remove it first, then make a new link.`,
+        );
+      return false;
+    }
     const asking = await this.checkJoin(id, hello);
     if (!asking) return true;
     send({ type: 'waiting' });
@@ -355,6 +369,12 @@ export class MyPcs {
     pipe.attach(pcId, startId, {
       answer: async (call) => {
         if (!this.list.isOwn(pcId)) await this.pagesReady;
+        if (call.method.startsWith('list.') && !this.list.isOwn(pcId)) {
+          this.links.delete(pipe);
+          void pipe
+            .closeWith(refusal('This PC is no longer linked here.', true))
+            .catch(() => undefined);
+        }
         return this.desk.answer(pcId, call);
       },
       refused: ({ notListed }) => {
@@ -363,11 +383,11 @@ export class MyPcs {
       },
     });
     this.links.add(pipe);
-    if (ask && this.kind === 'computer' && this.list.isOwn(pcId)) void this.askAgain(pcId);
+    if (ask && this.list.isOwn(pcId)) void this.askAgain(pcId);
     return pipe;
   }
   private async callList(pcId: string, method: 'list.page' | 'list.refresh') {
-    const link = await this.linkTo(pcId, method !== 'list.refresh');
+    const link = await this.linkTo(pcId, method === 'list.page' && this.kind === 'computer');
     const deadline = setTimeout(link.close.bind(link), TELL_MS);
     const raw = await link
       .call({ id: crypto.randomUUID(), method, input: null, startId: link.startId, age: 0 })
@@ -402,26 +422,44 @@ export class MyPcs {
     if (!(await this.list.thrownOut(parentId))) return;
     if (this.kind === 'computer') void this.tellOwn();
   }
+  private async tellRemoved(
+    child: { id: string; name: string },
+    goodbye: wire.LinkRefused,
+  ): Promise<boolean> {
+    try {
+      const { pipe } = await this.dial(child);
+      await pipe.closeWith(goodbye);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   private canAsk(pcId: string): boolean {
-    return !this.stopping.signal.aborted && this.kind === 'computer' && this.list.isOwn(pcId);
+    return !this.stopping.signal.aborted && this.list.isOwn(pcId);
   }
   private async askAgain(pcId: string, delay = ASK_FIRST_MS): Promise<boolean> {
     this.stopAsk(pcId);
     if (!this.canAsk(pcId)) return true;
     try {
-      await this.callList(pcId, 'list.refresh');
+      if (this.kind === 'computer') await this.callList(pcId, 'list.refresh');
+      else await this.fetchPage(pcId);
+      if (this.list.isParent(pcId) && !this.askTimers.has(pcId))
+        this.askLater(pcId, ASK_MAX_MS, ASK_FIRST_MS);
       return true;
-    } catch {
-      if (this.canAsk(pcId)) {
-        this.stopAsk(pcId);
-        const timer = setTimeout(() => {
-          this.askTimers.delete(pcId);
-          void this.askAgain(pcId, Math.min(delay * 2, ASK_MAX_MS));
-        }, delay).unref();
-        this.askTimers.set(pcId, timer);
-      }
+    } catch (error) {
+      const wait = error instanceof Unreachable ? Math.max(delay, ASK_OFF_MS) : delay;
+      this.askLater(pcId, wait, wait * 2);
       return false;
     }
+  }
+  private askLater(pcId: string, wait: number, next: number): void {
+    if (!this.canAsk(pcId)) return;
+    this.stopAsk(pcId);
+    const timer = setTimeout(() => {
+      this.askTimers.delete(pcId);
+      void this.askAgain(pcId, Math.min(next, ASK_MAX_MS));
+    }, wait).unref();
+    this.askTimers.set(pcId, timer);
   }
   private stopAsk(pcId: string): void {
     clearTimeout(this.askTimers.get(pcId));
