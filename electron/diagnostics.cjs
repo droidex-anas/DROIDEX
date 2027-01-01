@@ -4,12 +4,13 @@ const os = require('node:os');
 const path = require('node:path');
 const { loadBooleanPreference, saveBooleanPreference } = require('./preferenceFile.cjs');
 
+// Sentry's envelope item types, by the name Settings knows them under.
+const SENT_KINDS = { session: 'appSession', event: 'crash' };
 const FEEDBACK_CATEGORIES = new Set(['bug', 'bad_result', 'good_result', 'safety', 'other']);
 
 function createDiagnostics(options) {
   const dsn = options.dsn || '';
   let sentry = options.sentry ?? null;
-  let identityPromise = null;
   let initializationPromise = null;
   let initializationPromiseGeneration = -1;
   let consentGeneration = 0;
@@ -39,13 +40,14 @@ function createDiagnostics(options) {
     try {
       if (!(await automaticDiagnosticsPreference()).enabled) return false;
       if (generation !== consentGeneration) return false;
-      const { userId } = await installationIdentity();
+      // Saved before Sentry starts: without an ID that lasts, nothing is sent.
+      await options.identity.current();
       if (generation !== consentGeneration) return false;
       sentryClient().init({
         dsn,
         release: `droidex@${options.app.getVersion()}`,
         environment: options.app.isPackaged ? 'production' : 'development',
-        initialScope: { user: { id: userId } },
+        transport: identifiedTransport,
         sendDefaultPii: false,
         maxBreadcrumbs: 50,
         tracesSampleRate: 0,
@@ -58,6 +60,34 @@ function createDiagnostics(options) {
       return false;
     }
     return true;
+  }
+
+  // Every envelope Sentry sends, a session or a crash kept from an earlier run
+  // included, gets its IDs here on the way out. Sentry never holds them itself,
+  // so an ID that was deleted or replaced cannot leave later.
+  function identifiedTransport(transportOptions) {
+    const { makeElectronOfflineTransport, makeElectronTransport } = sentryClient();
+    return makeElectronOfflineTransport((baseOptions) => {
+      const transport = makeElectronTransport(baseOptions);
+      return {
+        ...transport,
+        send: async (envelope) => {
+          // Sentry keeps it on disk and tries again once diagnostics are on.
+          if (!(await automaticDiagnosticsPreference()).enabled)
+            throw new Error('Automatic diagnostics are off.');
+          const { installationId: userId, pcId, createdAt } = await options.identity.current();
+          if (isSessionFromBefore(envelope, createdAt)) return {};
+          identifyEnvelope(envelope, userId, pcId);
+          const response = await transport.send(envelope);
+          if (response.statusCode < 400) {
+            const [[{ type }]] = envelope[1];
+            if (SENT_KINDS[type])
+              await options.identity.recordSent(SENT_KINDS[type], userId, sentContent(envelope));
+          }
+          return response;
+        },
+      };
+    })(transportOptions);
   }
 
   function automaticDiagnosticsPreference() {
@@ -93,23 +123,17 @@ function createDiagnostics(options) {
         options.logError?.('Sentry shutdown failed', error);
       }
     }
-    // A re-enable inside the close window owns the identity now; the stale
-    // disable must not clobber its cache or delete its file.
-    if (disableGeneration === consentGeneration) {
-      identityPromise = null;
-      try {
-        await fileSystem.unlink(identityFilePath());
-      } catch (error) {
-        if (error?.code !== 'ENOENT') throw error;
-      }
-    }
+    // Counting may still use the IDs, and a re-enable inside the close window
+    // owns them now.
+    if (!(await options.isCounting()) && disableGeneration === consentGeneration)
+      await options.identity.forget();
     return { enabled: false };
   }
 
   async function reportFeedback(report, context = {}) {
     const normalized = normalizeFeedbackReport(report);
     if (!dsn) throw new Error('Feedback reporting is not configured for this build.');
-    const { userId } = await manualFeedbackIdentity();
+    const { userId, pcId } = await manualFeedbackIdentity();
     const reportId = createReportId(options.now?.() ?? new Date(), options.randomBytes);
     const technicalDiagnostics = createTechnicalDiagnostics(options);
     const eventId = createEventId(options.eventRandomBytes);
@@ -128,19 +152,20 @@ function createDiagnostics(options) {
         report_kind: 'manual_feedback',
         report_id: reportId,
         feedback_category: normalized.category,
-        installation_id: userId,
+        ...(pcId && { pc_id: pcId }),
         ...technicalDiagnostics,
       },
       user: { id: userId },
       extra: buildExtra(attachmentData),
       contexts: buildContexts(attachmentData),
     };
-    await deliverFeedbackEvent(event, {
+    const envelope = await deliverFeedbackEvent(event, {
       dsn,
       fetch: options.fetch,
       timeoutMs: options.deliveryTimeoutMs,
       screenshotPng,
     });
+    await options.identity.recordSent('feedback', userId, sentContent(envelope));
     return { reportId, userId, eventId };
   }
 
@@ -159,29 +184,16 @@ function createDiagnostics(options) {
     });
   }
 
-  function installationIdentity() {
-    identityPromise ??= loadOrCreateIdentity({
-      filePath: identityFilePath(),
-      randomUUID: options.randomUUID || crypto.randomUUID,
-      fs: options.fs || fs,
-    });
-    return identityPromise;
-  }
-
   async function manualFeedbackIdentity() {
     try {
-      if ((await automaticDiagnosticsPreference()).enabled) return installationIdentity();
+      if ((await automaticDiagnosticsPreference()).enabled) {
+        const { installationId: userId, pcId } = await options.identity.current();
+        return { userId, pcId };
+      }
     } catch (error) {
-      options.logError?.(
-        'Diagnostics preference could not be read; using report-scoped identity',
-        error,
-      );
+      options.logError?.('The stored ID could not be used; using one made for this report', error);
     }
-    return { userId: createPseudonymousUserId(options.randomUUID || crypto.randomUUID) };
-  }
-
-  function identityFilePath() {
-    return path.join(options.app.getPath('userData'), 'diagnostics.json');
+    return { userId: crypto.randomUUID() };
   }
 
   function preferenceFilePath() {
@@ -197,31 +209,33 @@ function createDiagnostics(options) {
   };
 }
 
-async function loadOrCreateIdentity(options) {
-  try {
-    const parsed = JSON.parse(await options.fs.readFile(options.filePath, 'utf8'));
-    if (
-      parsed?.version === 1 &&
-      typeof parsed.userId === 'string' &&
-      /^USR-[A-F0-9]{12}$/.test(parsed.userId)
-    ) {
-      return { userId: parsed.userId };
-    }
-  } catch {
-    // Missing or invalid derived diagnostics identity is replaced below.
-  }
-  const userId = createPseudonymousUserId(options.randomUUID);
-  await options.fs.mkdir(path.dirname(options.filePath), { recursive: true, mode: 0o700 });
-  await options.fs.writeFile(
-    options.filePath,
-    `${JSON.stringify({ version: 1, userId }, null, 2)}\n`,
-    { mode: 0o600 },
-  );
-  return { userId };
+// A session from before this user ID may have gone out under the last one. Its
+// `sid` would connect the two, also when a later run reports it as crashed.
+function isSessionFromBefore(envelope, createdAt) {
+  const [[{ type }, payload]] = envelope[1];
+  return type === 'session' && payload.started < createdAt;
 }
 
-function createPseudonymousUserId(randomUUID = crypto.randomUUID) {
-  return `USR-${randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`;
+function identifyEnvelope(envelope, userId, pcId) {
+  // Sentry keeps one trace ID and start time for a whole run, and one boot time
+  // across runs, so each would connect two user IDs.
+  delete envelope[0].trace;
+  for (const [{ type }, payload] of envelope[1]) {
+    if (type === 'session') payload.did = userId;
+    if (type === 'event') {
+      payload.user = { id: userId };
+      payload.tags = { ...payload.tags, pc_id: pcId };
+      delete payload.contexts?.trace;
+      delete payload.contexts?.app?.app_start_time;
+      delete payload.contexts?.device?.boot_time;
+    }
+  }
+}
+
+// An envelope's items as Settings shows them, with a picture or crash dump named
+// by its header instead of its bytes.
+function sentContent(envelope) {
+  return envelope[1].map(([header, payload]) => (ArrayBuffer.isView(payload) ? header : payload));
 }
 
 function normalizeFeedbackReport(value) {
@@ -357,11 +371,11 @@ async function deliverFeedbackEvent(event, options) {
     throw new Error('Feedback delivery is unavailable in this runtime.');
   }
 
+  const envelope = createEventEnvelope({ ...event }, dsn);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs || 5_000);
   let response;
   try {
-    const envelope = createEventEnvelope({ ...event }, dsn);
     if (options.screenshotPng && options.screenshotPng.length > 0) {
       envelope[1].push([
         {
@@ -425,7 +439,7 @@ async function deliverFeedbackEvent(event, options) {
   ) {
     throw new Error('Sentry did not acknowledge this report. Try again.');
   }
-  return { eventId: acknowledgedEventId };
+  return envelope;
 }
 
 module.exports = {

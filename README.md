@@ -146,10 +146,11 @@ Release builds send two kinds of data, and you can turn off each one under
 **Settings > Privacy & diagnostics**:
 
 - **Crash reports**, so bugs get fixed. They include crash details and device
-  and runtime information, tied to a random local ID.
+  and runtime information, tied to the same random IDs as the analytics below.
 - **Anonymous usage analytics**, so we know how many people use DROIDEX. On each
-  day you open or return to it, the app sends a random installation ID, the app version,
-  your platform and architecture, and whether the installation is new. The
+  day you open or return to it, the app sends a random user ID, a random ID for this PC,
+  how many PCs are linked to it, the app version, your platform and architecture,
+  and whether the installation is new. PCs you link share the user ID. The
   counting service, PostHog, also sees the IP address the request comes from,
   and is told not to look up a location from it.
 

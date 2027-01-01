@@ -9,9 +9,9 @@ events:
 identity:
   identify_calls:
     - location: electron/diagnostics.cjs
-      entity: local_profile
-      id: stable pseudonymous USR identifier
-      timing: before the Sentry Release Health session starts
+      entity: user
+      id: random user ID shared by linked PCs, with a random pc_id tag
+      timing: on each envelope as it leaves for Sentry
   group_calls: []
 patterns:
   naming_style: n/a
@@ -22,7 +22,7 @@ operational_telemetry:
   signals:
     - crash and crash-free sessions
     - app sessions
-    - unique active local profiles
+    - unique active users
     - release adoption
   direct_account_pii: none
   crash_data:
