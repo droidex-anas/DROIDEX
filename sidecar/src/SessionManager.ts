@@ -35,9 +35,7 @@ import type {
   DroidProfile,
   FactoryDefaultSettings,
   InstallChannel,
-  HistorySearchReply,
   PermissionOutcome,
-  PersistenceRecovery,
   ProviderStatus,
   SessionSummary,
   SimulatorNews,
@@ -62,8 +60,7 @@ import { detectEnvironment } from './Environment.js';
 import { droidHome } from './droidProfiles.js';
 import { hasDroidLogin } from './providers/droid/droidLogin.js';
 import { buildInstallCommand, buildUpdateCommand, runStreaming } from './CliInstaller.js';
-import { type HistoryIndex, type PersistedChildSession, readFactoryDefaults } from './history.js';
-import type { HistoryPersistence } from './HistoryPersistence.js';
+import { readFactoryDefaults } from './history.js';
 import { serverEventForHistoryStatus } from './historyStatusEvents.js';
 import { LiveRuntimeJournal, liveRuntimeJournalPath } from './liveRuntimeJournal.js';
 import type { AgentProcessMonitor } from './processes/AgentProcessMonitor.js';
@@ -74,7 +71,6 @@ import {
 import { SessionAdoption } from './sessionAdoption.js';
 import { buildRuntimeSnapshot } from './runtimeSnapshot.js';
 import { droidexUserDataDir } from './droidexPaths.js';
-import type { SessionFileChange } from './sessionFileCache.js';
 import { SessionBrowser, type SessionBrowsers } from './SessionBrowser.js';
 import { SessionComputerUse } from './SessionComputerUse.js';
 import { SessionSimulator } from './SessionSimulator.js';
@@ -162,7 +158,7 @@ import type { HotPathResourceCounts } from './telemetry/hotPathMetrics.js';
 import type { McpConfiguration } from './DroidMcpConfiguration.js';
 import { openChats } from './chatMcpServers.js';
 import { McpSettings } from './McpSettings.js';
-import { resolveDependencies } from './sessionManagerDependencies.js';
+import { resolveDependencies, type SessionHistory } from './sessionManagerDependencies.js';
 import { assertValidResponseFormat, formatAppPrompt, formatAppRepairPrompt } from './appPrompt.js';
 import { formatSideChatPrompt } from './sideChatPrompt.js';
 import { harnessCommand } from './providers/codex/codexTurn.js';
@@ -200,39 +196,6 @@ function formatResponsePrompt(text: string, responseFormat?: ResponseFormat): st
   if (!responseFormat) return text;
   return formatAppPrompt(text);
 }
-
-type SessionHistoryBase = Pick<
-  HistoryIndex,
-  | 'summaryPatchesAndHidden'
-  | 'listHistoricalSessions'
-  | 'appSessionIds'
-  | 'sessionLaunchSettings'
-  | 'childSessions'
-  | 'childSession'
-> & {
-  close(): void | Promise<void>;
-  onDurable?: (() => void) | undefined;
-  syncSummaries(summaries: SessionSummary[]): boolean | undefined;
-  upsertChildSession(child: PersistedChildSession): boolean | undefined;
-  recordEvent(event: TranscriptEvent): void;
-  flush?: () => Promise<void>;
-  sessionNativeBindings?: () => ReturnType<HistoryIndex['sessionNativeBindings']>;
-  persistenceRecovery?(): PersistenceRecovery;
-};
-
-type SessionHistory = SessionHistoryBase & {
-  searchSessions(
-    query: string,
-    isStale?: () => boolean,
-    minTs?: number,
-    hidden?: readonly string[],
-  ): Promise<HistorySearchReply>;
-  setIndexingIdle(isIdle: boolean): Promise<void>;
-  reconcileSessionFiles(): Promise<number>;
-  reconcileSessionFilePaths(changes: SessionFileChange[]): Promise<number>;
-  consumePrunedOutsideDroidCount?(): number;
-  ownsChildProviderSession?(providerSessionId: string): boolean;
-} & Partial<Pick<HistoryPersistence, 'revision' | 'openTasks' | 'forgetTasks' | 'typedMessages'>>;
 
 export interface SessionManagerDependencies {
   runtime: FactoryRuntime;
@@ -631,6 +594,7 @@ export class SessionManager {
     },
     // Not the user's Stop, so it never holds a project the way theirs does.
     interrupt: (appSessionId) => this.handle({ type: 'session.interrupt', appSessionId }),
+    interruptTurn: (appSessionId) => this.lifecycle.interrupt(appSessionId),
     respondToApproval: (appSessionId, requestId, decision) => {
       const request = this.interactions.pendingApproval(appSessionId, requestId);
       let approve: PermissionOutcome = 'proceed_once';
@@ -2037,6 +2001,10 @@ export class SessionManager {
         });
       },
       'session.interrupt': async (cmd) => {
+        if (cmd.askedBy !== undefined) {
+          await this.sidebarSessions.stopAsked(cmd.appSessionId, cmd.askedBy);
+          return;
+        }
         await Promise.all([
           this.sidebarSessions.stopped(cmd.appSessionId),
           this.chatLaunches.onWorkerStop?.(cmd.appSessionId),
@@ -2400,7 +2368,7 @@ export class SessionManager {
   async retireSession(appSessionId: string): Promise<void> {
     this.childHistoryWatch.clearParent(appSessionId);
     await Promise.all([
-      this.sidebarSessions.stopped(appSessionId),
+      this.sidebarSessions.stopped(appSessionId, true),
       this.chatLaunches.onWorkerStop?.(appSessionId),
       this.lifecycle.close(appSessionId),
     ]);

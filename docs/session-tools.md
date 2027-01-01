@@ -133,9 +133,11 @@ The answer of a teammate's job waits while a chat it started is starting, workin
 to report to it, so the chat that asked hears once, at the end. For a non-teammate chat,
 a reply the caller already read with `session_read` is not sent again; a teammate's report
 still delivers so the user sees its bubble. What such a chat
-asks the user is listed where the teammate was started. Stopping a teammate stops
-the chats it started and drops its undelivered reports. A message from the chat
-that started it restarts its count of report wakes.
+asks the user is listed where the teammate was started. Stop in a chat that
+asked a teammate ends only what that chat asked, with the jobs started for it; `session_stop`
+does the same. Stop on the teammate's own page ends all it works on, stops the chats it
+started and drops its undelivered reports. Either way the next message in line goes in.
+A message from the chat that started it restarts its count of report wakes.
 
 `teammate_save` sets its name, line, instructions, `hello`, `starters` (up to 3 ready-to-send
 requests), model and `onPullRequest`, and for a new teammate can also carry tailored `habits`

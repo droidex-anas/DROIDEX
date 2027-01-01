@@ -1,5 +1,5 @@
 import { ChevronRight } from '@droidex/icons';
-import type { SessionTeammate, Teammate } from '@droidex/protocol';
+import { BOT_ASKER, type SessionTeammate, type Teammate } from '@droidex/protocol';
 import { comeFromBot, useTeammates } from '../../../features/teammates/client';
 import { TeammateFace } from '../../../features/teammates/TeammateFace';
 import { RunsOn, StopTeammate } from '../../../features/teammates/TeammateLine';
@@ -90,7 +90,9 @@ export function AtWork({ speaker, first }: { speaker: Speaker; first: boolean })
     <div className="group flex items-center gap-1">
       {/* Until its turn begins, the last row is of the one before. */}
       <DoingBubble doing={(status === 'running' ? doing : undefined) ?? 'thinking'} first={first} />
-      {chat && status === 'running' && <StopTeammate name={speaker.name} chat={chat} />}
+      {chat && status === 'running' && (
+        <StopTeammate name={speaker.name} chat={chat} askedBy={BOT_ASKER} />
+      )}
     </div>
   );
 }

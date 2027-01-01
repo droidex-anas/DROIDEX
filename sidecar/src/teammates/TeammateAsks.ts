@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  BOT_ASKER,
   ownTeammateId,
   REPORT_WAKE_LIMIT,
   teammateOf,
@@ -14,8 +15,6 @@ import { clipReply, SETTLE_MS, type ReportBack } from '../sidebar/reportBack.js'
 import type { StoredReport } from '../sidebar/reportBackStore.js';
 import type { SidebarHost } from '../sidebar/SidebarSessions.js';
 
-/** Who asked when that was not a chat but Bot, whose own chats come and go. */
-export const BOT_ASKER = 'bot';
 const MAX_TEAMMATE_HANDOFFS = 3;
 /** Opens the id of what a teammate tells Bot without being asked. */
 export const UNASKED = 'unasked:';
@@ -76,8 +75,8 @@ interface Ask extends TeammateAsk {
   chat?: string;
   /** What that conversation is given: the prompt, after what an earlier one said when this one opens for it. */
   text: string;
-  /** Undefined while waiting in line; the turn that took it; or `cut-off` awaiting the next turn to end. */
-  turn?: TurnReport | 'cut-off';
+  /** Undefined while waiting in line; `going-in` until a turn takes it; that turn; or `cut-off` awaiting the next turn to end. */
+  turn?: TurnReport | 'going-in' | 'cut-off';
   /** Chats the teammate set to work for it. They report to the teammate, which then says more. */
   helpers: Set<string>;
   /** Ask ids this turn sent to other teammates, each matched on delivery without colliding by chat id. */
@@ -227,11 +226,40 @@ export class TeammateAsks {
     for (const ask of this.of(chat)) if (this.isActive(ask)) ask.helpers.add(helper);
   }
 
-  /** The conversation was stopped, closed or deleted, and all it was asked or asked of others with it. */
-  stopped(chat: string): void {
-    for (const ask of this.of(chat)) this.end(ask, 'stopped', `${ask.teammate.name} was stopped.`);
+  /** The conversation was stopped with all it worked on. What waits in line goes in next, unless it was closed. */
+  stopped(chat: string, isClosed: boolean): void {
+    for (const ask of this.of(chat)) if (isClosed || ask.turn !== undefined) this.endStopped(ask);
     for (const ask of [...this.asks.values()])
       if (ask.asker === chat) this.dropAsker(ask, 'The chat that asked was stopped.');
+  }
+
+  /**
+   * Ends only what `asker` asked here, if anything. Says whether that ends the running turn,
+   * and which helpers nobody else needs.
+   */
+  stoppedBy(
+    asker: string,
+    chat: string,
+  ): { endsTurn: boolean; helpers: ReadonlySet<string> } | undefined {
+    const own = this.of(chat).filter((ask) => ask.asker === asker);
+    if (own.length === 0) return undefined;
+    const endsTurn = own.some((ask) => this.isActive(ask));
+    const helpers = new Set<string>();
+    const unheard = new Set<string>();
+    for (const ask of this.of(chat)) {
+      // After a Send now, one turn can answer more than one ask.
+      if (ask.asker !== asker && !(endsTurn && this.isActive(ask))) continue;
+      for (const helper of ask.helpers) helpers.add(helper);
+      for (const id of ask.waitingOn) {
+        unheard.add(id);
+        const asked = this.asks.get(id);
+        if (asked) this.dropAsker(asked, 'The chat that asked was stopped.');
+      }
+      this.endStopped(ask);
+    }
+    for (const ask of this.of(chat)) for (const helper of ask.helpers) helpers.delete(helper);
+    this.reports.withdraw(chat, new Set([...helpers, ...unheard]));
+    return { endsTurn, helpers };
   }
 
   /** The teammate was removed: end every ask for it and forget what its chats asked others. */
@@ -258,7 +286,9 @@ export class TeammateAsks {
   private isActive({ said, turn }: Ask): boolean {
     return (
       said === undefined &&
-      (turn === 'cut-off' || (turn !== undefined && (!turn.ended || turn.ended === 'cut-off')))
+      (turn === 'going-in' ||
+        turn === 'cut-off' ||
+        (turn !== undefined && (!turn.ended || turn.ended === 'cut-off')))
     );
   }
 
@@ -332,7 +362,9 @@ export class TeammateAsks {
     this.bind(ask, chat, reached.prompt);
     const waiting = { chat, delivery: 'waiting' } as const;
     if (this.host.isBlocked(chat) || this.host.summary(chat)?.streaming) return waiting;
+    ask.turn = 'going-in';
     const receipt = await this.host.deliver(chat, ask.text, isCurrent);
+    ask.turn = undefined;
     if (receipt.status === 'accepted') {
       const isFreshAsk = ask.handoffs === 0;
       if (isFreshAsk) this.reports.addressed(chat);
@@ -368,7 +400,8 @@ export class TeammateAsks {
   private settle(chat: string): void {
     for (const ask of this.of(chat)) {
       const { turn, said } = ask;
-      if (turn === undefined || (turn !== 'cut-off' && !turn.ended)) continue;
+      if (turn === undefined || turn === 'going-in') continue;
+      if (turn !== 'cut-off' && !turn.ended) continue;
       // Send now stopped it for another message. What the teammate says after that covers both.
       if (turn !== 'cut-off' && turn.ended === 'cut-off') ask.turn = 'cut-off';
       else if (said !== undefined) this.concluded(ask, said, undefined);
@@ -410,6 +443,10 @@ export class TeammateAsks {
 
   private fail(ask: Ask, reason: string): void {
     this.end(ask, 'failed', reason);
+  }
+
+  private endStopped(ask: Ask): void {
+    this.end(ask, 'stopped', `${ask.teammate.name} was stopped.`);
   }
 
   private end(ask: Ask, outcome: 'failed' | 'stopped', reason: string): void {

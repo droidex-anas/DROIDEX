@@ -138,7 +138,8 @@ export type ClientCommand =
   | { type: 'session.withdrawSteer'; appSessionId: string; steerId: string; requestId: string }
   | { type: 'session.repairApp'; appSessionId: string; error: string; source: string }
   | { type: 'session.resume'; appSessionId: string }
-  | { type: 'session.interrupt'; appSessionId: string }
+  /** `askedBy` is the chat, or `BOT_ASKER`, whose own question to this teammate is all that stops. */
+  | { type: 'session.interrupt'; appSessionId: string; askedBy?: string }
   | {
       type: 'voice.start';
       appSessionId: string;

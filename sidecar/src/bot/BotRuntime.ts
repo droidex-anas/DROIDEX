@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import {
   addressees,
+  BOT_ASKER,
   harnessDefinition,
   ownTeammateId,
   PROVIDER_KINDS,
@@ -54,7 +55,7 @@ import type { SessionManager } from '../SessionManager.js';
 import { userAsk } from '../sidebar/botMessage.js';
 import { transcriptEnding } from '../sidebar/transcriptEnding.js';
 import type { Suggestions } from '../suggestions/Suggestions.js';
-import { BOT_ASKER, type TeammateAnswer } from '../teammates/TeammateAsks.js';
+import type { TeammateAnswer } from '../teammates/TeammateAsks.js';
 import { botToolSet, type BotSessionServe } from './botMcpServer.js';
 import { teammateAskId } from './teammateTalk.js';
 import {

@@ -144,6 +144,7 @@ function harness(options: {
       calls.push(`interrupt ${id}`);
       return Promise.resolve();
     },
+    interruptTurn: () => Promise.resolve(),
     respondToApproval: () => Promise.resolve(true),
     respondToQuestion: () => undefined,
     needsYouChanged: () => undefined,

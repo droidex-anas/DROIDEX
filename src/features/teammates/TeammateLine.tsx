@@ -22,6 +22,7 @@ export function TeammateLine({
   status,
   says,
   chat,
+  askedBy,
 }: {
   name: string;
   look: BotLook | undefined;
@@ -31,6 +32,8 @@ export function TeammateLine({
   says: string;
   /** Where it works, once that is there. */
   chat: SessionSummary | undefined;
+  /** The chat whose message it works on, when that is all Stop ends. */
+  askedBy?: string | undefined;
 }) {
   const dispatch = useStoreDispatch();
   const working = status === 'running' || status === 'needs-you';
@@ -79,7 +82,12 @@ export function TeammateLine({
           </span>
         )}
         {chat && working && (
-          <StopTeammate name={name} chat={chat} className="group-focus-within:opacity-100" />
+          <StopTeammate
+            name={name}
+            chat={chat}
+            askedBy={askedBy}
+            className="group-focus-within:opacity-100"
+          />
         )}
       </span>
     </div>
@@ -90,10 +98,12 @@ export function TeammateLine({
 export function StopTeammate({
   name,
   chat,
+  askedBy,
   className = '',
 }: {
   name: string;
   chat: SessionSummary;
+  askedBy?: string | undefined;
   className?: string;
 }) {
   return (
@@ -105,7 +115,7 @@ export function StopTeammate({
       aria-label={`Stop ${name}`}
       title={`Stop ${name}`}
       onClick={() => {
-        interruptSession(chat.appSessionId);
+        interruptSession(chat.appSessionId, askedBy);
       }}
       className={`touch-target pointer-events-auto transition-opacity focus-visible:opacity-100 can-hover:opacity-0 group-hover:opacity-100 ${className}`}
     />

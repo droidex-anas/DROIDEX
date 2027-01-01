@@ -307,6 +307,15 @@ export class ReportBack {
     });
   }
 
+  /** Forgets what these chats and asks have to tell `id`, which was stopped working on that. */
+  withdraw(id: string, from: ReadonlySet<string>): void {
+    this.withStore(undefined, (store) => {
+      for (const report of store.pending(id))
+        if (from.has(report.ask ?? report.source)) this.remove(store, report);
+    });
+    this.host.reportsChanged(id);
+  }
+
   /** Whether a finished report from `match` (source chat id or `{ ask }`) waits to reach `id`. */
   isWaiting(match: string | { ask: string }, id: string): boolean {
     if (this.inboxes.get(id)?.stalled) return false;

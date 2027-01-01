@@ -239,10 +239,12 @@ export class SpawnedChats {
     }
   }
 
+  /** Stops what this chat starts, and the chat itself while it is on its way. */
   userStopped(appSessionId?: string): void {
     for (const start of this.starting) {
       if (
         appSessionId &&
+        start.id !== appSessionId &&
         (start.startedBy.by !== 'chat' || start.startedBy.appSessionId !== appSessionId)
       )
         continue;

@@ -99,7 +99,7 @@ test('two chats that ask at once reach one conversation, and each hears its own 
   );
 });
 
-test('stopping a teammate wakes a teammate waiting on it, holds for ordinary chats until their next report, and sends it nothing more', async (t) => {
+test('closing a teammate wakes a teammate waiting on it, holds for ordinary chats until their next report, and sends it nothing more', async (t) => {
   const { h, one, two, queue, ask, prompted, pass } = await team(t);
   const ben = queue('ben', 'Asking Ava.', 'Ava was stopped; done.', 'All clear.');
   const [benFirst] = ben.work;
@@ -117,9 +117,9 @@ test('stopping a teammate wakes a teammate waiting on it, holds for ordinary cha
   benFirst.resolve();
   await pass(1_000);
   const [turn] = ava.work;
-  const stopped = h.handle({ type: 'session.interrupt', appSessionId: first.sessionId });
+  const closed = h.handle({ type: 'session.close', appSessionId: first.sessionId });
   turn?.resolve();
-  await fastForward(t, stopped);
+  await fastForward(t, closed);
   await prompted(ben, 2);
   assert.match(
     ben.prompts[1],
@@ -144,6 +144,69 @@ test('stopping a teammate wakes a teammate waiting on it, holds for ordinary cha
     [ava, one, two].map(({ prompts }) => prompts.length),
     [1, 2, 2],
   );
+});
+
+for (const askedBy of ['provider-1', undefined])
+  test(`Stop ${askedBy ? 'in the chat that asked' : 'on its own page'} ends what a teammate works on, and the next in line goes in`, async (t) => {
+    const { h, one, two, queue, ask, prompted, pass } = await team(t);
+    const ava = queue('ava', 'Too late.', 'For two.');
+    const [turn] = ava.work;
+    const { sessionId } = await ask('provider-1', 'First?');
+    assert.equal((await ask('provider-2', 'Second?')).delivery, 'waiting');
+    const stopped = h.handle({ type: 'session.interrupt', appSessionId: sessionId, askedBy });
+    turn?.resolve();
+    await fastForward(t, stopped);
+    await prompted(two, 2);
+    assert.match(two.prompts[1], /For two\./);
+    await pass(10_000);
+    assert.deepEqual(
+      [ava, one].map(({ prompts }) => prompts.length),
+      [2, 1],
+    );
+  });
+
+test("Stop in one chat leaves another chat's running job alone, and ends its own", async (t) => {
+  const { h, one, two, queue, ask, prompted, pass } = await team(t);
+  const ava = queue('ava', 'On it, one.', 'On it, two.', 'One is clean.');
+  ava.work.push(deferred());
+  const turns = [...ava.work];
+  const review = async (chat: string) => {
+    const { sessionId } = await ask(chat, 'Review it.');
+    const [work] = queue(`job-${chat}`, `Reviewed for ${chat}.`).work;
+    const { sessionId: jobId } = await fastForward(
+      t,
+      h.manager.spawnedChats.start(sessionId, {
+        title: chat,
+        prompt: 'Review it.',
+        folder: h.home,
+        teammate: 'Ava',
+      }),
+    );
+    turns.shift()?.resolve();
+    await pass(5_000);
+    return {
+      sessionId,
+      work,
+      isRunning: () => h.manager['registry'].resolveSummary(jobId)?.streaming,
+    };
+  };
+  const first = await review('provider-1');
+  const second = await review('provider-2');
+  const stopped = h.handle({
+    type: 'session.interrupt',
+    appSessionId: second.sessionId,
+    askedBy: 'provider-2',
+  });
+  second.work.resolve();
+  await fastForward(t, stopped);
+  await pass(5_000);
+  assert.deepEqual([first.isRunning(), second.isRunning()], [true, false]);
+  first.work.resolve();
+  turns.shift()?.resolve();
+  await prompted(one, 2);
+  assert.match(one.prompts[1], /One is clean\./);
+  await pass(10_000);
+  assert.equal(two.prompts.length, 1);
 });
 
 test('an answer waits for the chat started for it, and for nothing else the teammate does', async (t) => {

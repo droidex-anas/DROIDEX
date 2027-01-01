@@ -90,7 +90,7 @@ function Given({ call, result, sessionLive }: TeammateCallProps) {
           : (chat?.title ?? spawned?.title ?? toolArgString(call.toolArgs, 'title'))
       }
       outcome={outcome}
-      isAsk={messaged !== undefined}
+      askedBy={messaged === undefined ? undefined : call.appSessionId}
       isNext={isNext}
       starting={starting}
       missing={missing}
@@ -164,7 +164,7 @@ export function PullRequestAsk({ status }: { status: TranscriptEvent }) {
       teammate={chat?.teammate ?? { name }}
       job={undefined}
       outcome={outcome}
-      isAsk
+      askedBy={status.appSessionId}
       missing="No longer here"
     />
   );
@@ -175,7 +175,7 @@ function Work({
   teammate: { name, look },
   job,
   outcome,
-  isAsk = false,
+  askedBy,
   isNext = false,
   starting = false,
   missing = '',
@@ -185,8 +185,8 @@ function Work({
   job: string | undefined;
   /** What it came back with. Its conversation can be at other work since. */
   outcome?: Outcome | undefined;
-  /** A message, which its answer takes the place of. */
-  isAsk?: boolean;
+  /** The chat that wrote it a message, which its answer takes the place of. */
+  askedBy?: string | undefined;
   isNext?: boolean;
   starting?: boolean;
   /** Said while there is no chat to tell of. */
@@ -198,20 +198,30 @@ function Work({
   if (!chat) {
     if (starting) status = 'running';
     says = missing;
-  } else if (isNext && status !== 'stopped') {
-    status = 'waiting';
-    says = 'Next in line';
   } else if (outcome === 'failed' || outcome === 'stopped') {
     status = outcome;
     says = outcome === 'failed' ? 'Didn’t finish' : 'Stopped';
-  } else if (isAsk && hasJustStopped && status === 'done') {
+  } else if (isNext) {
+    status = 'waiting';
+    says = 'Next in line';
+  } else if (askedBy && hasJustStopped && status === 'done') {
     status = 'running';
     says = 'Working…';
   } else if (outcome === 'finished' || status === 'done') {
     status = 'done';
     says = 'Answered';
   }
-  return <TeammateLine name={name} look={look} job={job} status={status} says={says} chat={chat} />;
+  return (
+    <TeammateLine
+      name={name}
+      look={look}
+      job={job}
+      status={status}
+      says={says}
+      chat={chat}
+      askedBy={chat?.teammate?.own ? askedBy : undefined}
+    />
+  );
 }
 
 /** An answer is on its way for a few seconds once the teammate rests, and so is the news of a longer job of its own. */

@@ -44,6 +44,8 @@ export interface TeammateMemoryLine {
   where?: string;
 }
 
+/** Who asked a teammate when that was not a chat but Bot, whose own chats come and go. */
+export const BOT_ASKER = 'bot';
 export const TEAMMATE_INSTRUCTIONS_LIMIT = 8_192;
 /** What the user types after @, so it holds no spaces. */
 export const TEAMMATE_NAME = /^[\p{L}\p{N}_-]{1,40}$/u;

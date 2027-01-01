@@ -32,18 +32,14 @@ import {
   type SessionCaller,
 } from './sessionCaller.js';
 import {
+  BOT_ASKER,
   chatStarter,
   nestChats,
   ownTeammateId,
   pullRequestAsk,
   teammateOf,
 } from '@droidex/protocol';
-import {
-  BOT_ASKER,
-  nextTeammateHandoff,
-  TeammateAsks,
-  type AskDelivery,
-} from '../teammates/TeammateAsks.js';
+import { nextTeammateHandoff, TeammateAsks, type AskDelivery } from '../teammates/TeammateAsks.js';
 import type { TeammateChats } from '../teammates/TeammateChats.js';
 import type {
   ChatOrganizationChange,
@@ -115,6 +111,8 @@ export interface SidebarHost extends SidebarRowsHost {
   /** Shows a non-waking teammate answer in that chat's transcript without starting a turn. */
   showReport(appSessionId: string, text: string, touchActivity: boolean): void;
   interrupt(appSessionId: string): Promise<void>;
+  /** Stops the running turn alone, not what the chat set to work. */
+  interruptTurn(appSessionId: string): Promise<void>;
   /** Settles an approval as the user's click in its own chat does; false when the chat did not take it. */
   respondToApproval(
     appSessionId: string,
@@ -626,23 +624,47 @@ export class SidebarSessions {
       throw new Error(`${title} is waiting on the user; tell them instead.`);
     if (status !== 'working') throw new Error(`${title} has no turn running.`);
     this.requireWithinAutonomy(caller, target, title);
-    await this.host.interrupt(target);
+    // A teammate works for other chats too, so a chat ends only what it asked itself.
+    if (ownTeammateId(chat.summary) === undefined || typeof caller !== 'string')
+      await this.host.interrupt(target);
+    else if (!(await this.stopAsked(target, this.isBot(caller) ? BOT_ASKER : caller)))
+      throw new Error(`${title} is not at work for you, so only the user can stop it.`);
     return { sessionId: target, title };
   }
 
   /** A stopped or closed chat starts nothing more, and a teammate takes its helpers with it. */
-  async stopped(id: string): Promise<void> {
+  async stopped(id: string, isClosed = false): Promise<void> {
     this.host.starts.userStopped(id);
     const chat = this.host.summary(id);
     if (!chat?.teammate) return;
-    this.asks.stopped(id);
+    this.asks.stopped(id, isClosed);
     this.reports.drop(id);
     const asker = chatStarter(chat);
     if (asker) this.host.reportsChanged(asker);
-    const helpers = this.host
+    await Promise.all(this.workingFor(id).map((helper) => this.host.interrupt(helper)));
+  }
+
+  /** Stop in the chat that asked a teammate, where what others asked goes on. False when it asked nothing that is open. */
+  async stopAsked(id: string, asker: string): Promise<boolean> {
+    const ended = this.asks.stoppedBy(asker, id);
+    if (!ended) return false;
+    const { endsTurn, helpers } = ended;
+    for (const helper of helpers) this.host.starts.userStopped(helper);
+    await Promise.all([
+      endsTurn && this.host.interruptTurn(id),
+      ...this.workingFor(id)
+        .filter((helper) => helpers.has(helper))
+        .map((helper) => this.host.interrupt(helper)),
+    ]);
+    return true;
+  }
+
+  /** The chats this one started that run now. */
+  private workingFor(id: string): string[] {
+    return this.host
       .listChats()
-      .filter((other) => other.streaming && chatStarter(other) === id);
-    await Promise.all(helpers.map((helper) => this.host.interrupt(helper.appSessionId)));
+      .filter((other) => other.streaming && chatStarter(other) === id)
+      .map(({ appSessionId }) => appSessionId);
   }
 
   /** A removed teammate stops its running turns and helpers and ends every ask for it. */
