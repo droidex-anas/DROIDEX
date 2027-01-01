@@ -169,7 +169,8 @@ function harnessOption({ provider, models, accounts }: Harness): BotHarnessOptio
     models: models.map((model) => ({
       id: model.id,
       displayName: model.displayName,
-      efforts: [...(model.supportedReasoningEfforts ?? [])],
+      // A bot works in turns that end; persistent mode is for a chat the user watches.
+      efforts: (model.supportedReasoningEfforts ?? []).filter((effort) => effort !== 'persistent'),
       ...(model.defaultReasoningEffort && { defaultEffort: model.defaultReasoningEffort }),
     })),
   };

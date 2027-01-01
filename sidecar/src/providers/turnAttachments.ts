@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { ContentBlock, PromptCapabilities } from '@agentclientprotocol/sdk/unstable';
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages/messages.js';
@@ -97,6 +98,39 @@ function withoutLastBlock(prompt: string, open: string, close: string): string {
   return start === -1 ? prompt : prompt.slice(0, start).trimEnd();
 }
 
+// The files a prompt ends with, as the composer lists them (src/lib/composePrompt.ts):
+// "@path @path" in a paragraph of its own.
+const FILES_LINE = /(?<=^|\n\n)@.*$/;
+
+/**
+ * Claude Code ends a bare @path at its first space, so a path with one is quoted.
+ * Words typed after an @ look the same, and only a path names a file that exists.
+ */
+function quoteFilePaths(prompt: string, cwd: string): string {
+  return prompt.replace(FILES_LINE, (line) =>
+    line
+      .split(/ (?=@)/)
+      .map((mention) => {
+        const path = mention.slice(1);
+        return /\s/.test(path) && !path.includes('"') && existsSync(resolve(cwd, path))
+          ? `@"${path}"`
+          : mention;
+      })
+      .join(' '),
+  );
+}
+
+/** Inverse of quoteFilePaths, for a prompt as Claude Code stored it. */
+export function unquoteFilePaths(stored: string): string {
+  const prompt = promptWithoutTurnAttachments(stored);
+  const unquoted = prompt.replace(FILES_LINE, (line) =>
+    line.replace(/(?<=^| )@"([^"]+)"(?= @|$)/g, (mention, path: string) =>
+      /\s/.test(path) ? `@${path}` : mention,
+    ),
+  );
+  return unquoted + stored.slice(prompt.length);
+}
+
 function normalizeNativeImageMime(mimeType: string): NativeImageMediaType | null {
   const normalized = mimeType.trim().toLowerCase().split(';', 1)[0]?.trim() ?? '';
   if (normalized === 'image/jpg') return 'image/jpeg';
@@ -141,9 +175,11 @@ function readNativeBase64Image(att: TurnAttachment): Base64ImageReadResult {
 }
 
 export function buildClaudeUserMessageContent(
-  prompt: string,
+  text: string,
+  cwd: string,
   attachments?: readonly TurnAttachment[],
 ): { content: string | ContentBlockParam[]; notices: string[] } {
+  const prompt = quoteFilePaths(text, cwd);
   if (!attachments || attachments.length === 0) {
     return { content: prompt, notices: [] };
   }

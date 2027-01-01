@@ -63,15 +63,19 @@ export const EFFORT_SLIDER_STYLES = `
   .fill { position: absolute; inset: 0; background: var(--effort-fill, #727272); transform-origin: left center; }
   canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .ticks { position: absolute; inset: 0 calc(6.6 * var(--u)); display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
-  .tick { width: calc(2.8 * var(--u)); height: calc(2.8 * var(--u)); border-radius: 50%; background: var(--effort-tick, #ffffff38); }
+  .tick { width: calc(2.8 * var(--u)); height: calc(2.8 * var(--u)); border-radius: 50%; background: var(--effort-tick, #ffffff38); transition: opacity 180ms ease-out; }
   /* The ultra base is dark in every theme, so the ticks over it are light. */
   .ultra-on .tick { background: #ffffff38; }
+  .control.persistent { cursor: default; }
+  .persistent .tick { opacity: 0; }
   .thumb {
     position: absolute; top: 0; left: 0; width: calc(16 * var(--u)); height: 100%;
     border-radius: calc(5.5 * var(--u)); background: #fff;
     box-shadow: 0 calc(.4 * var(--u)) calc(.7 * var(--u)) #00000016;
     transform-origin: center center; pointer-events: none;
   }
+  .infinity { display: block; width: 100%; height: 100%; color: #4c2889; opacity: 0; }
+  @media (prefers-reduced-motion: reduce) { .tick { transition: none; } }
   @media (forced-colors: active) {
     .panel { border-color: CanvasText; }
     .rail { border: 1px solid CanvasText; }
@@ -104,7 +108,11 @@ export const EFFORT_SLIDER_MARKUP = `
         <canvas aria-hidden="true"></canvas>
         <div class="ticks"></div>
       </div>
-      <div class="thumb" part="thumb"></div>
+      <div class="thumb" part="thumb">
+        <svg class="infinity" viewBox="0 0 16 20" fill="none" aria-hidden="true">
+          <path d="M8 10c-1.2-1.7-2.2-2.4-3.2-2.4a2.4 2.4 0 0 0 0 4.8c1 0 2-.7 3.2-2.4s2.2-2.4 3.2-2.4a2.4 2.4 0 0 1 0 4.8c-1 0-2-.7-3.2-2.4Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+        </svg>
+      </div>
     </div>
   </section>
 `;

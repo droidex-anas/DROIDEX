@@ -33,6 +33,7 @@ import { PROJECT_THREAD_BRIEF_PREFIX } from './projects/projectThreadBrief.js';
 import { autonomyOfClaudeMode } from './providers/claude/claudePermissions.js';
 import { autonomyOfCodexTurn } from './providers/codex/codexApprovals.js';
 import { codexHome } from './providers/codex/codexHarnessProcesses.js';
+import { unquoteFilePaths } from './providers/turnAttachments.js';
 import { readSessionFileHead } from './sessionFileHead.js';
 import type { StoredMessageLine } from './sessionTranscriptParser.js';
 import { openCodeDataRoots } from './usage/OpenCodeIngest.js';
@@ -726,7 +727,7 @@ function isClaudeNonHumanUserRecord(record: Record<string, unknown>): boolean {
 
 function extractClaudeUserText(content: unknown): string {
   if (typeof content === 'string') {
-    const trimmed = content.trim();
+    const trimmed = unquoteFilePaths(content.trim());
     return isClaudeUserPromptText(trimmed) ? trimmed : '';
   }
   if (!Array.isArray(content)) return '';
@@ -734,7 +735,7 @@ function extractClaudeUserText(content: unknown): string {
   for (const item of content) {
     const block = objectValue(item);
     if (block?.type === 'text') {
-      const text = stringValue(block.text)?.trim();
+      const text = unquoteFilePaths(stringValue(block.text)?.trim() ?? '');
       if (text && isClaudeUserPromptText(text)) parts.push(text);
     }
   }
@@ -830,7 +831,7 @@ function extractOversizedClaudeHeadPrompt(line: string): { cwd?: string; text?: 
 
   return {
     ...(cwd ? { cwd } : {}),
-    ...(text && isClaudeUserPromptText(text) ? { text } : {}),
+    ...(text && isClaudeUserPromptText(text) ? { text: unquoteFilePaths(text) } : {}),
   };
 }
 
@@ -1030,7 +1031,7 @@ function convertClaudeUserBlocks(
   let firstPromptText: string | undefined;
   if (typeof content === 'string') {
     if (isToolResultRecord) return { blocks };
-    const trimmed = content.trim();
+    const trimmed = unquoteFilePaths(content.trim());
     if (isClaudeUserPromptText(trimmed)) {
       firstPromptText = trimmed;
       blocks.push({ type: 'text', text: trimmed });
@@ -1045,7 +1046,7 @@ function convertClaudeUserBlocks(
     const btype = stringValue(block.type);
     if (btype === 'text') {
       if (isToolResultRecord) continue;
-      const text = stringValue(block.text)?.trim();
+      const text = unquoteFilePaths(stringValue(block.text)?.trim() ?? '');
       if (text && isClaudeUserPromptText(text)) {
         firstPromptText ??= text;
         blocks.push({ type: 'text', text });

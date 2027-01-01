@@ -7,6 +7,7 @@ import {
   reasoningAfterModelSwitch,
   reasoningForModelSwitch,
 } from '../lib/reasoningEffort';
+import { rememberReplacedLevel, replacedLevel } from '../lib/persistentMode';
 import { displayedModelSettings, type PendingModelSettings } from '../lib/pendingModelSettings';
 import { updateSessionSettings, listModels, refreshProviders } from '../lib/commands';
 import { effectiveProvider } from '../features/providers/providerDraft';
@@ -146,6 +147,22 @@ export default function useModelPicker({
     [cfg.modelId, saveDefault, scopedAppSessionId, updateSession],
   );
 
+  // Persistent mode stands where the level would, so the level it replaced is
+  // what the slider keeps and what turning it off sets again.
+  const persistentMode = effReasoning === 'persistent';
+  const levelScope = scopedAppSessionId ?? state.provider;
+  const level = persistentMode
+    ? replacedLevel([levelScope, state.provider], activeModel)
+    : (effReasoning ?? activeModel?.defaultReasoningEffort);
+  const setPersistentMode = useCallback(
+    (next: boolean) => {
+      if (next && level) rememberReplacedLevel(levelScope, level);
+      const reasoning = next ? 'persistent' : level;
+      if (reasoning) updateReasoning(reasoning);
+    },
+    [level, levelScope, updateReasoning],
+  );
+
   const updateModel = useCallback(
     (modelId: string) => {
       // Snap only an explicit effort, as part of the same user-requested update.
@@ -195,7 +212,9 @@ export default function useModelPicker({
     selectedRowId,
     defaultModelId: defaultModel?.id,
     activeModel,
-    effReasoning,
+    level,
+    persistentMode,
+    setPersistentMode,
     ultracode,
     setUltracode,
     fastMode,

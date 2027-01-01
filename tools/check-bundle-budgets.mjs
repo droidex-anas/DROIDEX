@@ -4,11 +4,11 @@ import { join } from 'node:path';
 // A raise states here what was measured and why the bytes belong in the first
 // load, replacing the reason it supersedes. Move code to a lazy chunk first.
 const BUDGETS = {
-  // Measured 1_592_308 on 2026-12-31 (+322 bytes over 1_591_986 on main) for
-  // reading the default new-chat worktree mode in the sidebar, tabs, and
-  // StartInBar. The entry holds what the shell, sidebar, composer and
-  // transcript paint at first frame.
-  initialRendererJsBytes: 1_593_000,
+  // Measured 1_592_149 on 2026-12-31, 170 of it for how the sidebar, composer
+  // chip and side chats read Codex's persistent mode; its switch and slider are
+  // lazy. The entry holds what the shell, sidebar, composer and transcript paint
+  // at first frame.
+  initialRendererJsBytes: 1_596_000,
   // Measured 126_442 on 2026-12-25. Tailwind puts the utilities of every screen
   // in this one stylesheet, however lazily the screen's code loads.
   initialCssBytes: 128_000,

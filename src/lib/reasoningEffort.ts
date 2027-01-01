@@ -10,6 +10,7 @@ const REASONING_EFFORTS: Readonly<Record<ReasoningEffort, true>> = {
   xhigh: true,
   max: true,
   ultra: true,
+  persistent: true,
   dynamic: true,
 };
 
@@ -19,6 +20,11 @@ export function isReasoningEffort(value: unknown): value is ReasoningEffort {
 
 /** An effort or a voice as a settings list names it. */
 export const capitalize = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
+
+/** The efforts that change how a chat works, not only how hard it thinks: they take the ultra colour. */
+export function hasUltraColor(effort: ReasoningEffort | undefined): boolean {
+  return effort === 'ultra' || effort === 'persistent';
+}
 
 function turnsReasoningOff(effort: ReasoningEffort): boolean {
   return effort === 'none' || effort === 'off';
