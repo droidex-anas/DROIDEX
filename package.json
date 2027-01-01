@@ -82,6 +82,7 @@
     "remote:deploy": "npx --yes vercel@69 deploy --prod --local-config remote-web/vercel.json",
     "remote:typecheck": "node node_modules/@typescript/native/bin/tsc -p remote-web/tsconfig.json",
     "remote:build": "npm run remote:typecheck && vite build --config remote-web/vite.config.ts",
+    "link": "node --import tsx tools/link.ts",
     "relay:typecheck": "node node_modules/@typescript/native/bin/tsc -p relay/tsconfig.json --noEmit",
     "relay:deploy": "npx --yes wrangler@4 deploy --config relay/wrangler.jsonc"
   },

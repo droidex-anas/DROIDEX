@@ -369,8 +369,8 @@ export class LinkNode {
       throw new Error(`No pending join request for "${nameOrId}". Ask that computer to join first.`);
     }
     await this.pcList.addPc(pending.pc);
-    const link = await this.getOrDialLink(pending.pc.id);
-    await this.syncOverLink(link);
+    await this.getOrDialLink(pending.pc.id);
+    await this.syncAllConnected();
     return pending.pc;
   }
 
