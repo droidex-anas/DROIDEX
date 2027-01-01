@@ -73,7 +73,8 @@ function createDiagnostics(options) {
         ...transport,
         send: async (envelope) => {
           // Sentry keeps it on disk and tries again once diagnostics are on.
-          if (!isInitialized) throw new Error('Automatic diagnostics are off.');
+          if (!(await automaticDiagnosticsPreference()).enabled)
+            throw new Error('Automatic diagnostics are off.');
           const { installationId: userId, pcId } = await options.identity.current();
           identifyEnvelope(envelope, userId, pcId);
           const response = await transport.send(envelope);
