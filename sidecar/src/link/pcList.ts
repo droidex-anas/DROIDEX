@@ -58,7 +58,10 @@ function entryCounts(state: LinkState, pc: ListedPc): boolean {
 /** A removal that came through a removed computer does not count against the PC that removed it. */
 function removalCounts(state: LinkState, entry: RemovedPc): boolean {
   if (!mayVouch(state, entry.removedBy)) return false;
-  return !(entry.via ?? []).some((id) => removalOf(state, id)?.removedBy === entry.id);
+  return !(entry.via ?? []).some((id) => {
+    const removal = removalOf(state, id);
+    return Boolean(removal && (removal.removedBy === entry.id || removal.via?.includes(entry.id)));
+  });
 }
 
 const removalTainted = (state: LinkState, entry: RemovedPc) =>
@@ -273,9 +276,7 @@ export class PcList {
       }
       const signer = before.added.find((p) => p.id === old.removedBy);
       const chain = signer ? [...lineage(before, signer), signer.id] : [old.removedBy];
-      const via = [...new Set([...(old.via ?? []), ...chain])].filter(
-        (id) => id !== draft.ownId && id !== old.id,
-      );
+      const via = [...new Set([...(old.via ?? []), ...chain])].filter((id) => id !== draft.ownId);
       if (via.length <= MAX_VIA)
         nextRemoved.push(await this.signRemoved(old.id, old.removedAt, via));
     }
