@@ -141,14 +141,14 @@ export interface ParsedJoinLink {
 
 const textEncoder = new TextEncoder();
 
-export function utf8ByteLength(value: string): number {
+export function linkByteLength(value: string): number {
   return textEncoder.encode(value).byteLength;
 }
 
 export function assertMessageSize(value: unknown, maxBytes = LINK_MAX_MESSAGE_BYTES): string {
   const encoded = JSON.stringify(value);
-  if (utf8ByteLength(encoded) > maxBytes) {
-    throw new Error(`Message exceeds the ${Math.round(maxBytes / 1024)} KiB link limit.`);
+  if (linkByteLength(encoded) > maxBytes) {
+    throw new Error(`Message exceeds the ${String(Math.round(maxBytes / 1024))} KiB link limit.`);
   }
   return encoded;
 }
@@ -223,30 +223,24 @@ export function parsePcAddEntry(value: unknown): PcAddEntry {
   };
 }
 
+function requirePattern(value: unknown, pattern: RegExp, message: string): string {
+  if (typeof value !== 'string' || !pattern.test(value)) throw new Error(message);
+  return value;
+}
+
+function requireTimestamp(value: unknown, message: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new Error(message);
+  return value;
+}
+
 export function parsePcRemoveEntry(value: unknown): PcRemoveEntry {
   if (!isRecord(value) || value.type !== 'remove') throw new Error('Invalid remove entry.');
-  if (typeof value.targetId !== 'string' || !PC_ID_PATTERN.test(value.targetId)) {
-    throw new Error('Invalid targetId.');
-  }
-  if (
-    typeof value.removedAt !== 'number' ||
-    !Number.isFinite(value.removedAt) ||
-    value.removedAt < 0
-  ) {
-    throw new Error('Invalid removedAt timestamp.');
-  }
-  if (typeof value.removedBy !== 'string' || !PC_ID_PATTERN.test(value.removedBy)) {
-    throw new Error('Invalid removedBy id.');
-  }
-  if (typeof value.signature !== 'string' || !SIGNATURE_PATTERN.test(value.signature)) {
-    throw new Error('Invalid remove entry signature.');
-  }
   return {
     type: 'remove',
-    targetId: value.targetId,
-    removedAt: value.removedAt,
-    removedBy: value.removedBy,
-    signature: value.signature,
+    targetId: requirePattern(value.targetId, PC_ID_PATTERN, 'Invalid targetId.'),
+    removedAt: requireTimestamp(value.removedAt, 'Invalid removedAt timestamp.'),
+    removedBy: requirePattern(value.removedBy, PC_ID_PATTERN, 'Invalid removedBy id.'),
+    signature: requirePattern(value.signature, SIGNATURE_PATTERN, 'Invalid remove entry signature.'),
   };
 }
 
@@ -301,77 +295,72 @@ export function parseListSyncInput(value: unknown): ListSyncInput {
   return value.mayControl === undefined ? { list } : { list, mayControl: value.mayControl };
 }
 
+function parseHello(value: Record<string, unknown>): LinkHelloMessage {
+  const hello: LinkHelloMessage = {
+    type: 'hello',
+    pc: parsePcInfo(value.pc),
+    signature: requirePattern(value.signature, SIGNATURE_PATTERN, 'Invalid hello signature.'),
+  };
+  if (value.joinSecret !== undefined) {
+    hello.joinSecret = requirePattern(value.joinSecret, LINK_SECRET_PATTERN, 'Invalid join secret.');
+  }
+  return hello;
+}
+
+function parseWelcome(value: Record<string, unknown>): LinkWelcomeMessage {
+  if (!isPcKind(value.as)) throw new Error('Invalid welcome kind.');
+  if (typeof value.mayControl !== 'boolean') throw new Error('Invalid welcome mayControl.');
+  return {
+    type: 'welcome',
+    pc: parsePcInfo(value.pc),
+    as: value.as,
+    list: parseSignedPcList(value.list),
+    mayControl: value.mayControl,
+  };
+}
+
+function parseResult(value: Record<string, unknown>): LinkResultMessage {
+  const id = requirePattern(value.id, LINK_CALL_ID_PATTERN, 'Invalid result call id.');
+  if (value.ok === true) return { type: 'result', id, ok: true, value: value.value };
+  if (value.ok === false && typeof value.error === 'string') {
+    return { type: 'result', id, ok: false, error: value.error.slice(0, 1000) };
+  }
+  throw new Error('Invalid result message.');
+}
+
+function parseCall(value: Record<string, unknown>): LinkCallMessage {
+  const id = requirePattern(value.id, LINK_CALL_ID_PATTERN, 'Invalid call id.');
+  if (typeof value.method !== 'string' || value.method.length === 0 || value.method.length > 80) {
+    throw new Error('Invalid call method.');
+  }
+  return { type: 'call', id, method: value.method, args: value.args };
+}
+
+function parsePending(value: Record<string, unknown>): LinkPendingMessage {
+  if (typeof value.message !== 'string' || value.message.length > 500) {
+    throw new Error('Invalid pending message.');
+  }
+  return { type: 'pending', pc: parsePcInfo(value.pc), message: value.message };
+}
+
+const WIRE_PARSERS: Record<string, (value: Record<string, unknown>) => LinkWireMessage> = {
+  hello: parseHello,
+  welcome: parseWelcome,
+  pending: parsePending,
+  call: parseCall,
+  progress: (value) => ({
+    type: 'progress',
+    id: requirePattern(value.id, LINK_CALL_ID_PATTERN, 'Invalid progress call id.'),
+    value: value.value,
+  }),
+  result: parseResult,
+};
+
 export function parseLinkWireMessage(value: unknown): LinkWireMessage {
   if (!isRecord(value) || typeof value.type !== 'string') {
     throw new Error('Invalid link message.');
   }
-  switch (value.type) {
-    case 'hello': {
-      if (typeof value.signature !== 'string' || !SIGNATURE_PATTERN.test(value.signature)) {
-        throw new Error('Invalid hello signature.');
-      }
-      if (
-        value.joinSecret !== undefined &&
-        (typeof value.joinSecret !== 'string' || !LINK_SECRET_PATTERN.test(value.joinSecret))
-      ) {
-        throw new Error('Invalid join secret.');
-      }
-      return {
-        type: 'hello',
-        pc: parsePcInfo(value.pc),
-        signature: value.signature,
-        ...(value.joinSecret ? { joinSecret: value.joinSecret } : {}),
-      };
-    }
-    case 'welcome': {
-      if (!isPcKind(value.as)) throw new Error('Invalid welcome kind.');
-      if (typeof value.mayControl !== 'boolean') throw new Error('Invalid welcome mayControl.');
-      return {
-        type: 'welcome',
-        pc: parsePcInfo(value.pc),
-        as: value.as,
-        list: parseSignedPcList(value.list),
-        mayControl: value.mayControl,
-      };
-    }
-    case 'pending': {
-      if (typeof value.message !== 'string' || value.message.length > 500) {
-        throw new Error('Invalid pending message.');
-      }
-      return {
-        type: 'pending',
-        pc: parsePcInfo(value.pc),
-        message: value.message,
-      };
-    }
-    case 'call': {
-      if (typeof value.id !== 'string' || !LINK_CALL_ID_PATTERN.test(value.id)) {
-        throw new Error('Invalid call id.');
-      }
-      if (typeof value.method !== 'string' || value.method.length === 0 || value.method.length > 80) {
-        throw new Error('Invalid call method.');
-      }
-      return { type: 'call', id: value.id, method: value.method, args: value.args };
-    }
-    case 'progress': {
-      if (typeof value.id !== 'string' || !LINK_CALL_ID_PATTERN.test(value.id)) {
-        throw new Error('Invalid progress call id.');
-      }
-      return { type: 'progress', id: value.id, value: value.value };
-    }
-    case 'result': {
-      if (typeof value.id !== 'string' || !LINK_CALL_ID_PATTERN.test(value.id)) {
-        throw new Error('Invalid result call id.');
-      }
-      if (value.ok === true) {
-        return { type: 'result', id: value.id, ok: true, value: value.value };
-      }
-      if (value.ok === false && typeof value.error === 'string') {
-        return { type: 'result', id: value.id, ok: false, error: value.error.slice(0, 1000) };
-      }
-      throw new Error('Invalid result message.');
-    }
-    default:
-      throw new Error(`Unknown link message type: ${value.type}`);
-  }
+  const parser = Object.hasOwn(WIRE_PARSERS, value.type) ? WIRE_PARSERS[value.type] : undefined;
+  if (!parser) throw new Error(`Unknown link message type: ${value.type}`);
+  return parser(value);
 }

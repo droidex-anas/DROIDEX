@@ -45,11 +45,39 @@ export async function pcAddressFromKey(key: JsonWebKey): Promise<string> {
 }
 
 export function addEntryProof(entry: Omit<PcAddEntry, 'signature'>): string {
-  return `droidex-link:add:1|${entry.id}|${entry.address}|${entry.kind}|${entry.name}|${entry.addedAt}|${entry.addedBy}|P-256:${entry.key.x}:${entry.key.y}`;
+  return `droidex-link:add:1|${entry.id}|${entry.address}|${entry.kind}|${entry.name}|${String(entry.addedAt)}|${entry.addedBy}|P-256:${entry.key.x}:${entry.key.y}`;
 }
 
 export function removeEntryProof(entry: Omit<PcRemoveEntry, 'signature'>): string {
-  return `droidex-link:remove:1|${entry.targetId}|${entry.removedAt}|${entry.removedBy}`;
+  return `droidex-link:remove:1|${entry.targetId}|${String(entry.removedAt)}|${entry.removedBy}`;
+}
+
+function parseBoolRecord(value: unknown): Record<string, boolean> {
+  if (!isRecord(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(([, v]) => typeof v === 'boolean'),
+  ) as Record<string, boolean>;
+}
+
+function parseStoredState(raw: string, fallbackName: string): StoredState {
+  const parsed: unknown = JSON.parse(raw);
+  if (!isRecord(parsed) || parsed.version !== 1 || !isRecord(parsed.privateKey)) {
+    throw new Error('Saved PC list data is corrupted.');
+  }
+  return {
+    version: 1,
+    privateKey: parsed.privateKey,
+    name: typeof parsed.name === 'string' ? parsePcName(parsed.name) : fallbackName,
+    kind: parsed.kind === 'worker' ? 'worker' : 'computer',
+    adds: Array.isArray(parsed.adds) ? parsed.adds.map(parsePcAddEntry) : [],
+    removes: Array.isArray(parsed.removes) ? parsed.removes.map(parsePcRemoveEntry) : [],
+    mayControl: parseBoolRecord(parsed.mayControl),
+    remoteMayControl: parseBoolRecord(parsed.remoteMayControl),
+    anchorIds: Array.isArray(parsed.anchorIds)
+      ? parsed.anchorIds.filter((x): x is string => typeof x === 'string')
+      : [],
+    pendingInviter: parsed.pendingInviter ? parsePcInfo(parsed.pendingInviter) : undefined,
+  };
 }
 
 async function verifyKeyMatchesInfo(info: Pick<PcInfo, 'id' | 'key' | 'address'>): Promise<boolean> {
@@ -62,6 +90,59 @@ async function verifyKeyMatchesInfo(info: Pick<PcInfo, 'id' | 'key' | 'address'>
   }
 }
 
+async function collectValidKeys(
+  me: PcInfo,
+  adds: readonly PcAddEntry[],
+): Promise<{ keysById: Map<string, PublicJwk>; validAdds: PcAddEntry[] }> {
+  const keysById = new Map<string, PublicJwk>([[me.id, me.key]]);
+  const validAdds: PcAddEntry[] = [];
+  for (const add of adds) {
+    if (await verifyKeyMatchesInfo(add)) {
+      keysById.set(add.id, add.key);
+      validAdds.push(add);
+    }
+  }
+  return { keysById, validAdds };
+}
+
+function resolveTrustGraph(
+  me: PcInfo,
+  anchorIds: ReadonlySet<string>,
+  verifiedAdds: readonly PcAddEntry[],
+  verifiedRemoves: readonly PcRemoveEntry[],
+): { trusted: Set<string>; removed: Set<string> } {
+  const removed = new Set<string>();
+  if (me.kind === 'computer') {
+    for (const rem of verifiedRemoves) {
+      if (rem.removedBy === me.id && rem.targetId !== me.id) removed.add(rem.targetId);
+    }
+  }
+  let trusted = new Set<string>();
+  for (;;) {
+    trusted = new Set<string>(
+      me.kind === 'computer' ? [me.id] : [...anchorIds].filter((id) => !removed.has(id)),
+    );
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const add of verifiedAdds) {
+        if (add.kind === 'computer' && !removed.has(add.id) && trusted.has(add.addedBy) && !trusted.has(add.id)) {
+          trusted.add(add.id);
+          grew = true;
+        }
+      }
+    }
+    let foundRemoval = false;
+    for (const rem of verifiedRemoves) {
+      if (trusted.has(rem.removedBy) && rem.targetId !== me.id && !removed.has(rem.targetId)) {
+        removed.add(rem.targetId);
+        foundRemoval = true;
+      }
+    }
+    if (!foundRemoval) return { trusted, removed };
+  }
+}
+
 export class PcList {
   readonly identity: Identity;
   readonly me: PcInfo;
@@ -69,8 +150,8 @@ export class PcList {
   private readonly storage: PcListStorage;
   private adds: PcAddEntry[] = [];
   private removes: PcRemoveEntry[] = [];
-  private mayControlMap: Record<string, boolean> = {};
-  private remoteMayControlMap: Record<string, boolean> = {};
+  private mayControlMap = new Map<string, boolean>();
+  private remoteMayControlMap = new Map<string, boolean>();
   private anchorIds = new Set<string>();
   private pendingInviterValue: PcInfo | undefined;
 
@@ -102,33 +183,8 @@ export class PcList {
     let stored: StoredState | null = null;
 
     if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (!isRecord(parsed) || parsed.version !== 1 || !isRecord(parsed.privateKey)) {
-        throw new Error('Saved PC list data is corrupted.');
-      }
-      privateKeyJwk = parsed.privateKey as JsonWebKey;
-      stored = {
-        version: 1,
-        privateKey: privateKeyJwk,
-        name: typeof parsed.name === 'string' ? parsePcName(parsed.name) : cleanName,
-        kind: parsed.kind === 'worker' ? 'worker' : 'computer',
-        adds: Array.isArray(parsed.adds) ? parsed.adds.map(parsePcAddEntry) : [],
-        removes: Array.isArray(parsed.removes) ? parsed.removes.map(parsePcRemoveEntry) : [],
-        mayControl: isRecord(parsed.mayControl)
-          ? Object.fromEntries(
-              Object.entries(parsed.mayControl).filter(([, v]) => typeof v === 'boolean'),
-            ) as Record<string, boolean>
-          : {},
-        remoteMayControl: isRecord(parsed.remoteMayControl)
-          ? Object.fromEntries(
-              Object.entries(parsed.remoteMayControl).filter(([, v]) => typeof v === 'boolean'),
-            ) as Record<string, boolean>
-          : {},
-        anchorIds: Array.isArray(parsed.anchorIds)
-          ? parsed.anchorIds.filter((x): x is string => typeof x === 'string')
-          : [],
-        pendingInviter: parsed.pendingInviter ? parsePcInfo(parsed.pendingInviter) : undefined,
-      };
+      stored = parseStoredState(raw, cleanName);
+      privateKeyJwk = stored.privateKey;
     } else {
       const generated = await crypto.subtle.generateKey(
         { name: 'ECDSA', namedCurve: 'P-256' },
@@ -158,8 +214,8 @@ export class PcList {
     if (stored) {
       list.adds = stored.adds;
       list.removes = stored.removes;
-      list.mayControlMap = stored.mayControl;
-      list.remoteMayControlMap = stored.remoteMayControl;
+      list.mayControlMap = new Map(Object.entries(stored.mayControl));
+      list.remoteMayControlMap = new Map(Object.entries(stored.remoteMayControl));
       list.anchorIds = new Set(stored.anchorIds);
       list.pendingInviterValue = stored.pendingInviter;
     }
@@ -210,14 +266,14 @@ export class PcList {
   mayControl(fromId: string): boolean {
     const peer = this.activeById.get(fromId);
     if (!peer || peer.kind !== 'computer') return false;
-    return this.mayControlMap[fromId] ?? true;
+    return this.mayControlMap.get(fromId) ?? true;
   }
 
   remoteMayControl(targetId: string): boolean {
     const peer = this.activeById.get(targetId);
     if (!peer) return false;
     if (peer.kind === 'worker') return true;
-    return this.remoteMayControlMap[targetId] ?? true;
+    return this.remoteMayControlMap.get(targetId) ?? true;
   }
 
   async setMayControl(targetId: string, enabled: boolean): Promise<void> {
@@ -229,8 +285,8 @@ export class PcList {
     if (peer.kind !== 'computer') {
       throw new Error(`${peer.name} is a worker and can never control this computer.`);
     }
-    if (this.mayControlMap[targetId] === enabled) return;
-    this.mayControlMap[targetId] = enabled;
+    if (this.mayControlMap.get(targetId) === enabled) return;
+    this.mayControlMap.set(targetId, enabled);
     await this.persist();
   }
 
@@ -277,8 +333,8 @@ export class PcList {
     for (const pc of toResign) {
       this.upsertAdd(await this.signAdd(pc));
     }
-    delete this.mayControlMap[targetId];
-    delete this.remoteMayControlMap[targetId];
+    this.mayControlMap.delete(targetId);
+    this.remoteMayControlMap.delete(targetId);
     await this.recompute();
     await this.persist();
     return entry;
@@ -331,46 +387,40 @@ export class PcList {
     return this.mergeEntries(remote, fromId, peerMayControl);
   }
 
+  private async verifyEntry(
+    entry: PcAddEntry | PcRemoveEntry,
+    keysById: ReadonlyMap<string, PublicJwk>,
+  ): Promise<boolean> {
+    const signerId = entry.type === 'add' ? entry.addedBy : entry.removedBy;
+    const signerKey = keysById.get(signerId);
+    if (!signerKey) return false;
+    const proof = entry.type === 'add' ? addEntryProof(entry) : removeEntryProof(entry);
+    return verifyIdentity(signerKey, proof, entry.signature).catch(() => false);
+  }
+
   private async mergeEntries(
     remote: SignedPcList,
     fromId: string,
     peerMayControl?: boolean,
   ): Promise<boolean> {
     let changed = false;
-    if (peerMayControl !== undefined && this.remoteMayControlMap[fromId] !== peerMayControl) {
-      this.remoteMayControlMap[fromId] = peerMayControl;
+    if (peerMayControl !== undefined && this.remoteMayControlMap.get(fromId) !== peerMayControl) {
+      this.remoteMayControlMap.set(fromId, peerMayControl);
       changed = true;
     }
 
-    const candidateAdds = [...this.adds, ...remote.adds];
-    const keysById = new Map<string, PublicJwk>([[this.me.id, this.me.key]]);
-    for (const add of candidateAdds) {
-      if (await verifyKeyMatchesInfo(add)) {
-        keysById.set(add.id, add.key);
-      }
-    }
-
+    const { keysById } = await collectValidKeys(this.me, [...this.adds, ...remote.adds]);
     for (const add of remote.adds) {
       if (this.adds.length + this.removes.length >= LINK_MAX_LIST_ENTRIES) break;
-      if (!(await verifyKeyMatchesInfo(add))) continue;
-      const signerKey = keysById.get(add.addedBy);
-      if (!signerKey) continue;
-      const ok = await verifyIdentity(signerKey, addEntryProof(add), add.signature).catch(
-        () => false,
-      );
-      if (!ok) continue;
-      if (this.upsertAdd(add)) changed = true;
+      if ((await verifyKeyMatchesInfo(add)) && (await this.verifyEntry(add, keysById))) {
+        if (this.upsertAdd(add)) changed = true;
+      }
     }
-
     for (const rem of remote.removes) {
       if (this.adds.length + this.removes.length >= LINK_MAX_LIST_ENTRIES) break;
-      const signerKey = keysById.get(rem.removedBy);
-      if (!signerKey) continue;
-      const ok = await verifyIdentity(signerKey, removeEntryProof(rem), rem.signature).catch(
-        () => false,
-      );
-      if (!ok) continue;
-      if (this.upsertRemove(rem)) changed = true;
+      if (await this.verifyEntry(rem, keysById)) {
+        if (this.upsertRemove(rem)) changed = true;
+      }
     }
 
     await this.recompute();
@@ -379,83 +429,28 @@ export class PcList {
   }
 
   private async recompute(): Promise<void> {
-    const keysById = new Map<string, PublicJwk>([[this.me.id, this.me.key]]);
-    const validAdds: PcAddEntry[] = [];
-    for (const add of this.adds) {
-      if (await verifyKeyMatchesInfo(add)) {
-        keysById.set(add.id, add.key);
-        validAdds.push(add);
-      }
-    }
-
+    const { keysById, validAdds } = await collectValidKeys(this.me, this.adds);
     const verifiedAdds: PcAddEntry[] = [];
     for (const add of validAdds) {
-      const signerKey = keysById.get(add.addedBy);
-      if (!signerKey) continue;
-      if (await verifyIdentity(signerKey, addEntryProof(add), add.signature).catch(() => false)) {
-        verifiedAdds.push(add);
-      }
+      if (await this.verifyEntry(add, keysById)) verifiedAdds.push(add);
     }
-
     const verifiedRemoves: PcRemoveEntry[] = [];
     for (const rem of this.removes) {
-      const signerKey = keysById.get(rem.removedBy);
-      if (!signerKey) continue;
-      if (await verifyIdentity(signerKey, removeEntryProof(rem), rem.signature).catch(() => false)) {
-        verifiedRemoves.push(rem);
-      }
+      if (await this.verifyEntry(rem, keysById)) verifiedRemoves.push(rem);
     }
 
-    const removed = new Set<string>();
-    if (this.me.kind === 'computer') {
-      for (const rem of verifiedRemoves) {
-        if (rem.removedBy === this.me.id && rem.targetId !== this.me.id) {
-          removed.add(rem.targetId);
-        }
-      }
-    }
-
-    let trusted = new Set<string>();
-    for (;;) {
-      trusted = new Set<string>(
-        this.me.kind === 'computer'
-          ? [this.me.id]
-          : [...this.anchorIds].filter((id) => !removed.has(id)),
-      );
-      let grew = true;
-      while (grew) {
-        grew = false;
-        for (const add of verifiedAdds) {
-          if (
-            add.kind === 'computer' &&
-            !removed.has(add.id) &&
-            trusted.has(add.addedBy) &&
-            !trusted.has(add.id)
-          ) {
-            trusted.add(add.id);
-            grew = true;
-          }
-        }
-      }
-
-      let foundRemoval = false;
-      for (const rem of verifiedRemoves) {
-        if (trusted.has(rem.removedBy) && rem.targetId !== this.me.id && !removed.has(rem.targetId)) {
-          removed.add(rem.targetId);
-          foundRemoval = true;
-        }
-      }
-      if (!foundRemoval) break;
-    }
-
+    const { trusted, removed } = resolveTrustGraph(
+      this.me,
+      this.anchorIds,
+      verifiedAdds,
+      verifiedRemoves,
+    );
+    const isWorker = this.me.kind === 'worker';
     const active = new Map<string, PcInfo>();
-    if (this.me.kind === 'computer') active.set(this.me.id, this.me);
+    if (!isWorker) active.set(this.me.id, this.me);
     for (const add of verifiedAdds) {
-      if (removed.has(add.id)) continue;
-      if (this.me.kind === 'worker' && add.kind !== 'computer') continue;
-      const isTrustedAdd =
-        trusted.has(add.addedBy) || (this.me.kind === 'worker' && this.anchorIds.has(add.id));
-      if (!isTrustedAdd) continue;
+      if (removed.has(add.id) || (isWorker && add.kind !== 'computer')) continue;
+      if (!trusted.has(add.addedBy) && !(isWorker && this.anchorIds.has(add.id))) continue;
       active.set(add.id, {
         id: add.id,
         key: add.key,
@@ -468,9 +463,8 @@ export class PcList {
     this.trustedComputers = trusted;
     this.removedIds = removed;
     this.activeById = active;
-    // Prune entries that are no longer signed by any trusted computer (except worker anchors).
     this.adds = verifiedAdds.filter(
-      (a) => trusted.has(a.addedBy) || (this.me.kind === 'worker' && this.anchorIds.has(a.id)),
+      (a) => trusted.has(a.addedBy) || (isWorker && this.anchorIds.has(a.id)),
     );
     this.removes = verifiedRemoves.filter((r) => trusted.has(r.removedBy));
   }
@@ -543,10 +537,10 @@ export class PcList {
       kind: this.me.kind,
       adds: this.adds,
       removes: this.removes,
-      mayControl: this.mayControlMap,
-      remoteMayControl: this.remoteMayControlMap,
+      mayControl: Object.fromEntries(this.mayControlMap),
+      remoteMayControl: Object.fromEntries(this.remoteMayControlMap),
       anchorIds: [...this.anchorIds],
-      ...(this.pendingInviterValue ? { pendingInviter: this.pendingInviterValue } : {}),
+      pendingInviter: this.pendingInviterValue,
     };
     await this.storage.save(JSON.stringify(state));
   }

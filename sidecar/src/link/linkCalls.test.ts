@@ -78,8 +78,7 @@ describe('LINK_CALLS table', () => {
       'test.once': {
         from: ['computer'],
         requiresControl: true,
-        parse: (input) => input,
-        run: async () => ({ count: ++runs }),
+        run: () => Promise.resolve({ count: ++runs }),
       },
     };
     const onceDispatcher = new CallDispatcher(mac, customCalls);

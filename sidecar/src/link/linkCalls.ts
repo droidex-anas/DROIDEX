@@ -20,15 +20,27 @@ export interface LinkCallContext {
   progress: (value: unknown) => void;
 }
 
-export interface LinkCallDef<Input = unknown, Output = unknown> {
+export interface LinkCallDef {
   readonly from: readonly PcKind[];
   readonly requiresControl: boolean;
-  readonly parse: (input: unknown) => Input;
-  readonly run: (input: Input, ctx: LinkCallContext) => Promise<Output>;
+  readonly run: (rawInput: unknown, ctx: LinkCallContext) => Promise<unknown>;
 }
 
-async function runPing(_input: PingInput, ctx: LinkCallContext): Promise<PingOutput> {
-  return { pong: true, at: Date.now(), from: ctx.pcList.me.name };
+export function defineLinkCall<Input, Output>(spec: {
+  from: readonly PcKind[];
+  requiresControl: boolean;
+  parse: (input: unknown) => Input;
+  run: (input: Input, ctx: LinkCallContext) => Promise<Output>;
+}): LinkCallDef {
+  return {
+    from: spec.from,
+    requiresControl: spec.requiresControl,
+    run: (rawInput, ctx) => spec.run(spec.parse(rawInput), ctx),
+  };
+}
+
+function runPing(_input: PingInput, ctx: LinkCallContext): Promise<PingOutput> {
+  return Promise.resolve({ pong: true, at: Date.now(), from: ctx.pcList.me.name });
 }
 
 async function runListSync(input: ListSyncInput, ctx: LinkCallContext): Promise<ListSyncOutput> {
@@ -43,19 +55,19 @@ async function runListSync(input: ListSyncInput, ctx: LinkCallContext): Promise<
  * Single table of calls accepted over a PC link.
  * Everything not listed here (including all REMOTE_DESKTOP_METHODS) is refused.
  */
-export const LINK_CALLS: Readonly<Record<string, LinkCallDef<any, any>>> = Object.freeze({
-  ping: {
+export const LINK_CALLS: Readonly<Record<string, LinkCallDef>> = Object.freeze({
+  ping: defineLinkCall({
     from: ['computer'],
     requiresControl: true,
     parse: parsePingInput,
     run: runPing,
-  } satisfies LinkCallDef<PingInput, PingOutput>,
-  'list.sync': {
+  }),
+  'list.sync': defineLinkCall({
     from: ['computer'],
     requiresControl: false,
     parse: parseListSyncInput,
     run: runListSync,
-  } satisfies LinkCallDef<ListSyncInput, ListSyncOutput>,
+  }),
 });
 
 type SeenCall =
@@ -74,7 +86,7 @@ export class CallDispatcher {
 
   constructor(
     private readonly pcList: PcList,
-    private readonly calls: Readonly<Record<string, LinkCallDef<any, any>>> = LINK_CALLS,
+    private readonly calls: Readonly<Record<string, LinkCallDef>> = LINK_CALLS,
   ) {}
 
   async dispatch(
@@ -119,10 +131,9 @@ export class CallDispatcher {
       throw new Error(existing.error);
     }
 
-    const parsedArgs = def.parse(rawArgs);
     const runPromise = (async () => {
       try {
-        const result = await def.run(parsedArgs, {
+        const result = await def.run(rawArgs, {
           from,
           callId,
           pcList: this.pcList,
