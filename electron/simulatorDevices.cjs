@@ -72,19 +72,24 @@ async function processes() {
   });
 }
 
-// An app somebody installed, but not its widgets, which iOS starts on its own.
-const INSTALLED_APP =
-  /\/data\/Containers\/Bundle\/Application\/[^/]+\/[^/]+\.app\/(?!PlugIns|Extensions)/;
-const isNewApp = ({ args, minutes }, udid, within) =>
-  minutes < within && args.includes(udid) && INSTALLED_APP.test(args);
+/** The device whose first process it is, if it is one's. */
+const deviceOf = ({ args }) => /^launchd_sim .*\/CoreSimulator\/Devices\/([^/]+)\//.exec(args)?.[1];
+
+// An app, but not its widgets, which iOS starts on its own. Its own apps it starts only
+// in a simulator's first two minutes.
+const APP =
+  /\/(?:data\/Containers\/Bundle\/Application\/[^/]+|RuntimeRoot\/Applications)\/[^/]+\.app\/(?!PlugIns|Extensions)/;
+const isNewApp = ({ args, minutes }, within) => minutes < within && APP.test(args);
 
 /** Whether an app was opened on the device in the last ten minutes, as an agent does from its shell. */
 async function hasNewApp(udid) {
-  return (await processes()).some((found) => isNewApp(found, udid, 10));
+  const all = await processes();
+  const device = all.find((found) => deviceOf(found) === udid);
+  return all.some(
+    // While an app is debugged, the debugger is its parent.
+    (found) => (found.parent === device?.pid || found.args.includes(udid)) && isNewApp(found, 10),
+  );
 }
-
-/** The device whose first process it is, if it is one's. */
-const deviceOf = ({ args }) => /^launchd_sim .*\/CoreSimulator\/Devices\/([^/]+)\//.exec(args)?.[1];
 
 /** Tells another DROIDEX that this one uses the device, until it lets go or ends, however that is. */
 function hold(udid) {
@@ -122,7 +127,7 @@ async function leftOn(minutes) {
     if (!udid || device.minutes < minutes) return [];
     const isUsed = all.some((found) =>
       found.parent === device.pid
-        ? isNewApp(found, udid, minutes)
+        ? isNewApp(found, minutes)
         : found !== device && found.args.includes(udid),
     );
     return isUsed ? [] : [udid];
