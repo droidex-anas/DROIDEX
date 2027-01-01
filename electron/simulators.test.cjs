@@ -32,6 +32,7 @@ function setUp({
       finishStarting,
       areOpenInXcode,
       hasNewApp,
+      isMemoryShort: async () => false,
       hold: () => () => {},
       isHeldElsewhere: async () => false,
       leftOn,
@@ -252,25 +253,27 @@ test('sleeps where it is unless somebody uses it, and shuts down later', async (
   };
   await simulators.attach('chat', 'off');
 
+  await pass(30_000);
+  await pass(9 * 60_000);
+  assert.deepEqual([...asleep], [], 'its agent may be using it from a shell');
+  await pass(60_000);
+  assert.deepEqual([...asleep], ['off'], 'its agent works on something else');
   await pass(60 * 60_000);
-  assert.deepEqual([...asleep, ...shutDown], [], 'its agent may be using it from a shell');
+  assert.deepEqual(shutDown, [], 'its agent may come back to it');
+  simulators.usedFromShell('chat');
+  await settle();
+  assert.deepEqual([...asleep], [], 'its agent runs a command for it');
 
   simulators.setAgents({});
   await pass(30_000);
   assert.deepEqual([...asleep], ['off']);
 
-  simulators.setAgents({ chat: 'working' });
-  await settle();
-  assert.deepEqual([...asleep], [], 'its agent is at work again');
-
-  simulators.setAgents({});
-  await pass(30_000);
   await simulators.setAppearance('chat', 'dark', () => {});
   assert.deepEqual([...asleep], [], 'it was used');
 
   await pass(30_000);
   assert.deepEqual([...asleep], ['off']);
-  await pass(15 * 60_000);
+  await pass(60 * 60_000);
   await simulators.list();
   assert.deepEqual(shutDown, ['off']);
 });
@@ -301,7 +304,7 @@ test('is not shut down when it is used again at the last moment', async (t) => {
   t.mock.timers.tick(30_000);
   await settle();
   looking = Promise.withResolvers();
-  t.mock.timers.tick(15 * 60_000);
+  t.mock.timers.tick(60 * 60_000);
   await settle();
   await simulators.setAppearance('chat', 'dark', () => {});
   looking.resolve(false);

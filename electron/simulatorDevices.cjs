@@ -129,6 +129,12 @@ async function leftOn(minutes) {
   });
 }
 
+/** Whether the Mac has to slow down other apps to make room for what runs. */
+async function isMemoryShort() {
+  const level = await run('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']);
+  return Number(level) > 1;
+}
+
 // What an app, and a web page in one, run in. iOS itself stays awake, and so answers `simctl`.
 const APP_PROCESS =
   /\/data\/Containers\/Bundle\/Application\/|\/RuntimeRoot\/Applications\/|\/com\.apple\.WebKit\./;
@@ -365,6 +371,7 @@ function createSimulatorDevices({
     hold,
     isHeldElsewhere,
     leftOn,
+    isMemoryShort,
     sleep: (udid) => signalApps(udid, 'SIGSTOP'),
     wake: (udid) => signalApps(udid, 'SIGCONT'),
     watch,

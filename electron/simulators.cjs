@@ -9,9 +9,10 @@ const RECONNECTS = 3;
 const STEADY_MS = 10_000;
 const IDLE_MS = 30_000;
 // A simulator runs a whole phone's processes, which slow the Mac down for as long as it is
-// on. One that sleeps takes only memory, and starting it again would lose its place.
+// on. One that sleeps takes only memory, so unless that is short it stays for longer:
+// starting it again loses its place, and is the most work it ever makes for the Mac.
 const UNUSED_MS = 10 * 60_000;
-const ASLEEP_MS = 15 * 60_000;
+const ASLEEP_MS = 60 * 60_000;
 const STRAY_MINUTES = 30;
 const MOST_NOTES = 5;
 
@@ -20,8 +21,8 @@ const MOST_NOTES = 5;
  * link lasts from attaching a device to detaching it, and is the generation that
  * late results are checked against. Its engine comes and goes: one runs only
  * while the screen is watched or a call needs it. After that the device sleeps:
- * its apps stand still where they are until it is used again. It stays awake while
- * the chat's agent works, which can use it from a shell as well.
+ * its apps stand still where they are until it is used again. While the chat's agent
+ * works, which can use it from a shell as well, it sleeps later and is not shut down.
  */
 function createSimulators({
   onChange,
@@ -77,7 +78,7 @@ function createSimulators({
 
   function lost(link) {
     const { name } = link.device;
-    if (link.phase === 'off') return new Error(`${name} is off.`);
+    if (link.phase === 'off') return new Error(`${name} is off. Attach it again to start it.`);
     if (link.phase === 'lost')
       return new Error(`${name} shows no picture. Shut it down and attach it again.`);
     return new Error(`The connection to ${name} was lost.`);
@@ -215,11 +216,16 @@ function createSimulators({
 
   function rest(link) {
     void stopEngine(link);
+    // What its agent runs in a shell may go on using it.
+    if (isCurrent(link) && isWorking(link.chat.appSessionId))
+      link.idle = setTimeout(leave, UNUSED_MS, link).unref();
+    else leave(link);
+  }
+
+  function leave(link) {
     const isOn = isCurrent(link) && link.phase !== 'off';
-    // `setAgents` goes on from here.
-    link.isKeptAwake = isOn && isWorking(link.chat.appSessionId);
-    if (link.isKeptAwake) return;
-    letGo(link);
+    // Another DROIDEX does not shut it down during the agent's turn either.
+    if (!isOn || !isWorking(link.chat.appSessionId)) letGo(link);
     if (!isOn) return;
     endLater(link, UNUSED_MS);
     fallAsleep(link).catch((error) => {
@@ -231,11 +237,12 @@ function createSimulators({
     const { idle, device } = link;
     if (await isUsedElsewhere(device.udid)) return;
     if (await devices.isHeldElsewhere(device.udid)) return;
+    const isMemoryShort = await devices.isMemoryShort();
     // It has been used or let go of meanwhile.
     if (link.idle !== idle) return;
     link.sleeping = devices.sleep(device.udid);
     stopIdle(link);
-    endLater(link, ASLEEP_MS);
+    endLater(link, isMemoryShort ? UNUSED_MS : ASLEEP_MS);
     await link.sleeping;
   }
 
@@ -268,7 +275,7 @@ function createSimulators({
     link.idle = setTimeout(() => {
       stopIdle(link);
       const { udid } = link.device;
-      if (isNeeded(udid)) rest(link);
+      if (isNeeded(udid)) leave(link);
       else void shutDownUnused(udid);
     }, ms).unref();
   }
@@ -289,16 +296,20 @@ function createSimulators({
   }
 
   function setAgents(now) {
+    const before = agents;
     agents = now;
     for (const { link, appSessionId } of chats.values()) {
-      if (!link || link.uses > 0) continue;
-      if (isWorking(appSessionId)) {
-        if (!link.isKeptAwake) keepAwake(link);
-      } else if (link.isKeptAwake) {
-        link.isKeptAwake = false;
-        restSoon(link);
-      }
+      const was = before[appSessionId];
+      // What the user has just allowed can be a command for it.
+      if (was === 'waiting' && isWorking(appSessionId)) usedFromShell(appSessionId);
+      if (was === 'working' && !isWorking(appSessionId) && link?.uses === 0) restSoon(link);
     }
+  }
+
+  /** For when a chat's agent starts a command that may use its simulator. */
+  function usedFromShell(appSessionId) {
+    const { link } = chatOf(appSessionId);
+    if (link) whileAwake(link, () => {}).catch(() => {});
   }
 
   /** For when an app was opened on the Mac: in Xcode's, a sleeping device would seem to hang. */
@@ -643,9 +654,11 @@ function createSimulators({
     await turnOff(udid);
   }
 
-  /** What DROIDEX did not start, somebody may be using from a shell too. */
+  // Somebody else can have started it, and an agent that works opens apps from its shell.
   const isUsedElsewhere = async (udid) =>
-    (await devices.areOpenInXcode()) || (!ours.get(udid) && (await devices.hasNewApp(udid)));
+    (await devices.areOpenInXcode()) ||
+    ((!ours.get(udid) || isWorking(linkOf(udid)?.chat.appSessionId)) &&
+      (await devices.hasNewApp(udid)));
 
   async function turnOff(udid, { isUnused = false } = {}) {
     let isKept = false;
@@ -851,6 +864,7 @@ function createSimulators({
     attachForAgent: (appSessionId, udid) => attach(appSessionId, udid, { byAgent: true }),
     openForRun,
     setAgents,
+    usedFromShell,
     appOpened,
     shutDownStrays,
     boot,

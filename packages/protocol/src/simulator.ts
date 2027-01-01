@@ -142,11 +142,17 @@ export interface SimulatorInUse {
 }
 
 /**
- * The chats whose agent has a turn, and whether it waits there for the user's answer. A
- * simulator stays awake while its chat's agent works. Another agent may take one from a
- * chat that is not among these, so that no second one starts.
+ * The chats whose agent has a turn, and whether it waits there for the user's answer. While
+ * it works, the chat's simulator sleeps later and is not shut down. Another agent may take
+ * one from a chat that is not among these, so that no second one starts.
  */
 export type SimulatorAgents = Record<string, 'working' | 'waiting'>;
+
+/** What the sidecar tells the desktop app, which decides when a simulator sleeps. */
+export type SimulatorNews =
+  | { type: 'simulator.agents'; agents: SimulatorAgents }
+  /** A chat's agent starts a command that may use its simulator without DROIDEX's tools. */
+  | { type: 'simulator.used'; appSessionId: string };
 
 /** What an agent's tools ask of the desktop app, for one chat. */
 export type SimulatorRequest =

@@ -39,7 +39,7 @@ import type {
   PersistenceRecovery,
   ProviderStatus,
   SessionSummary,
-  SimulatorAgents,
+  SimulatorNews,
   ModelInfo,
   ModelSwitch,
   ReasoningEffort,
@@ -282,7 +282,7 @@ export interface SessionManagerOptions extends CanvasHostOptions {
   requestBrowser?: RequestBrowser;
   /** The desktop app's simulator channel; without one no chat gets its tools. */
   requestSimulator?: RequestSimulator | undefined;
-  tellSimulatorAgents?: (agents: SimulatorAgents) => void;
+  tellSimulators?: (news: SimulatorNews) => void;
   /** The desktop app's secrets channel; without one, secret tools fail. */
   secretsChannel?: SecretsChannel;
   agentDesktop?: AgentDesktopFiles | undefined;
@@ -1484,7 +1484,7 @@ export class SessionManager {
               return [id, isWaiting ? 'waiting' : 'working'];
             }),
         ),
-      tellAgents: (agents) => options.tellSimulatorAgents?.(agents),
+      tell: (news) => options.tellSimulators?.(news),
     });
     this.toolServers = new SessionToolServers({
       emit,

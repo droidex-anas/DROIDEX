@@ -262,6 +262,10 @@ const sidecarSupervisor = createSidecarSupervisor({
       if (!runEnded()) loadSimulators().setAgents(message.agents);
       return;
     }
+    if (message?.type === 'simulator.used') {
+      if (!runEnded()) simulators?.usedFromShell(message.appSessionId);
+      return;
+    }
     if (agentSecrets.handleSidecarMessage(message, reply, runEnded)) return;
     if (simulatorRequests.handle(message, reply, runEnded)) return;
     if (!projectImageRequests(message, reply, runEnded))

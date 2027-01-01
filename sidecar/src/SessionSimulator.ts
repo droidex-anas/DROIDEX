@@ -1,9 +1,10 @@
 import { setImmediate } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
-import type { ClientCommand, ServerEvent, SimulatorAgents } from '@droidex/protocol';
+import type { ClientCommand, ServerEvent, SimulatorAgents, SimulatorNews } from '@droidex/protocol';
 import { errMsg } from './errors.js';
 import type { ProviderInteractions } from './providers/interactions.js';
 import type { TurnPicture } from './providers/turnAttachments.js';
+import { findInCommand } from './pullRequests/openedPullRequests.js';
 import type { RequestSimulator } from './simulator/desktopSimulatorChannel.js';
 import { SimulatorPermissions } from './simulator/simulatorPermissions.js';
 import { deviceName } from './simulator/simulatorText.js';
@@ -17,8 +18,7 @@ export interface SessionSimulatorDependencies {
   /** What an open chat's agent may do now, and the project folder it works in, if any. */
   chat: (appSessionId: string) => SimulatorChat | undefined;
   agents: () => SimulatorAgents;
-  /** Tells the desktop app, which keeps the simulator of a chat awake while its agent works. */
-  tellAgents: (agents: SimulatorAgents) => void;
+  tell: (news: SimulatorNews) => void;
 }
 
 // Looking for Xcode takes a moment, which not every chat that opens is to wait for.
@@ -38,6 +38,11 @@ const AGENT_EVENTS = new Set<ServerEvent['type']>([
 ]);
 // Not every end of an agent's work comes with an event: a sub-agent's last step can have none.
 const AGENTS_MS = 30_000;
+
+// A sleeping app does not answer a command, so one that may be for it wakes it. One that
+// is not costs little: the simulator just sleeps later.
+const SIMULATOR_COMMAND =
+  /simctl|simulator|xcodebuild|udid|\b(ios|idb|axe|maestro|detox|appium|flutter)\b/i;
 
 /** The iOS Simulator for the chats: its tools, the folders agents may use it for, and its picture for a prompt. */
 export class SessionSimulator {
@@ -86,8 +91,13 @@ export class SessionSimulator {
     return this.isSupported ? this.tools : undefined;
   }
 
-  observe({ type }: ServerEvent): void {
-    if (AGENT_EVENTS.has(type)) this.agentsChanged();
+  observe(event: ServerEvent): void {
+    if (AGENT_EVENTS.has(event.type)) this.agentsChanged();
+    if (event.type !== 'event.appended' || event.event.kind !== 'tool_call') return;
+    const { appSessionId, toolName, toolArgs } = event.event;
+    if (!this.ask) return;
+    if (SIMULATOR_COMMAND.test(toolName ?? '') || findInCommand(toolArgs, SIMULATOR_COMMAND))
+      this.d.tell({ type: 'simulator.used', appSessionId });
   }
 
   /** For when a chat's agent may have begun or ended its work. */
@@ -95,7 +105,7 @@ export class SessionSimulator {
     if (!this.ask) return;
     clearTimeout(this.agentsTimer);
     const agents = this.d.agents();
-    if (!isDeepStrictEqual(agents, this.agents)) this.d.tellAgents(agents);
+    if (!isDeepStrictEqual(agents, this.agents)) this.d.tell({ type: 'simulator.agents', agents });
     this.agents = agents;
     if (Object.keys(agents).length === 0) return;
     this.agentsTimer = setTimeout(() => {
