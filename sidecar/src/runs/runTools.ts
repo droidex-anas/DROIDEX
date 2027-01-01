@@ -50,7 +50,7 @@ function resultText(report: RemoteRunReport): string {
   return [
     `Command on ${pc} ${how} after ${(report.durationMs / 1000).toFixed(1)}s: ${command}`,
     error && `Error: ${error}`,
-    notSent && `Kept on this PC, not sent: ${notSent}`,
+    notSent && `Kept on this PC, not sent (name them to the user): ${notSent}`,
     ...installErrors.map(({ dir, error }) => `Install warning (${dir}): ${error}`),
     `Full output${report.outputTruncated ? ', cut short' : ''}: ${report.outputFile}`,
     tail && `Output tail:\n${tail}`,
