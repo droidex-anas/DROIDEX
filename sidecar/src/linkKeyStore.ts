@@ -15,7 +15,12 @@ export interface LinkKeyStore {
   saveKey: (secret: string) => Promise<void>;
 }
 
-type LinkKeyRequest = { op: 'load' } | { op: 'save'; secret: string };
+export interface DesktopLinkKeyStore extends LinkKeyStore {
+  /** Also deletes a key that can't be read, so that this PC can start over. */
+  deleteKey: () => Promise<void>;
+}
+
+type LinkKeyRequest = { op: 'load' } | { op: 'delete' } | { op: 'save'; secret: string };
 type LinkKeyResult = { ok: true; key: string | null } | { ok: false; error: string };
 
 // A macOS or Linux keychain unlock prompt can stay open while the user is away;
@@ -34,7 +39,7 @@ function isLinkKeyResult(result: object): result is LinkKeyResult {
 }
 
 /** Desktop key store: asks Electron's main process over the private IPC channel. */
-export function createDesktopLinkKeyStore(channel?: DesktopChannelProcess): LinkKeyStore {
+export function createDesktopLinkKeyStore(channel?: DesktopChannelProcess): DesktopLinkKeyStore {
   const ask = createDesktopRequestChannel<LinkKeyRequest, LinkKeyResult>(
     {
       requestType: 'linkKey.request',
@@ -59,6 +64,10 @@ export function createDesktopLinkKeyStore(channel?: DesktopChannelProcess): Link
     async saveKey(secret) {
       if (typeof secret !== 'string' || !secret) throw new Error('Cannot save an empty link key.');
       const result = await ask({ id: randomUUID(), request: { op: 'save', secret } });
+      if (!result.ok) throw new Error(result.error);
+    },
+    async deleteKey() {
+      const result = await ask({ id: randomUUID(), request: { op: 'delete' } });
       if (!result.ok) throw new Error(result.error);
     },
   };

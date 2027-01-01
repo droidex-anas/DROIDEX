@@ -18,6 +18,11 @@ import type { ProjectRuntime } from './projects/ProjectRuntime.js';
 import type { ProjectService } from './projects/ProjectService.js';
 import { configureAutomationLookup } from './automations/automationSessionLookup.js';
 import type { AutomationManager } from './automations/AutomationManager.js';
+import { LinkHost } from './link/linkHost.js';
+import { linkFile } from './link/linkFile.js';
+import { linkRelayUrl, thisPcName } from './link/thisPc.js';
+import { answerWindow, pushToWindow } from './link/windowLine.js';
+import { createDesktopLinkKeyStore } from './linkKeyStore.js';
 import { registerTerminalAdmission } from './terminalAdmission.js';
 import { SessionManager } from './SessionManager.js';
 import { startBridgeServer } from './bridgeServer.js';
@@ -415,6 +420,14 @@ if (interruptedRemovals.size > 0) {
   reconciliationTimer.unref();
   void reconcileInterruptedRemovals();
 }
+const link = new LinkHost({
+  name: thisPcName(),
+  relayUrl: linkRelayUrl(),
+  keys: createDesktopLinkKeyStore(),
+  file: linkFile(join(droidexUserDataDir(), 'link', 'list.json')),
+  onChange: pushToWindow,
+});
+answerWindow(link);
 registerTerminalAdmission((cwd) => manager.lifecycle.acquireTerminalAdmission(cwd), process);
 void loadProjectRuntime()
   .then(({ runtime }) => runtime.reportStoppedWorkers())
@@ -668,6 +681,7 @@ server.ready
     setImmediate(() => {
       if (shuttingDown) return;
       manager.sessionFiles.start();
+      void link.start();
       void manager.resumeReports().catch((error: unknown) => {
         console.error('Chat reports could not resume:', errMsg(error));
       });
@@ -792,6 +806,7 @@ async function shutdown(): Promise<void> {
   // The usage worker's delayed start must never fire into a settling shutdown;
   // its own stage only runs after sessions drain, which is far too late.
   clearTimeout(usageStartTimer);
+  link.stop();
   openBot?.runtime.stop();
   const savedWatches = prWatch.close();
   stopReconciliationTimer();

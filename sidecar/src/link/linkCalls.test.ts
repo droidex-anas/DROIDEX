@@ -3,13 +3,28 @@ import { test } from 'node:test';
 import { pcKeySchema } from '@droidex/protocol/wire';
 import { createIdentity, fingerprint } from '../../../packages/remote/src/index.js';
 import { REMOTE_DESKTOP_METHODS } from '../../../packages/remote/src/application.js';
-import { CallDesk, LINK_CALLS } from './linkCalls.js';
+import { CallDesk, LINK_CALLS, type RunHandlers } from './linkCalls.js';
 import { LinkStore } from './linkStore.js';
 import { PcList } from './pcList.js';
 
 const INPUTS: Record<keyof typeof LINK_CALLS, unknown> = {
   ping: null,
   'list.sync': { added: [], removed: [] },
+  'run.probe': {},
+  'run.chunk': {},
+  'run.start': {},
+  'run.follow': {},
+  'run.stop': {},
+  'run.ack': {},
+};
+const answer = () => Promise.resolve(null);
+const RUNS: RunHandlers = {
+  'run.probe': answer,
+  'run.chunk': answer,
+  'run.start': answer,
+  'run.follow': answer,
+  'run.stop': answer,
+  'run.ack': answer,
 };
 
 async function addPc(list: PcList, name: string, kind: 'computer' | 'worker') {
@@ -26,7 +41,7 @@ test('only a listed computer may use a call, and nothing outside the table exist
     saveList: async () => undefined,
   });
   const list = new PcList(store);
-  const desk = new CallDesk(list, 'mac');
+  const desk = new CallDesk({ list, runs: RUNS, stopped: new AbortController().signal }, 'mac');
   const computer = await addPc(list, 'linux', 'computer');
   const worker = await addPc(list, 'vm', 'worker');
   const removed = await addPc(list, 'old', 'computer');

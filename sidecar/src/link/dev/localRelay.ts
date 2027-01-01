@@ -1,6 +1,6 @@
 // Runs the real relay (relay/src) under plain Node, for links on one machine.
 // DELAY_MS holds every message that long on its way in and again on its way out.
-// SIGUSR2 cuts every line, as a network failure would.
+// SIGUSR2 cuts every line, as a network failure would. Its log names every request.
 import { createServer } from 'node:http';
 import WebSocket, { WebSocketServer } from 'ws';
 import { RelayRoom } from '../../../../relay/src/room.js';
@@ -104,8 +104,10 @@ const environment: Environment = {
   PROFILE_READ_LIMIT: unlimited,
   WEB_ORIGIN: 'http://localhost',
 };
-const ask = (path: string | undefined, init: RequestInit) =>
-  worker.fetch(new Request(`http://relay${path ?? '/'}`, init), environment);
+const ask = (path: string | undefined, init: RequestInit) => {
+  console.log(path);
+  return worker.fetch(new Request(`http://relay${path ?? '/'}`, init), environment);
+};
 
 const server = createServer((request, response) => {
   const chunks: Buffer[] = [];

@@ -1,0 +1,167 @@
+// One computer without its window: the real supervisor from electron/ with the real
+// engine under it. It takes the window's requests as commands on a socket in its folder:
+// node computer.ts <name> <folder of all copies>
+import { fork } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { createServer } from 'node:http';
+import Module, { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { pcKindSchema } from '@droidex/protocol/wire';
+import type { YourPcs, YourPcsAnswers, YourPcsReply, YourPcsRequest } from '@droidex/protocol/wire';
+import { messageOf } from './copies.js';
+
+const [name = '', folder = ''] = process.argv.slice(2);
+const profile = join(folder, name, 'data');
+const root = join(import.meta.dirname, '../../../..');
+
+// Stands in for the system keychain, which a copy must not touch.
+const fromElectron = createRequire(join(root, 'electron/sidecar.cjs'));
+const electron = fromElectron.resolve('electron');
+fromElectron.cache[electron] = Object.assign(new Module(electron), {
+  loaded: true,
+  exports: {
+    safeStorage: {
+      isEncryptionAvailable: () => true,
+      encryptString: (text: string) => Buffer.from(Buffer.from(text).toString('base64')),
+      decryptString: (bytes: Buffer) => Buffer.from(bytes.toString(), 'base64').toString(),
+    },
+  },
+});
+
+interface Supervisor {
+  start: () => Promise<unknown>;
+  stop: () => Promise<void>;
+  askYourPcs: (request: YourPcsRequest) => Promise<YourPcsReply>;
+}
+const { createSidecarSupervisor } = fromElectron('./sidecar.cjs') as {
+  createSidecarSupervisor: (options: object) => Supervisor;
+};
+
+const pushes = new EventEmitter<{ state: [YourPcs] }>();
+const supervisor = createSidecarSupervisor({
+  entryPath: () => join(root, 'sidecar/src/index.ts'),
+  cwd: () => root,
+  userData: () => profile,
+  historyDir: () => join(profile, 'history'),
+  onYourPcs: (state: YourPcs) => pushes.emit('state', state),
+  // The folder tells its process apart, so that `down` finds it.
+  spawnProcess: (entry: string, options: { cwd: string; env: NodeJS.ProcessEnv }) =>
+    fork(entry, [folder], {
+      ...options,
+      execArgv: ['--import', 'tsx', '--import', join(import.meta.dirname, 'copyName.mjs')],
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    }),
+});
+process.once('SIGTERM', () => {
+  void supervisor.stop().then(() => process.exit());
+});
+
+async function ask<R extends YourPcsRequest>(request: R): Promise<YourPcsAnswers[R['type']]> {
+  const reply = (await supervisor.askYourPcs(request)) as YourPcsReply<YourPcsAnswers[R['type']]>;
+  if (!reply.ok) throw new Error(reply.error);
+  return reply.value;
+}
+const stateNow = () => ask({ type: 'state' });
+const run = (command: string) => `npm run link -- ${command}`;
+
+const commands: Partial<Record<string, (argument: string) => Promise<string>>> = {
+  pcs: async () => describe(await stateNow()),
+  invite: async (kind) => {
+    const parsed = pcKindSchema.safeParse(kind);
+    if (!parsed.success)
+      throw new Error(`Say which kind: ${run(`${name} invite worker`)} or computer.`);
+    return ask({ type: 'invite', kind: parsed.data });
+  },
+  join: joinWith,
+  allow: async (target) => {
+    const { untold } = await ask({ type: 'allow', id: await find(target, 'waiting') });
+    return `${target} is linked and can control ${name}.${learnLater(untold)}`;
+  },
+  remove: async (target) => {
+    const { waiting } = await stateNow();
+    const isWaiting = waiting.some((pc) => pc.name === target);
+    const id = await find(target, isWaiting ? 'waiting' : 'pcs');
+    const { kept, untold } = await ask({ type: 'remove', id });
+    if (isWaiting) return `${target} was turned away.`;
+    const stay =
+      kept.length > 0
+        ? ` It had added ${kept.join(', ')}, which stays. Remove what you don’t know.`
+        : '';
+    return `${target} is removed and can’t come back with its old key.${stay}${learnLater(untold)}`;
+  },
+  control: async (words) => {
+    const [, target = '', value] = /^(.*) (on|off)$/.exec(words) ?? [];
+    if (!value) throw new Error(`Say on or off: ${run(`${name} control linux off`)}`);
+    const allowed = value === 'on';
+    await ask({ type: 'control', id: await find(target, 'pcs'), allowed });
+    return `${target} ${allowed ? 'can control' : 'can no longer control'} ${name}.`;
+  },
+  ping: async (target) => {
+    const { ms } = await ask({ type: 'ping', id: await find(target, 'pcs') });
+    return `${target} answered in ${String(ms)} ms.`;
+  },
+  leave: async () => {
+    await ask({ type: 'leave' });
+    return `${name} forgot every PC and its key is deleted. Remove it on the others too.`;
+  },
+};
+
+async function find(target: string, where: 'pcs' | 'waiting'): Promise<string> {
+  const listed = (await stateNow())[where];
+  const found = listed.find((pc) => pc.name === target);
+  if (found) return found.id;
+  const names = listed.map((pc) => pc.name).join(', ') || 'nobody';
+  const place = where === 'pcs' ? `on ${name}’s list` : `waiting for Allow on ${name}`;
+  throw new Error(`There is no PC called “${target}” ${place}. There is: ${names}.`);
+}
+
+function learnLater(untold: string[]): string {
+  return untold.length > 0 ? ` ${untold.join(', ')} can’t be reached and learns it later.` : '';
+}
+
+function describe(state: YourPcs): string {
+  const lines = state.pcs.map((pc) => {
+    const known = pc.isOn ? 'on' : 'off';
+    const isOn = pc.isOn === null ? 'not asked yet' : known;
+    return `${pc.name}: ${pc.kind}, ${isOn}, ${pc.canControl ? 'can control' : 'can’t control'} ${name}`;
+  });
+  for (const pc of state.waiting)
+    lines.push(`${pc.name}: wants to join. To let it in: ${run(`${name} allow ${pc.name}`)}`);
+  if (lines.length === 0) lines.push('No other PC is linked yet.');
+  if (state.joining === 'waiting') lines.push(`${name} waits for Allow on the other computer.`);
+  if (state.isRemoved) lines.push(`${name} was removed. It needs a new link.`);
+  if (state.problem) lines.push(state.problem);
+  return [`${name}: this ${state.kind}`, ...lines].join('\n');
+}
+
+/** Returns as soon as this PC has joined or waits for Allow. */
+async function joinWith(link: string): Promise<string> {
+  const waiting = new Promise<string>((resolve) => {
+    const look = (state: YourPcs) => {
+      if (state.joining !== 'waiting') return;
+      pushes.off('state', look);
+      resolve(`${name} waits for Allow. To let it in: ${run(`mac allow ${name}`)}`);
+    };
+    pushes.on('state', look);
+  });
+  const joined = ask({ type: 'join', link }).then(
+    (other) => `${name} is linked with ${other.name} as a ${other.kind}.`,
+  );
+  return Promise.race([joined, waiting]);
+}
+
+const server = createServer((request, response) => {
+  const url = new URL(request.url ?? '/', 'http://pc');
+  const command = commands[url.pathname.slice(1)];
+  const answer = async () => {
+    if (!command)
+      throw new Error(`A computer knows these commands: ${Object.keys(commands).join(', ')}.`);
+    return command(url.searchParams.get('argument') ?? '');
+  };
+  answer().then(
+    (text) => response.end(text),
+    (error: unknown) => response.writeHead(400).end(messageOf(error)),
+  );
+});
+await supervisor.start();
+server.listen(join(folder, `${name}.sock`), () => process.send?.({ ready: true }));

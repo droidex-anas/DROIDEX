@@ -33,6 +33,16 @@ and settings, and `LinkStorage` has its own calls for it. The caller guarantees:
 `loadKey` returns null only when no key was ever saved: null makes a new key, and then
 the old list no longer counts. The key is never part of an error, a log or the list.
 
+## Who runs it
+
+- **The engine** opens the links through `linkHost.ts`. Without a linked PC it opens no
+  line, sets no timer and never asks for the key. Only DROIDEX's own window can add, allow
+  or remove PCs: `window.droidex.yourPcs` goes over Electron's private line to the engine
+  (`windowLine.ts`). The bridge, which a phone and agents reach, has no such command.
+- **The worker** is `sidecar/dist/worker.mjs`, one file that needs only Node 22.13 or newer:
+  `serve <link>`, `serve` and `leave`. It keeps everything in `~/.droidex/worker`, and two
+  never share that folder.
+
 ## What it never does
 
 - Give a linked PC any of Remote's desktop calls.
@@ -50,11 +60,14 @@ the old list no longer counts. The key is never part of an error, a log or the l
 | `joinLink.ts` | One-time links and who waits for Allow |
 | `linkCalls.ts` | The table of calls, and that none runs twice |
 | `dialPc.ts`, `incomingLinks.ts` | Opening a link, and being dialled |
+| `linkHost.ts`, `windowLine.ts` | The links of an engine, and what its window asks |
+| `linkFile.ts`, `thisPc.ts` | The list on disk, and this PC's name and relay |
 | `pcLink.ts`, `sealedPipe.ts` | Calls both ways, and small messages before big ones |
 
 A new call is one entry in `LINK_CALLS`.
 
 ## Try it
 
-`npm run link` shows the commands: two computers and a worker on this machine, with the
-real relay code and no real profile. `npm run link -- check` goes through everything.
+`npm run link -- up` starts and links two real engines and the built worker on this machine,
+with the real relay code and no real profile. `npm run link` shows what to do with them,
+`npm run link -- down` removes them, and `npm run link -- check` goes through everything.

@@ -122,6 +122,7 @@ const { registerCanvasIpc } = require('./canvasIpc.cjs');
 const { registerSourceControlIpc } = require('./sourceControlIpc.cjs');
 const { registerTerminalIpc } = require('./terminalIpc.cjs');
 const { registerBrowserIpc } = require('./browserIpc.cjs');
+const { registerYourPcsIpc } = require('./yourPcs.cjs');
 
 const APP_NAME = 'DROIDEX';
 // An explicit profile override means a second dev instance is running beside
@@ -270,6 +271,10 @@ const sidecarSupervisor = createSidecarSupervisor({
     if (simulatorRequests.handle(message, reply, runEnded)) return;
     if (!projectImageRequests(message, reply, runEnded))
       void nativeBrowserRequests.handle(message, reply, runEnded);
+  },
+  onYourPcs: (state) => {
+    if (isWindowUsable(getMainWindow()))
+      getMainWindow().webContents.send('your-pcs-changed', state);
   },
 });
 const importCanvasImage = createCanvasImageImporter(nativeImage, sidecarSupervisor);
@@ -514,6 +519,11 @@ app.whenReady().then(async () => {
   remoteAccess.registerIpc(desktopIpc);
   registerAgentSecretsIpc({ ipcMain, assertRenderer: assertMainRenderer, agentSecrets });
   void agentSecrets.startConnections();
+  registerYourPcsIpc({
+    ipcMain,
+    assertRenderer: assertMainRenderer,
+    ask: sidecarSupervisor.askYourPcs,
+  });
   registerBrowserSignInsIpc({
     ipcMain,
     assertRenderer: assertMainRenderer,

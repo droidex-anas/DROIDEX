@@ -4,7 +4,9 @@
     "src/index.ts",
     "src/canvas/compilerWorker.ts",
     "src/canvas/fixtures/*.ts",
-    "src/link/dev/{cli,localRelay,pcProcess}.ts",
+    "src/link/dev/{cli,computer,localRelay}.ts",
+    "src/link/dev/copyName.mjs",
+    "src/worker.ts",
     "src/remote/host.ts",
     "src/usage/usageWorker.ts",
     "src/testing/isolatedTestEnv.ts",
@@ -12,7 +14,7 @@
     "regression/**/*.test.ts"
   ],
   "project": ["src/**/*.ts", "regression/**/*.ts"],
-  "ignoreBinaries": ["open", "pgrep"],
+  "ignoreBinaries": ["open", "pgrep", "ps"],
   "ignoreDependencies": [
     "@radix-ui/react-icons",
     "class-variance-authority",

@@ -1,0 +1,258 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { z } from 'zod';
+import type { PcKind, YourPcs, YourPcsAnswers, YourPcsRequest } from '@droidex/protocol/wire';
+import { asError, errMsg } from '../errors.js';
+import type { DesktopLinkKeyStore } from '../linkKeyStore.js';
+import { Unreachable } from './dialPc.js';
+import type { RunHandlers } from './linkCalls.js';
+import type { linkFile } from './linkFile.js';
+import { MyPcs } from './myPcs.js';
+
+// A link works for ten minutes. A PC that is alone stays reachable a little longer.
+const ALONE_MS = 11 * 60_000;
+const ANSWER_MS = 10_000;
+
+const savedSchema = z.object({ added: z.array(z.unknown()) });
+
+interface Options {
+  name: string;
+  relayUrl: string;
+  keys: DesktopLinkKeyStore;
+  file: ReturnType<typeof linkFile>;
+  onChange: (state: YourPcs) => void;
+  runs?: RunHandlers;
+}
+
+/**
+ * The links of the PC this engine runs on. Without any linked PC there is no line to
+ * the relay, and the key is neither made nor read.
+ */
+export class LinkHost {
+  private pcs: MyPcs | undefined;
+  private opening: Promise<MyPcs> | undefined;
+  private problem: string | null = null;
+  private joining: YourPcs['joining'] = null;
+  private readonly answered = new Map<string, boolean>();
+  private alone: ReturnType<typeof setTimeout> | undefined;
+  private stopped = false;
+
+  constructor(private readonly options: Options) {}
+
+  /** Opens the links if another PC is linked. What goes wrong is part of the state. */
+  async start(): Promise<void> {
+    try {
+      const saved = await this.options.file.loadList();
+      if (saved && savedSchema.parse(JSON.parse(saved)).added.length > 0) await this.open();
+    } catch (error) {
+      const isDamaged = error instanceof SyntaxError || error instanceof z.ZodError;
+      this.problem = isDamaged
+        ? 'The list of your PCs is damaged. Start over and link this PC again.'
+        : errMsg(error);
+      this.changed();
+    }
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.close();
+  }
+
+  handle<R extends YourPcsRequest>(request: R): Promise<YourPcsAnswers[R['type']]>;
+  async handle(request: YourPcsRequest): Promise<YourPcsAnswers[YourPcsRequest['type']]> {
+    switch (request.type) {
+      case 'state':
+        void this.askAgain();
+        return this.state;
+      case 'invite':
+        return this.invite(request.kind);
+      case 'join':
+        return this.join(request.link);
+      case 'allow':
+        return { untold: await this.linked.allow(request.id) };
+      case 'remove':
+        return this.linked.remove(request.id);
+      case 'control':
+        await this.linked.list.setMayControl(request.id, request.allowed);
+        this.changed();
+        return null;
+      case 'ping': {
+        const startedAt = performance.now();
+        await this.linked.call(request.id, 'ping', null);
+        return { ms: Math.round(performance.now() - startedAt) };
+      }
+      case 'leave':
+        await this.leave();
+        return null;
+    }
+  }
+
+  /** The linked PCs, each asked whether it is on. */
+  async list(): Promise<{ id: string; name: string; kind: PcKind; online: boolean }[]> {
+    const { pcs } = this;
+    if (!pcs) return [];
+    return Promise.all(
+      pcs.list.pcs.map(async ({ id, name, kind }) => ({
+        id,
+        name,
+        kind,
+        online: await this.look(pcs, id),
+      })),
+    );
+  }
+
+  /** Asks another PC. Once `signal` aborts nobody waits here, but the call may still run there. */
+  async call(
+    pcId: string,
+    method: keyof RunHandlers,
+    input: unknown,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    signal?.throwIfAborted();
+    const answer = this.linked.call(pcId, method, input);
+    if (!signal) return answer;
+    return new Promise((resolve, reject) => {
+      const abort = () => {
+        reject(asError(signal.reason));
+      };
+      signal.addEventListener('abort', abort);
+      answer.then(resolve, reject).finally(() => {
+        signal.removeEventListener('abort', abort);
+      });
+    });
+  }
+
+  private get linked(): MyPcs {
+    if (!this.pcs) throw new Error(this.problem ?? 'No other PC is linked with this one yet.');
+    return this.pcs;
+  }
+
+  private get state(): YourPcs {
+    const { pcs } = this;
+    return {
+      name: this.options.name,
+      kind: pcs?.kind ?? 'computer',
+      pcs: (pcs?.list.pcs ?? []).map(({ id, name, kind }) => ({
+        id,
+        name,
+        kind,
+        isOn: pcs?.hasLink(id) ? true : (this.answered.get(id) ?? null),
+        canControl: pcs?.list.mayControl(id) ?? false,
+      })),
+      waiting: pcs?.waiting ?? [],
+      joining: this.joining,
+      isRemoved: pcs?.isRemoved ?? false,
+      problem: this.problem,
+    };
+  }
+
+  private changed(): void {
+    if (this.stopped) return;
+    this.options.onChange(this.state);
+    this.closeWhenAlone();
+  }
+
+  private open(): Promise<MyPcs> {
+    const { name, relayUrl, runs, keys, file } = this.options;
+    const onChange = () => {
+      this.changed();
+    };
+    this.opening ??= MyPcs.open({ name, relayUrl, runs, onChange }, { ...keys, ...file }).then(
+      (pcs) => {
+        if (this.stopped) {
+          pcs.stop();
+          throw new Error('DROIDEX is shutting down.');
+        }
+        this.pcs = pcs;
+        this.problem = null;
+        this.changed();
+        return pcs;
+      },
+      (error: unknown) => {
+        this.opening = undefined;
+        throw error;
+      },
+    );
+    return this.opening;
+  }
+
+  /** Ready to link: with a new key if its own was removed, which can never link again. */
+  private async ready(): Promise<MyPcs> {
+    const pcs = await this.open();
+    const isLostWorker = pcs.kind === 'worker' && pcs.list.pcs.length === 0;
+    if (!pcs.isRemoved && !isLostWorker) return pcs;
+    await this.leave();
+    return this.open();
+  }
+
+  private async invite(kind: PcKind): Promise<string> {
+    const pcs = await this.ready();
+    try {
+      return await pcs.invite(kind);
+    } finally {
+      this.closeWhenAlone();
+    }
+  }
+
+  private async join(link: string): Promise<{ name: string; kind: PcKind }> {
+    if (this.joining) throw new Error('This PC is already using a link.');
+    const setJoining = (joining: YourPcs['joining']) => {
+      this.joining = joining;
+      this.changed();
+    };
+    setJoining('connecting');
+    try {
+      const pcs = await this.ready();
+      return await pcs.join(link, () => {
+        setJoining('waiting');
+      });
+    } finally {
+      setJoining(null);
+    }
+  }
+
+  /** Forgets every PC and this PC's key, also one that can't be read. */
+  private async leave(): Promise<void> {
+    await this.opening?.catch(() => undefined);
+    await this.options.keys.deleteKey();
+    await this.options.file.deleteList();
+    this.close();
+    this.problem = null;
+    this.changed();
+  }
+
+  private close(): void {
+    clearTimeout(this.alone);
+    this.pcs?.stop();
+    this.pcs = undefined;
+    this.opening = undefined;
+    this.answered.clear();
+  }
+
+  private closeWhenAlone(): void {
+    clearTimeout(this.alone);
+    const { pcs } = this;
+    if (!pcs || pcs.list.pcs.length > 0 || pcs.waiting.length > 0 || this.joining) return;
+    this.alone = setTimeout(() => {
+      this.close();
+    }, ALONE_MS).unref();
+  }
+
+  private async askAgain(): Promise<void> {
+    if (this.problem) await this.start();
+    await this.list();
+  }
+
+  /** A PC that refuses the ping is on, too. */
+  private async look(pcs: MyPcs, id: string): Promise<boolean> {
+    const answer = pcs.call(id, 'ping', null).then(
+      () => true,
+      (error: unknown) => !(error instanceof Unreachable),
+    );
+    const isOn = await Promise.race([answer, delay(ANSWER_MS, false, { ref: false })]);
+    if (pcs === this.pcs && pcs.list.get(id) && this.answered.get(id) !== isOn) {
+      this.answered.set(id, isOn);
+      this.changed();
+    }
+    return isOn;
+  }
+}

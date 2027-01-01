@@ -338,6 +338,17 @@ contextBridge.exposeInMainWorld('droidex', {
       ipcRenderer.invoke('sign-ins-set-always', { origin, always }),
     setOffers: ({ enabled }) => ipcRenderer.invoke('sign-ins-set-offers', { enabled }),
   },
+  yourPcs: {
+    state: () => ipcRenderer.invoke('your-pcs', { type: 'state' }),
+    invite: ({ kind }) => ipcRenderer.invoke('your-pcs', { type: 'invite', kind }),
+    join: ({ link }) => ipcRenderer.invoke('your-pcs', { type: 'join', link }),
+    allow: ({ id }) => ipcRenderer.invoke('your-pcs', { type: 'allow', id }),
+    remove: ({ id }) => ipcRenderer.invoke('your-pcs', { type: 'remove', id }),
+    control: ({ id, allowed }) => ipcRenderer.invoke('your-pcs', { type: 'control', id, allowed }),
+    ping: ({ id }) => ipcRenderer.invoke('your-pcs', { type: 'ping', id }),
+    leave: () => ipcRenderer.invoke('your-pcs', { type: 'leave' }),
+    onChanged: (handler) => on('your-pcs-changed', handler),
+  },
   // Values go straight to main: the bridge forwards them without keeping them, and they never enter the renderer's store.
   secrets: {
     submit: ({ requestId, value, label }) =>

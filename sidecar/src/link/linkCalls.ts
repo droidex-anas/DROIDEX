@@ -3,6 +3,21 @@ import { signedListSchema } from '@droidex/protocol/wire';
 import type { LinkAnswer, LinkCall, PcKind } from '@droidex/protocol/wire';
 import type { PcList } from './pcList.js';
 
+/** What the runs on this PC do with a call. They check its input themselves. */
+export type RunHandlers = Record<
+  RunMethod,
+  (input: unknown, stopped: AbortSignal) => Promise<unknown>
+>;
+type RunMethod = 'run.probe' | 'run.chunk' | 'run.start' | 'run.follow' | 'run.stop' | 'run.ack';
+
+/** What a call works with on the PC that answers it. */
+interface Answering {
+  list: PcList;
+  runs?: RunHandlers;
+  /** Aborted when DROIDEX stops here. */
+  stopped: AbortSignal;
+}
+
 interface LinkCallEntry<Input extends z.ZodTypeAny, Output extends z.ZodTypeAny> {
   /** The kinds of PC that may use it. */
   from: readonly PcKind[];
@@ -10,13 +25,25 @@ interface LinkCallEntry<Input extends z.ZodTypeAny, Output extends z.ZodTypeAny>
   needsControl: boolean;
   input: Input;
   output: Output;
-  run: (list: PcList, input: z.output<Input>) => Promise<z.input<Output>>;
+  run: (pc: Answering, input: z.output<Input>) => Promise<z.input<Output>>;
 }
 
 // Lets TypeScript check each `run` against the input and output beside it.
 const entry = <Input extends z.ZodTypeAny, Output extends z.ZodTypeAny>(
   value: LinkCallEntry<Input, Output>,
 ) => value;
+
+const runEntry = (method: RunMethod) =>
+  entry({
+    from: ['computer'],
+    needsControl: true,
+    input: z.unknown(),
+    output: z.unknown(),
+    run: ({ runs, stopped }, input) => {
+      if (!runs) throw new Error('This PC can’t run commands yet. Update DROIDEX on it.');
+      return runs[method](input, stopped);
+    },
+  });
 
 /** Everything a linked PC can ask for. What is not in this table does not exist for it. */
 export const LINK_CALLS = {
@@ -33,11 +60,17 @@ export const LINK_CALLS = {
     needsControl: false,
     input: signedListSchema,
     output: z.null(),
-    run: async (list, input) => {
+    run: async ({ list }, input) => {
       await list.merge(input);
       return null;
     },
   }),
+  'run.probe': runEntry('run.probe'),
+  'run.chunk': runEntry('run.chunk'),
+  'run.start': runEntry('run.start'),
+  'run.follow': runEntry('run.follow'),
+  'run.stop': runEntry('run.stop'),
+  'run.ack': runEntry('run.ack'),
 };
 export type LinkMethod = keyof typeof LINK_CALLS;
 export type LinkInput<M extends LinkMethod> = z.input<(typeof LINK_CALLS)[M]['input']>;
@@ -62,7 +95,7 @@ export class CallDesk {
   private running = 0;
 
   constructor(
-    private readonly list: PcList,
+    private readonly pc: Answering,
     private readonly ownName: string,
   ) {}
 
@@ -70,7 +103,7 @@ export class CallDesk {
     const refuse = (error: string): Promise<LinkAnswer> =>
       Promise.resolve({ type: 'answer', id: call.id, ok: false, error });
 
-    const from = this.list.get(callerId);
+    const from = this.pc.list.get(callerId);
     if (!from)
       return refuse(`This PC is not on ${this.ownName}’s list. Join again with a new link.`);
     if (!isLinkMethod(call.method))
@@ -86,7 +119,7 @@ export class CallDesk {
     const known = this.calls.get(key);
     if (known) return known.answer;
 
-    if (wanted.needsControl && !this.list.mayControl(callerId))
+    if (wanted.needsControl && !this.pc.list.mayControl(callerId))
       return refuse(
         `${from.name} may not control ${this.ownName}. Turn “Can control this computer” on for it on ${this.ownName}.`,
       );
@@ -109,7 +142,7 @@ export class CallDesk {
 
   private async run(call: LinkCall, method: LinkMethod): Promise<LinkAnswer> {
     try {
-      const value = await runCall(method, this.list, call.input);
+      const value = await runCall(method, this.pc, call.input);
       return { type: 'answer', id: call.id, ok: true, value };
     } catch (cause) {
       return { type: 'answer', id: call.id, ok: false, error: this.explain(cause) };
@@ -136,7 +169,7 @@ function isLinkMethod(method: string): method is LinkMethod {
 
 // The table pairs each input with its own `run`, which one method name over the
 // whole table no longer shows. Parsing the input first keeps the pair true.
-function runCall(method: LinkMethod, list: PcList, input: unknown): Promise<unknown> {
+function runCall(method: LinkMethod, pc: Answering, input: unknown): Promise<unknown> {
   const { input: schema, run } = LINK_CALLS[method] as LinkCallEntry<z.ZodTypeAny, z.ZodTypeAny>;
-  return run(list, schema.parse(input));
+  return run(pc, schema.parse(input));
 }

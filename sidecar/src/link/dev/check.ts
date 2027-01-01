@@ -1,11 +1,14 @@
 // Goes through everything a link must do and refuse, with its own copies.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, globSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
+import { createWorkerLinkKeyStore } from '../../linkKeyStore.js';
 import { signIdentity } from '../../../../packages/remote/src/index.js';
 import { REMOTE_DESKTOP_METHODS } from '../../../../packages/remote/src/application.js';
 import { dialPc } from '../dialPc.js';
 import { readJoinLink } from '../joinLink.js';
+import { linkFile } from '../linkFile.js';
 import { LinkStore, type LinkStorage } from '../linkStore.js';
 import { MyPcs } from '../myPcs.js';
 import { PcLink } from '../pcLink.js';
@@ -15,8 +18,7 @@ import { areRunning, ask, cutLines, messageOf, startCopies, stopCopies } from '.
 /** Returns whether every step went as it should. */
 export async function check(folder: string): Promise<boolean> {
   const stop = () => {
-    stopCopies(folder);
-    process.exit(1);
+    void stopCopies(folder).then(() => process.exit(1));
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
@@ -27,7 +29,7 @@ export async function check(folder: string): Promise<boolean> {
   } catch (error) {
     steps.report('the check could go on to its end', false, messageOf(error));
   } finally {
-    stopCopies(folder);
+    await stopCopies(folder);
   }
   steps.report('everything is stopped again', !areRunning(folder));
   console.log(steps.failed === 0 ? 'All good.' : `${String(steps.failed)} went wrong.`);
@@ -67,15 +69,26 @@ async function goThrough(steps: Steps, folder: string, relayUrl: string): Promis
     steps.report(what, ok, text);
   };
   const answers = (text: string) => text.includes('answered');
+  const isOn =
+    (...names: string[]) =>
+    (text: string) =>
+      names.every((name) => new RegExp(`^${name}: \\w+, on`, 'm').test(text));
+
+  await works('mac has no links yet', ['mac', 'pcs'], 'No other PC is linked yet');
+  await delay(2000);
+  steps.report(
+    'so neither engine has asked the relay for anything',
+    readFileSync(join(folder, 'relay.log'), 'utf8') === '',
+  );
+  steps.report('and neither has made a key', !existsSync(join(folder, 'mac/data/link-key.bin')));
 
   const workerLink = await works('mac makes a link for a worker', ['mac', 'invite', 'worker']);
-  await works('vm joins with it at once, as a worker', ['vm', 'join', workerLink], 'as a worker');
+  await works('vm joins with it at once', ['vm', 'serve', workerLink], 'vm is ready for mac');
+  await refused('a second one on the same data stops', ['vm', 'serve'], 'already runs');
   await refused('the same link does not work twice', ['linux', 'join', workerLink], 'already used');
-  await refused('a worker can’t add PCs', ['vm', 'invite', 'worker'], 'is a worker');
-
   steps.report(
     'only its user can read vm’s key, which is in no other file',
-    keyIsSafe(folder, 'vm'),
+    keyIsSafe(folder, join(folder, 'vm/data/worker/key')),
   );
 
   const computerLink = await works('mac makes a link for a computer', [
@@ -86,19 +99,14 @@ async function goThrough(steps: Steps, folder: string, relayUrl: string): Promis
   await works('linux uses it and has to wait', ['linux', 'join', computerLink], 'waits for Allow');
   await refused('linux can do nothing before Allow', ['linux', 'ping', 'mac'], 'no PC called');
   await works('mac allows linux', ['mac', 'allow', 'linux'], 'is linked');
-  const both =
-    (...names: string[]) =>
-    (text: string) =>
-      names.every((name) => text.includes(`\n${name}: `));
-  await soonSays('mac lists linux and vm', ['mac', 'pcs'], both('linux', 'vm'));
-  await soonSays('linux lists mac and vm too', ['linux', 'pcs'], both('mac', 'vm'));
-  await soonSays('vm knows both computers', ['vm', 'pcs'], both('mac', 'linux'));
+  await soonSays('mac lists linux and vm as on', ['mac', 'pcs'], isOn('linux', 'vm'));
+  await soonSays('linux lists mac and vm as on', ['linux', 'pcs'], isOn('mac', 'vm'));
 
   console.log(`      ${await works('mac reaches vm', ['mac', 'ping', 'vm'], 'answered')}`);
   await works('linux reaches vm, without mac between them', ['linux', 'ping', 'vm'], 'answered');
   await works('mac reaches linux', ['mac', 'ping', 'linux'], 'answered');
   await works('linux reaches mac', ['linux', 'ping', 'mac'], 'answered');
-  await refused('mac does nothing that vm asks', ['vm', 'ping', 'mac'], 'is a worker');
+  await refusesWorker(steps, folder, relayUrl, readJoinLink(workerLink).id);
 
   await works('mac turns linux’s control off', ['mac', 'control', 'linux off']);
   await refused('linux can’t control mac now', ['linux', 'ping', 'mac'], 'may not control');
@@ -110,14 +118,25 @@ async function goThrough(steps: Steps, folder: string, relayUrl: string): Promis
   await soonSays('mac reaches vm again after every line was cut', ['mac', 'ping', 'vm'], answers);
   await soonSays('so does linux reach mac', ['linux', 'ping', 'mac'], answers);
 
+  await works('vm is killed', ['vm', 'kill']);
+  await soonSays('mac sees that it is off', ['mac', 'pcs'], (text) =>
+    text.includes('vm: worker, off'),
+  );
+  await works('started again without a link, vm goes on', ['vm', 'serve'], 'vm is ready for');
+  await soonSays('mac reaches it', ['mac', 'ping', 'vm'], answers);
+
   await works('mac removes linux', ['mac', 'remove', 'linux'], 'is removed');
   await refused('linux can’t reach mac any more', ['linux', 'ping', 'mac'], 'removed');
-  await soonSays('vm heard of it', ['vm', 'pcs'], (text) => !text.includes('linux'));
   await refused('vm refuses linux too', ['linux', 'ping', 'vm'], 'removed');
   const again = await works('mac makes linux a new link', ['mac', 'invite', 'computer']);
   await works('linux can join again with it', ['linux', 'join', again], 'waits for Allow');
   await works('mac turns linux away', ['mac', 'remove', 'linux'], 'turned away');
-  await refused('so linux can’t be allowed later', ['mac', 'allow', 'linux'], 'No computer called');
+  await refused('so linux can’t be allowed later', ['mac', 'allow', 'linux'], 'no PC called');
+
+  await works('mac removes vm', ['mac', 'remove', 'vm'], 'is removed');
+  await soonSays('vm says so and ends', ['vm', 'serve'], (text) => text.includes('not linked'));
+  await works('vm leaves', ['vm', 'leave'], 'its key is deleted');
+  steps.report('and nothing of its links is left', !existsSync(join(folder, 'vm/data/worker')));
 
   const link = await works('mac makes a link for a modified computer', [
     'mac',
@@ -193,16 +212,41 @@ async function tryModified(steps: Steps, { relayUrl, link, run }: Modified): Pro
   );
 }
 
-function keyIsSafe(folder: string, name: string): boolean {
-  const keyFile = join(folder, `${name}.key`);
+function keyIsSafe(folder: string, keyFile: string): boolean {
   const { d } = z.object({ d: z.string() }).parse(JSON.parse(readFileSync(keyFile, 'utf8')));
   const isPrivate = (path: string) => (statSync(path).mode & 0o077) === 0;
-  const others = readdirSync(folder).filter((file) => /\.(json|log)$/.test(file));
+  const others = globSync('**/*.{json,log,port}', { cwd: folder });
   return (
-    isPrivate(folder) &&
+    isPrivate(dirname(keyFile)) &&
     isPrivate(keyFile) &&
+    others.length > 3 &&
     others.every((file) => !readFileSync(join(folder, file), 'utf8').includes(d))
   );
+}
+
+/** Dials mac with vm's own key, as a worker could whose DROIDEX was changed. */
+async function refusesWorker(
+  steps: Steps,
+  folder: string,
+  relayUrl: string,
+  macId: string,
+): Promise<void> {
+  const data = join(folder, 'vm/data/worker');
+  const vm = await LinkStore.open({
+    ...createWorkerLinkKeyStore(join(data, 'key')),
+    ...linkFile(join(data, 'list.json')),
+  });
+  const link = await dialAs(vm, relayUrl, { id: macId, name: 'mac' });
+  for (const method of ['ping', 'run.start']) {
+    const call = { id: crypto.randomUUID(), method, input: null, startId: link.startId, age: 0 };
+    const answer = await link.call(call).catch(messageOf);
+    steps.report(
+      `mac refuses vm’s own ${method}`,
+      typeof answer === 'string' && answer.includes('is a worker'),
+      JSON.stringify(answer),
+    );
+  }
+  link.close();
 }
 
 function memory(): LinkStorage {

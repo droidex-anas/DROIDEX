@@ -10,6 +10,7 @@ import {
   type LinkInput,
   type LinkMethod,
   type LinkOutput,
+  type RunHandlers,
 } from './linkCalls.js';
 import { LinkStore, type LinkStorage } from './linkStore.js';
 import { PcLink } from './pcLink.js';
@@ -22,6 +23,15 @@ const COME_BACK_MS = 60_000;
 const HELD_MS = 5_000;
 const RETRY_MS = 500;
 const TELL_MS = 10_000;
+
+interface Options {
+  relayUrl: string;
+  name: string;
+  /** What this PC does when another one asks it to run something. */
+  runs?: RunHandlers;
+  /** The list, who waits for Allow or an open link changed. */
+  onChange?: () => void;
+}
 
 /** This PC and its links to the user's other PCs. */
 export class MyPcs {
@@ -38,13 +48,16 @@ export class MyPcs {
     private readonly relayUrl: string,
     readonly name: string,
     private readonly store: LinkStore,
+    private readonly onChange: () => void,
+    runs: RunHandlers | undefined,
   ) {
     this.list = new PcList(store);
     this.list.onChange = () => {
       this.dropUnlisted();
+      this.onChange();
     };
     this.joinLinks = new JoinLinks(this.list, name);
-    this.desk = new CallDesk(this.list, name);
+    this.desk = new CallDesk({ list: this.list, runs, stopped: this.stopping.signal }, name);
     this.incoming = new IncomingLinks(store, {
       relayUrl,
       budget: this.budget,
@@ -55,11 +68,11 @@ export class MyPcs {
   }
 
   static async open(
-    options: { relayUrl: string; name: string },
+    { relayUrl, name, runs, onChange = () => undefined }: Options,
     storage: LinkStorage,
   ): Promise<MyPcs> {
-    const name = pcNameSchema.parse(options.name);
-    const pcs = new MyPcs(options.relayUrl, name, await LinkStore.open(storage));
+    const store = await LinkStore.open(storage);
+    const pcs = new MyPcs(relayUrl, pcNameSchema.parse(name), store, onChange, runs);
     // A PC without links needs no line to the relay.
     if (pcs.list.pcs.length > 0) pcs.incoming.start();
     return pcs;
@@ -67,6 +80,13 @@ export class MyPcs {
 
   get kind(): PcKind {
     return this.store.state.kind;
+  }
+  /** Another computer took this PC off the list. Its key can't link again. */
+  get isRemoved(): boolean {
+    return this.list.removal(this.store.identity.id) !== undefined;
+  }
+  hasLink(pcId: string): boolean {
+    return [...this.links].some((link) => link.pcId === pcId && !link.closed);
   }
   /** Computers that used a link and wait for Allow here. */
   get waiting(): { id: string; name: string }[] {
@@ -179,9 +199,11 @@ export class MyPcs {
     try {
       await this.joinLinks.admit(id, hello, () => {
         send({ type: 'waiting' });
+        this.onChange();
       });
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
+      this.onChange();
       await pipe.closeWith({ type: 'refused', reason: error.message, removal: error.removal });
       return;
     }
@@ -230,6 +252,7 @@ export class MyPcs {
       },
     });
     this.links.add(link);
+    this.onChange();
     // After the call this link was opened for, which would otherwise wait for the
     // tunnel's next packet. A list that does not arrive is sent with the next link.
     setImmediate(() => {

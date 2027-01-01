@@ -2,6 +2,7 @@
 // folder. Only Electron's main process reaches the keychain; the sidecar asks
 // over its private process channel.
 
+const fs = require('node:fs/promises');
 const path = require('node:path');
 const { lazySafeStorage } = require('./connectorVault.cjs');
 const { createSecretsFile, SecretsRefusal } = require('./secretsFile.cjs');
@@ -9,19 +10,22 @@ const { createSecretsFile, SecretsRefusal } = require('./secretsFile.cjs');
 const REQUEST = 'linkKey.request';
 const RESULT = 'linkKey.result';
 const UNREADABLE =
-  "This PC's link key could not be read. Delete link-key.bin in the DROIDEX data folder and link this PC again.";
+  "This PC's link key (link-key.bin) could not be read. Start over and link this PC again.";
 
 function createLinkKeyStore({ userData, safeStorage = lazySafeStorage }) {
-  const file = createSecretsFile({
-    filePath: () => path.join(userData(), 'link-key.bin'),
-    safeStorage,
-    empty: () => ({ key: null }),
-    isValid: (doc) =>
-      doc !== null &&
-      typeof doc === 'object' &&
-      (doc.key === null || (typeof doc.key === 'string' && doc.key.length > 0)),
-    unreadable: UNREADABLE,
-  });
+  const filePath = () => path.join(userData(), 'link-key.bin');
+  const openFile = () =>
+    createSecretsFile({
+      filePath,
+      safeStorage,
+      empty: () => ({ key: null }),
+      isValid: (doc) =>
+        doc !== null &&
+        typeof doc === 'object' &&
+        (doc.key === null || (typeof doc.key === 'string' && doc.key.length > 0)),
+      unreadable: UNREADABLE,
+    });
+  let file = openFile();
 
   async function loadKey() {
     return (await file.loaded()).key;
@@ -36,6 +40,12 @@ function createLinkKeyStore({ userData, safeStorage = lazySafeStorage }) {
 
   async function run(request) {
     if (request?.op === 'load') return loadKey();
+    if (request?.op === 'delete') {
+      // A file that can't be read can't be replaced either, so it goes.
+      await fs.rm(filePath(), { force: true });
+      file = openFile();
+      return null;
+    }
     if (request?.op === 'save') {
       await saveKey(request.secret);
       return null;

@@ -43,6 +43,7 @@ import type {
   SimulatorState,
   SimulatorSupport,
 } from '@droidex/protocol';
+import type { YourPcs, YourPcsAnswers, YourPcsReply, YourPcsRequest } from '@droidex/protocol/wire';
 import type { EditorId, EditorTarget } from './editorOpen';
 import type { RepoStatus } from './repoEnvironment';
 import type { AppUpdate, AppUpdateCheckResult } from './appUpdate';
@@ -712,6 +713,14 @@ export interface DroidexApi {
   };
   /** The macOS menu bar. Absent in a paired browser and used only on a Mac. */
   menuBar?: MenuBarApi;
+  /** The user's linked PCs. Absent in a paired browser: only this PC's own window decides on them. */
+  yourPcs?: {
+    [Type in YourPcsRequest['type']]: (
+      ...args: Type extends 'state' | 'leave'
+        ? []
+        : [Omit<Extract<YourPcsRequest, { type: Type }>, 'type'>]
+    ) => Promise<YourPcsReply<YourPcsAnswers[Type]>>;
+  } & { onChanged: (handler: (state: YourPcs) => void) => () => void };
   /**
    * Agent secrets. Values go to main only; nothing here ever returns one.
    * Absent in a paired browser: secrets are handled only in the laptop's own window.

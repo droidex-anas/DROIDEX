@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { LinkHost } from './linkHost.js';
+
+test('a PC without links never touches the keychain, and one whose key is lost can start over', async () => {
+  const asked: string[] = [];
+  let list: string | null = null;
+  const host = new LinkHost({
+    name: 'mac',
+    relayUrl: 'ws://127.0.0.1:1',
+    keys: {
+      loadKey: () => {
+        asked.push('load');
+        return Promise.reject(new Error('The key could not be read.'));
+      },
+      saveKey: () => Promise.reject(new Error('The key could not be saved.')),
+      deleteKey: () => Promise.resolve(void asked.push('delete')),
+    },
+    file: {
+      loadList: () => Promise.resolve(list),
+      saveList: () => Promise.resolve(),
+      deleteList: () => Promise.resolve(void (list = null)),
+    },
+    onChange: () => undefined,
+  });
+
+  await host.start();
+  assert.equal((await host.handle({ type: 'state' })).problem, null);
+  assert.deepEqual(asked, []);
+
+  list = JSON.stringify({ added: [{}] });
+  await host.start();
+  assert.match((await host.handle({ type: 'state' })).problem ?? '', /could not be read/);
+  await host.handle({ type: 'leave' });
+  assert.equal(asked.at(-1), 'delete');
+  assert.equal((await host.handle({ type: 'state' })).problem, null);
+  host.stop();
+});
