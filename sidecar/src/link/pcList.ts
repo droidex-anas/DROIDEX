@@ -105,6 +105,27 @@ async function collectValidKeys(
   return { keysById, validAdds };
 }
 
+function expandTrustedComputers(
+  seeds: Iterable<string>,
+  removed: ReadonlySet<string>,
+  adds: readonly PcAddEntry[],
+): Set<string> {
+  const trusted = new Set<string>();
+  for (const id of seeds) if (!removed.has(id)) trusted.add(id);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const add of adds) {
+      if (add.kind !== 'computer' || removed.has(add.id)) continue;
+      if (trusted.has(add.addedBy) && !trusted.has(add.id)) {
+        trusted.add(add.id);
+        grew = true;
+      }
+    }
+  }
+  return trusted;
+}
+
 function resolveTrustGraph(
   me: PcInfo,
   anchorIds: ReadonlySet<string>,
@@ -112,26 +133,9 @@ function resolveTrustGraph(
   verifiedRemoves: readonly PcRemoveEntry[],
 ): { trusted: Set<string>; removed: Set<string> } {
   const removed = new Set<string>();
-  if (me.kind === 'computer') {
-    for (const rem of verifiedRemoves) {
-      if (rem.removedBy === me.id && rem.targetId !== me.id) removed.add(rem.targetId);
-    }
-  }
-  let trusted = new Set<string>();
+  const seeds = me.kind === 'computer' ? [me.id] : anchorIds;
   for (;;) {
-    trusted = new Set<string>(
-      me.kind === 'computer' ? [me.id] : [...anchorIds].filter((id) => !removed.has(id)),
-    );
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const add of verifiedAdds) {
-        if (add.kind === 'computer' && !removed.has(add.id) && trusted.has(add.addedBy) && !trusted.has(add.id)) {
-          trusted.add(add.id);
-          grew = true;
-        }
-      }
-    }
+    const trusted = expandTrustedComputers(seeds, removed, verifiedAdds);
     let foundRemoval = false;
     for (const rem of verifiedRemoves) {
       if (trusted.has(rem.removedBy) && rem.targetId !== me.id && !removed.has(rem.targetId)) {
