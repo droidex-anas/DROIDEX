@@ -32,7 +32,7 @@ const REPEATED_CRASH_MS = 60_000;
 
 let panelWindow = null;
 
-/** The bot's panel under the menu bar, or null while the bot has no item there. */
+/** The bot's panel under the menu bar, or null until it is needed. */
 function getPanelWindow() {
   return panelWindow;
 }
@@ -61,7 +61,11 @@ function createMenuBarPanel({
   let needsRoom = false;
   let hasSheet = false;
   let blurredAt = 0;
-  let hasBot = false;
+  let wasShown = false;
+  let paintsHidden = true;
+  let ready = false;
+  let hidingToPaint = false;
+  let revealTimer = null;
 
   function send(channel, payload) {
     if (panelWindow && !panelWindow.isDestroyed()) panelWindow.webContents.send(channel, payload);
@@ -70,6 +74,8 @@ function createMenuBarPanel({
   function setView(next) {
     if (view === next) return;
     view = next;
+    if (next !== 'hidden') wasShown = true;
+    clearTimeout(revealTimer);
     clearTimeout(peekTimer);
     if (next === 'hidden') isHeld = false;
     send('menu-bar-panel-view-changed', view);
@@ -86,17 +92,55 @@ function createMenuBarPanel({
   }
 
   function open(botSize) {
+    create();
     resizeTo(heightFor(botSize));
-    // A panel takes the keyboard without bringing the rest of the app forward.
-    panelWindow.show();
-    panelWindow.focus();
     setView('open');
+    showWhenReady();
+  }
+
+  // A handover panel skips painting while hidden; showing it at zero opacity wakes its compositor.
+  function preparePaint() {
+    if (!panelWindow || ready || paintsHidden || hidingToPaint) return;
+    hidingToPaint = true;
+    panelWindow.setOpacity(0);
+    panelWindow.setIgnoreMouseEvents(true);
+    panelWindow.showInactive();
+  }
+
+  function stopPaintingHidden() {
+    if (!hidingToPaint) return;
+    hidingToPaint = false;
+    panelWindow?.setIgnoreMouseEvents(false);
+    panelWindow?.setOpacity(1);
+  }
+
+  function showWhenReady() {
+    // Give a page that fails to load a window too, so it can be reloaded.
+    clearTimeout(revealTimer);
+    if (ready) reveal();
+    else {
+      preparePaint();
+      revealTimer = setTimeout(reveal, 1500);
+    }
+  }
+
+  function reveal() {
+    clearTimeout(revealTimer);
+    ready = true;
+    if (view === 'hidden') return;
+    stopPaintingHidden();
+    if (view === 'peek') panelWindow.showInactive();
+    if (view === 'open') {
+      panelWindow.show();
+      panelWindow.focus();
+    }
   }
 
   function hide() {
     // First, so what hiding sets off, a blur or a closing sheet, finds it done.
     setView('hidden');
     if (panelWindow?.isVisible()) panelWindow.hide();
+    stopPaintingHidden();
   }
 
   function toggle(botSize) {
@@ -113,9 +157,10 @@ function createMenuBarPanel({
 
   function peek() {
     if (view === 'hidden') {
+      create();
       resizeTo(PANEL_HEIGHTS.compact);
-      panelWindow.showInactive();
       setView('peek');
+      showWhenReady();
     }
     if (view === 'peek') startPeekTimer();
   }
@@ -137,11 +182,14 @@ function createMenuBarPanel({
     if (view !== 'hidden') resizeTo(panelWindow.getBounds().height);
   }
 
-  function create() {
+  function create({ paintWhenInitiallyHidden = true } = {}) {
+    if (panelWindow) return;
+    paintsHidden = paintWhenInitiallyHidden;
     const devStartUrl = app.isPackaged ? undefined : process.env.ELECTRON_START_URL;
     const rendererFile = path.join(appRoot(), 'dist/menu-bar.html');
+    const hash = paintWhenInitiallyHidden ? '' : 'handover';
     const entryUrl = devStartUrl
-      ? new URL('/menu-bar.html', devStartUrl).href
+      ? new URL(hash ? `/menu-bar.html#${hash}` : '/menu-bar.html', devStartUrl).href
       : pathToFileURL(rendererFile).href;
     const appearance = getAppearance();
     const window = new BrowserWindow({
@@ -150,8 +198,7 @@ function createMenuBarPanel({
       height: PANEL_HEIGHTS.compact,
       title: 'DROIDEX',
       show: false,
-      // Otherwise the page counts as visible, and stays busy, until it is first hidden.
-      paintWhenInitiallyHidden: false,
+      paintWhenInitiallyHidden,
       // The first press on a peek does what it says instead of only waking it.
       acceptFirstMouse: true,
       frame: false,
@@ -194,9 +241,6 @@ function createMenuBarPanel({
       logError: (message) => console.error('[context-menu] %s', message),
     });
     reloadAfterCrashes(window);
-    contents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
-      if (isMainFrame && !isSameDocument) hasBot = false;
-    });
 
     window.on('focus', () => {
       setView('open');
@@ -225,11 +269,15 @@ function createMenuBarPanel({
     });
     window.on('closed', () => {
       clearTimeout(peekTimer);
+      clearTimeout(revealTimer);
+      paintsHidden = true;
+      ready = false;
+      hidingToPaint = false;
       view = 'hidden';
       isHeld = false;
       needsRoom = false;
       hasSheet = false;
-      hasBot = false;
+      wasShown = false;
       panelWindow = null;
       for (const event of DISPLAY_EVENTS) screen.off(event, followDisplays);
       onClosed();
@@ -237,7 +285,7 @@ function createMenuBarPanel({
     for (const event of DISPLAY_EVENTS) screen.on(event, followDisplays);
 
     if (devStartUrl) window.loadURL(entryUrl);
-    else window.loadFile(rendererFile);
+    else window.loadFile(rendererFile, hash ? { hash } : undefined);
   }
 
   function reloadAfterCrashes(window) {
@@ -246,7 +294,7 @@ function createMenuBarPanel({
     window.webContents.on('render-process-gone', (_event, { reason }) => {
       if (reason === 'clean-exit') return;
       console.error('[menu-bar] The panel stopped (%s) and will reload', reason);
-      hasBot = false;
+      ready = false;
       hide();
       const isRepeated = Date.now() - crashedAt < REPEATED_CRASH_MS;
       crashedAt = Date.now();
@@ -261,7 +309,23 @@ function createMenuBarPanel({
 
   return {
     create,
+    warm(botSize) {
+      if (!panelWindow || ready || paintsHidden || hidingToPaint) return;
+      resizeTo(heightFor(botSize));
+      preparePaint();
+    },
+    rest() {
+      if (view !== 'hidden' || !hidingToPaint) return;
+      if (panelWindow?.isVisible()) panelWindow.hide();
+      stopPaintingHidden();
+    },
+    ready() {
+      if (!ready) reveal();
+    },
     destroy: () => panelWindow?.destroy(),
+    releaseIfUnused() {
+      if (!wasShown) panelWindow?.destroy();
+    },
     view: () => view,
     send,
     open,
@@ -270,12 +334,6 @@ function createMenuBarPanel({
     peek,
     hold,
     showSize,
-    /** Its page draws the bot only once it hears the bot's news. */
-    markBotDrawn() {
-      hasBot = true;
-    },
-    /** Whether its page has the bot: not while it starts or after a crash. */
-    hasBot: () => hasBot,
     makeRoom(next, botSize) {
       if (needsRoom === next) return;
       needsRoom = next;

@@ -1574,7 +1574,9 @@ export class SessionManager {
     this.emit({ type: 'runtime.updated', status: this.runtime.status() });
     void this.emitProviderStatus();
     this.providerProbes.scheduleStartup(STARTUP_BACKGROUND_WORK_DELAY_MS);
-    this.startupCatalogDeferral.schedule(STARTUP_BACKGROUND_WORK_DELAY_MS);
+    // Another window connecting must not discard the first one's pending catalog request.
+    if (!this.startupCatalogDeferral.pending)
+      this.startupCatalogDeferral.schedule(STARTUP_BACKGROUND_WORK_DELAY_MS);
     const recovery = this.history.persistenceRecovery?.();
     if (recovery?.unavailableReason !== undefined) {
       this.emit(

@@ -6,7 +6,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { getMainWindow, isWindowUsable } = require('./mainWindow.cjs');
 const { appMenuTemplate, botMenuTemplate, menuBarChats } = require('./menuBarMenus.cjs');
-const { createMenuBarPanel } = require('./menuBarPanel.cjs');
+const { createMenuBarPanel, isPanelSender } = require('./menuBarPanel.cjs');
 const {
   menuBarPatch,
   readMenuBarPreferenceSync,
@@ -38,7 +38,11 @@ function createMenuBar({
   let appTray = null;
   let isAppMenuOpen = false;
   let botTray = null;
-  // As the panel last drew it, for an item that is made again or flips with the menu bar.
+  let hoverTimer = null;
+  let mainHasBot = false;
+  const startedAt = Date.now();
+  let heard = null;
+  // As the bot last drew it, for an item that is made again or flips with the menu bar.
   let botImages = null;
   let botToolTip = '';
 
@@ -56,12 +60,55 @@ function createMenuBar({
     getTrayBounds: () => botTray.getBounds(),
     installWebviewAttachment,
     isRestartingToUpdate,
-    // An update closes every window first, and an item without its panel does nothing.
     onClosed: () => {
-      botTray?.destroy();
-      botTray = null;
+      if (isRestartingToUpdate()) removeBotTray();
     },
   });
+
+  function removeBotTray() {
+    clearTimeout(hoverTimer);
+    botTray?.destroy();
+    botTray = null;
+  }
+
+  function hasBot() {
+    return isStarted && preference.bot && !isRestartingToUpdate();
+  }
+
+  function handOverToPanel() {
+    mainHasBot = false;
+    if (!hasBot()) return;
+    panel.create({ paintWhenInitiallyHidden: false });
+    panel.send('menu-bar-bot-handover');
+  }
+
+  function onMainRendererGone(_event, { reason } = {}) {
+    if (reason !== 'clean-exit') handOverToPanel();
+  }
+
+  // The page taking over compares its first read with what the last page heard.
+  function followBot(sender, { message, at, decisions }) {
+    if (
+      (message !== undefined && typeof message !== 'string') ||
+      (at !== undefined && !Number.isFinite(at)) ||
+      !Array.isArray(decisions) ||
+      decisions.some((id) => typeof id !== 'string')
+    ) {
+      throw new Error('Invalid Bot news.');
+    }
+    if (isPanelSender(sender)) {
+      if (mainHasBot) return false;
+    } else if (!mainHasBot) {
+      mainHasBot = true;
+      panel.releaseIfUnused();
+      panel.send('menu-bar-bot-handover');
+    }
+    const previous = heard;
+    heard = { message, decisions };
+    if (panel.view() === 'open') return null;
+    if (!previous && at >= startedAt) return { decisions };
+    return previous;
+  }
 
   function sendToMainWindow(channel, payload) {
     if (isWindowUsable(getMainWindow())) getMainWindow().webContents.send(channel, payload);
@@ -70,12 +117,18 @@ function createMenuBar({
   function apply() {
     if (!isStarted) return;
     if (!preference.app) removeAppTray();
-    if (!preference.bot) panel.destroy();
+    if (!preference.bot) {
+      removeBotTray();
+      panel.destroy();
+    }
     // The newest item stands nearest the clock, and a full menu bar hides the
     // others behind the notch, so the bot's is always the last one made.
     const isAppNew = preference.app && !appTray;
     if (isAppNew) createAppTray();
-    if (preference.bot && (isAppNew || !botTray)) createBotTray();
+    if (preference.bot && botImages && (isAppNew || !botTray)) createBotTray();
+    if (preference.bot && !isWindowUsable(getMainWindow())) {
+      panel.create({ paintWhenInitiallyHidden: false });
+    }
   }
 
   // Applies before saving, so a failed write costs only the next start.
@@ -141,26 +194,40 @@ function createMenuBar({
     void openMainWindow().then(() => sendToMainWindow('menu-bar-new-chat'));
   }
 
-  function setBot({ name, status, icon } = {}) {
+  function setBot({ name, status, icon } = {}, sender) {
+    // Keep the last drawing until the new owner has read its messages.
+    if (isPanelSender(sender) ? mainHasBot : botImages && !mainHasBot) return;
     if (typeof name !== 'string' || typeof status !== 'string') {
       throw new Error('The menu bar bot needs a name and a status.');
     }
     botImages = botIcon(icon);
-    panel.markBotDrawn();
     botToolTip = [name, status].filter(Boolean).join(', ').slice(0, 300);
+    if (!botTray) return apply();
     applyBotImage();
-    botTray?.setToolTip(botToolTip);
+    botTray.setToolTip(botToolTip);
   }
 
-  // The panel draws the icon, so the item is blank until its page has loaded.
   function createBotTray() {
-    if (botTray) botTray.destroy();
-    else panel.create();
-    botTray = new Tray(currentBotImage() ?? nativeImage.createEmpty(), BOT_ITEM_ID);
+    removeBotTray();
+    botTray = new Tray(currentBotImage(), BOT_ITEM_ID);
     botTray.setToolTip(botToolTip);
     // Otherwise a quick second press is a double click, and the menu misses it.
     botTray.setIgnoreDoubleClickEvents(true);
+    // Passing over the item on the way to another one should cost no window.
+    botTray.on('mouse-enter', () => {
+      clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(() => {
+        if (mainHasBot) panel.create();
+        else panel.warm(preference.botSize);
+      }, 100);
+    });
+    botTray.on('mouse-leave', () => {
+      clearTimeout(hoverTimer);
+      if (mainHasBot) panel.releaseIfUnused();
+      else panel.rest();
+    });
     botTray.on('mouse-down', (event) => {
+      clearTimeout(hoverTimer);
       if (!event.ctrlKey) panel.toggle(preference.botSize);
     });
     botTray.on('click', (event) => {
@@ -197,12 +264,24 @@ function createMenuBar({
       const wasStarted = isStarted;
       isStarted = platform === 'darwin';
       if (isStarted && !wasStarted) nativeTheme.on('updated', applyBotImage);
+      if (isStarted) {
+        const window = getMainWindow();
+        if (isWindowUsable(window)) {
+          window.off('closed', handOverToPanel);
+          window.webContents.off('render-process-gone', onMainRendererGone);
+          window.on('closed', handOverToPanel);
+          window.webContents.on('render-process-gone', onMainRendererGone);
+        } else {
+          handOverToPanel();
+        }
+      }
       apply();
     },
     close() {
       if (isStarted) nativeTheme.off('updated', applyBotImage);
       isStarted = false;
       removeAppTray();
+      removeBotTray();
       panel.destroy();
     },
     preference: () => preference,
@@ -216,17 +295,16 @@ function createMenuBar({
       hasNewChatRequest = false;
       return hadRequest;
     },
+    followBot,
     setBot,
     openInApp,
     makeRoom: (isNeeded) => panel.makeRoom(isNeeded, preference.botSize),
     panel,
     /** The bot answers from the menu bar, so it keeps working without a window. */
-    hasBot: () => botTray !== null,
-    /** Whether the panel tells the bot's news, so the main window leaves it to it. */
-    tellsNews: (appSessionId) => appSessionId === BOT_SESSION_ID && panel.hasBot(),
+    hasBot,
     /** Shows a message of the bot's in its panel. False leaves it to a notification. */
     showNews(appSessionId, { silent }) {
-      if (appSessionId !== BOT_SESSION_ID || !panel.hasBot() || isScreenLocked()) return false;
+      if (appSessionId !== BOT_SESSION_ID || !botTray || isScreenLocked()) return false;
       if (panel.view() === 'hidden' && !preference.botDropsDown) return false;
       panel.peek();
       if (!silent) shell.beep();

@@ -359,6 +359,8 @@ async function checkSenders({ channels, mainWindow }) {
 async function checkMenuBarPanel() {
   Object.defineProperty(process, 'platform', { value: 'darwin' });
   const { channels, windows, mainWindow } = await bootMain({ hasMenuBar: true });
+  assert.equal(windows.length, 1);
+  mainWindow.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
   await settle(() => windows.length === 2, "the bot's panel");
   const panel = windows.find((window) => window !== mainWindow);
   const topFrame = ({ webContents }) => ({
@@ -395,6 +397,10 @@ async function checkMenuBarPanel() {
     assert.equal(await outcome(channel, subframe), REJECTED, `${channel} from a panel subframe`);
   }
   assert.notEqual(await outcome('menu-bar-panel-view', topFrame(panel)), REJECTED);
+  assert.equal(await outcome('menu-bar-bot-set', subframe), REJECTED);
+  assert.equal(await outcome('menu-bar-bot-news', subframe), REJECTED);
+  assert.notEqual(await outcome('menu-bar-bot-news', topFrame(panel)), REJECTED);
+  assert.notEqual(await outcome('menu-bar-bot-news', topFrame(mainWindow)), REJECTED);
 }
 
 async function checkMainWindow({

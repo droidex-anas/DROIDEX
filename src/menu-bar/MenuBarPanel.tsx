@@ -24,6 +24,7 @@ import { OpenedFilesHost } from '../components/files/OpenedFilesHost';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { LazyBoundary } from '../components/ui/LazyBoundary';
+import { useBot } from '../features/bot/bot';
 import { ArtifactViewer } from '../features/library/ArtifactViewer';
 import { useOpenedArtifact } from '../features/library/openedArtifact';
 import { readProjects } from '../features/projects/client';
@@ -31,10 +32,10 @@ import { projectChatIds } from '../features/projects/projectActivity';
 import { useDocumentVisible } from '../hooks/useDocumentVisible';
 import { useStoreDispatch, type Action } from '../hooks/useStore';
 import { useThemeSync } from '../hooks/useThemeSync';
+import { preloadLazySurface } from '../lib/chunkPreloader';
 import type { MenuBarApi, MenuBarPanelView } from '../lib/desktopContract';
 import { TRANSITION } from '../lib/motion';
 import { botPagePlace, settingsPlace } from '../lib/windowPlaces';
-import { BotMenuBarIcon } from './BotMenuBarIcon';
 import { GrabHandle } from './GrabHandle';
 import { onThemeSavedElsewhere } from './savedTheme';
 import { StoreActionTaker } from './StoreActionTaker';
@@ -51,8 +52,7 @@ export function MenuBarPanel({ api }: { api: MenuBarApi }) {
   const takesToApp = useWayToApp(api);
   return (
     <StoreActionTaker takes={takesToApp}>
-      <BotHost welcome={false} cards={false} />
-      <BotMenuBarIcon panel={api.panel} />
+      <BotHost welcome={false} inPanel />
       <Shell api={api} />
     </StoreActionTaker>
   );
@@ -63,6 +63,20 @@ function Shell({ api }: { api: MenuBarApi }) {
   const view = usePanelView(panel);
   const isTall = useIsTall();
   const { loaded, met } = useBotStatus();
+  const isVisible = useDocumentVisible();
+  const hasMessages = useBot((state) => state.homeLoaded || state.status === 'error');
+  const ready = useCallback(() => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => void panel.ready());
+    });
+  }, [panel]);
+  const isHandover = window.location.hash === '#handover';
+  useEffect(() => {
+    if (!isHandover || isVisible || view !== 'hidden') preloadLazySurface('botChat');
+  }, [isHandover, isVisible, view]);
+  useEffect(() => {
+    if (loaded && !met) ready();
+  }, [loaded, met, ready]);
   const { panel: details } = useBotUi();
   const content = useRef<HTMLDivElement>(null);
 
@@ -123,7 +137,8 @@ function Shell({ api }: { api: MenuBarApi }) {
       {loaded && !met ? (
         <MeetInApp onOpenApp={openApp} />
       ) : (
-        wasShown && (
+        wasShown &&
+        hasMessages && (
           <LazyBoundary
             loading={<div className="flex-1" />}
             error={
@@ -140,6 +155,7 @@ function Shell({ api }: { api: MenuBarApi }) {
           >
             <BotChat
               key={peeks}
+              onReady={ready}
               onOpenApp={openApp}
               takesFocus={view === 'open' && !details.open}
             />

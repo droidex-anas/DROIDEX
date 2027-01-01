@@ -183,6 +183,7 @@ interface SnapshotRequest {
 }
 
 interface SnapshotFetchOptions {
+  current?: boolean;
   force: boolean;
   resync: boolean;
   seedBatches?: readonly BotBatch[];
@@ -629,9 +630,20 @@ export class BotClient {
     });
   }
 
-  refresh(): Promise<BotSnapshot> {
+  /** Just for the first menu bar drawing. Settings need the full provider check. */
+  async preview() {
+    const [bot, home] = await Promise.all([
+      this.sendCommand('bot.snapshot', { current: true }, 'bot.snapshot'),
+      this.sendCommand('bot.home.read', {}, 'bot.home.page'),
+    ]);
+    if (bot.type === 'bot.snapshot' && home.type === 'bot.home.page')
+      return { snapshot: bot.snapshot, messages: home.messages };
+  }
+
+  refresh(current = false): Promise<BotSnapshot> {
     this.assertNotDisposed();
     return this.fetchSnapshot(this.snapshotCommandType(), {
+      current,
       force: true,
       resync: true,
     });
@@ -1101,7 +1113,11 @@ export class BotClient {
       error: null,
     });
 
-    void this.dispatchCommand({ type: kind, requestId }, 'bot.snapshot', true)
+    const command: BotCommand =
+      kind === 'bot.snapshot' && options.current
+        ? { type: kind, requestId, current: true }
+        : { type: kind, requestId };
+    void this.dispatchCommand(command, 'bot.snapshot', true)
       .then((reply) => {
         if (reply.type === 'bot.result') {
           throw new BotClientError('command-failed', reply.message);

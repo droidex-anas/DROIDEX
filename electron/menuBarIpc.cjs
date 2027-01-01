@@ -15,7 +15,7 @@ function registerMenuBarIpc({ menuBar }) {
   const handle = (channel, assertRenderer, handler) =>
     ipcMain.handle(channel, (event, payload) => {
       assertRenderer(event);
-      return handler(payload);
+      return handler(payload, event.sender);
     });
 
   handle('menu-bar-preference-get', assertAppRenderer, () => menuBar.preference());
@@ -23,7 +23,9 @@ function registerMenuBarIpc({ menuBar }) {
   handle('menu-bar-chats-set', assertMainRenderer, ({ chats }) => menuBar.setChats(chats));
   handle('menu-bar-new-chat-take', assertMainRenderer, () => menuBar.takeNewChat());
 
-  handle('menu-bar-panel-bot-set', assertPanelRenderer, (bot) => menuBar.setBot(bot));
+  handle('menu-bar-bot-set', assertAppRenderer, (bot, sender) => menuBar.setBot(bot, sender));
+  handle('menu-bar-bot-news', assertAppRenderer, (news, sender) => menuBar.followBot(sender, news));
+  handle('menu-bar-panel-ready', assertPanelRenderer, () => panel.ready());
   handle('menu-bar-panel-view', assertPanelRenderer, () => panel.view());
   handle('menu-bar-panel-settle', assertPanelRenderer, async () => {
     if (panel.view() !== 'hidden') await menuBar.setPreference({ botSize: panel.sizeAfterDrag() });

@@ -298,9 +298,13 @@ contextBridge.exposeInMainWorld('droidex', {
     setChats: (chats) => ipcRenderer.invoke('menu-bar-chats-set', { chats }),
     onNewChat: (handler) => on('menu-bar-new-chat', () => handler()),
     takeNewChat: () => ipcRenderer.invoke('menu-bar-new-chat-take'),
+    setBot: ({ name, status, icon }) =>
+      ipcRenderer.invoke('menu-bar-bot-set', { name, status, icon }),
+    followBot: ({ message, at, decisions }) =>
+      ipcRenderer.invoke('menu-bar-bot-news', { message, at, decisions }),
+    onBotHandover: (handler) => on('menu-bar-bot-handover', handler),
     panel: {
-      setBot: ({ name, status, icon }) =>
-        ipcRenderer.invoke('menu-bar-panel-bot-set', { name, status, icon }),
+      ready: () => ipcRenderer.invoke('menu-bar-panel-ready'),
       view: () => ipcRenderer.invoke('menu-bar-panel-view'),
       onView: (handler) => on('menu-bar-panel-view-changed', handler),
       drag: (height) => ipcRenderer.send('menu-bar-panel-drag', { height }),
