@@ -43,6 +43,18 @@ function createAnonymousIdentity({
     hadEarlierRun = EXISTING_INSTALL_MARKERS.some((marker) => exists(userDataFile(marker)));
   }
 
+  async function remove(file) {
+    await fileSystem.unlink(file).catch((error) => {
+      if (error?.code !== 'ENOENT') throw error;
+    });
+  }
+
+  /**
+   * Crashpad puts a random ID of its own, kept in this file, in every native crash
+   * dump. Without the file dumps carry zeros, and the next start makes a new ID.
+   */
+  const removeCrashpadId = () => remove(path.join(app.getPath('crashDumps'), 'settings.dat'));
+
   async function save(next) {
     await writeJsonFile(fileSystem, userDataFile(FILENAME), next);
     record = next;
@@ -64,13 +76,11 @@ function createAnonymousIdentity({
     return saved.pcId ? (record = saved) : save({ ...saved, pcId: crypto.randomUUID() });
   }
 
-  /** A record under another user ID: nothing was sent under it, and it starts now. */
-  const withUserId = (before, userId) => ({
-    ...before,
-    installationId: userId,
-    createdAt: now().toISOString(),
-    sent: undefined,
-  });
+  /** Moves the record to another user ID: nothing was sent under it, and it starts now. */
+  async function replaceUserId(before, changes) {
+    await removeCrashpadId();
+    await save({ ...before, createdAt: now().toISOString(), sent: undefined, ...changes });
+  }
 
   function create(userId = crypto.randomUUID()) {
     return save({
@@ -101,12 +111,11 @@ function createAnonymousIdentity({
   /** Deletes the IDs and everything recorded under them. */
   const forget = () =>
     inTurn(async () => {
-      await fileSystem.unlink(userDataFile(FILENAME)).catch((error) => {
-        if (error?.code !== 'ENOENT') throw error;
-      });
+      await remove(userDataFile(FILENAME));
       record = null;
       // Someone who turns counting off and on again is not a new installation.
       hadEarlierRun = true;
+      await removeCrashpadId();
     });
 
   /** For the link: this PC joined the user of the PC that invited it. */
@@ -117,7 +126,8 @@ function createAnonymousIdentity({
       if (before?.installationId === userId) return;
       // The user was counted before, on the other PC.
       hadEarlierRun = true;
-      if (before) await save({ ...withUserId(before, userId), origin: 'existing_install' });
+      if (before)
+        await replaceUserId(before, { installationId: userId, origin: 'existing_install' });
       else await create(userId);
     });
   }
@@ -127,10 +137,14 @@ function createAnonymousIdentity({
    * change, because a PC ID that stayed would connect the old user to the new.
    */
   const renew = () =>
-    change((before) => ({
-      ...withUserId(before, crypto.randomUUID()),
-      pcId: crypto.randomUUID(),
-    }));
+    inTurn(async () => {
+      const before = await load();
+      if (before)
+        await replaceUserId(before, {
+          installationId: crypto.randomUUID(),
+          pcId: crypto.randomUUID(),
+        });
+    });
 
   /** For the link: how many other PCs this one is linked with. */
   const setLinkedPcCount = (count) =>

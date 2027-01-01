@@ -217,7 +217,8 @@ function isSessionFromBefore(envelope, createdAt) {
 }
 
 function identifyEnvelope(envelope, userId, pcId) {
-  // Sentry keeps one trace ID for a whole run, so it would connect two user IDs.
+  // Sentry keeps one trace ID and start time for a whole run, and one boot time
+  // across runs, so each would connect two user IDs.
   delete envelope[0].trace;
   for (const [{ type }, payload] of envelope[1]) {
     if (type === 'session') payload.did = userId;
@@ -225,6 +226,8 @@ function identifyEnvelope(envelope, userId, pcId) {
       payload.user = { id: userId };
       payload.tags = { ...payload.tags, pc_id: pcId };
       delete payload.contexts?.trace;
+      delete payload.contexts?.app?.app_start_time;
+      delete payload.contexts?.device?.boot_time;
     }
   }
 }

@@ -194,7 +194,8 @@ breadcrumbs to manual reports. The UI states this boundary before submission.
 
 Crash reporting retains exception messages and stacks plus the default Electron
 runtime, device, screen, GPU, module, source-context, ANR, and crashed-URL
-diagnostics needed to debug failures. Native crashes can include minidump
+diagnostics needed to debug failures. These include the time zone, the locale, and
+total and free memory. Native crashes can include minidump
 attachments, whose process-memory snapshot may contain incidental sensitive
 data. Requests, breadcrumbs, and user fields other than the random
 user ID are removed from JavaScript crash events. Default PII and performance
@@ -294,12 +295,22 @@ The two switches stay independent, under one rule: **turning counting off delete
 the IDs, and crash reports, if they are on, go on with new ones.** So an ID that
 was counted is never sent again. An app session that began before the user ID
 changed is not reported after it, because its session ID would connect the two.
-Sentry's trace ID, which lasts a whole run, is removed from everything sent for
-the same reason. Turning crash reports off deletes the IDs only
-when counting is off too, because counting a person anew for that would count them
-twice. Sentry gets the stored IDs only while crash reports are on. A bug report
-sent while crash reports are off uses an ID made for that one report and not
-stored, and carries no PC ID. That holds while counting is on too.
+For the same reason Sentry's trace ID and the exact app start and boot times are
+removed from everything sent, and Crashpad's own random ID, which is in every
+native crash dump, is deleted with the user ID. Crashpad makes a new one at the
+next start.
+
+Renewing gives new IDs, and nothing sent later carries the old ones, with native
+crash dumps as the exception: one made before the change and not sent yet goes out
+under the new user ID but still holds Crashpad's old one, and the memory in any
+dump can hold incidental data. New IDs do not promise that two reports can never
+be matched by their other details, such as the PC model, time zone or memory.
+
+Turning crash reports off deletes the IDs only when counting is off too, because
+counting a person anew for that would count them twice. Sentry gets the stored IDs
+only while crash reports are on. A bug report sent while crash reports are off uses
+an ID made for that one report and not stored, and carries no PC ID. That holds
+while counting is on too.
 
 ### Release configuration
 
