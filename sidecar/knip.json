@@ -4,6 +4,7 @@
     "src/index.ts",
     "src/canvas/compilerWorker.ts",
     "src/canvas/fixtures/*.ts",
+    "src/link/dev/{cli,localRelay,pcProcess}.ts",
     "src/remote/host.ts",
     "src/usage/usageWorker.ts",
     "src/testing/isolatedTestEnv.ts",
