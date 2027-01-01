@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { z } from 'zod';
+import { readJson } from '../jsonFiles.js';
 import {
   HEX_HASH,
   RunError,
@@ -15,15 +17,12 @@ import { runCommand } from './runWorker.js';
 import { sanitizeOriginUrl } from './snapshot.js';
 
 export interface FetchProjectBaseResult {
-  copyDir: string;
   have: string[];
   lastRun?: string;
-  remoteWarning?: string;
 }
 
 export interface ApplyProjectSnapshotResult {
   copyDir: string;
-  installed: { dir: string; durationMs: number }[];
   installErrors: { dir: string; error: string }[];
 }
 
@@ -34,7 +33,8 @@ const LOCK_COMMANDS: Record<string, string> = {
   'bun.lock': 'bun install --frozen-lockfile',
   'bun.lockb': 'bun install --frozen-lockfile',
 };
-const FETCH_TIMEOUT_MS = 15 * 60 * 1000;
+/** The hash of each lock file whose packages are installed. */
+const lockStamps = z.record(z.string());
 const INSTALL_TIMEOUT_MS = 10 * 60 * 1000;
 
 /** Lock every Git operation to this project copy so a damaged .git never reaches an outer repo. */
@@ -83,30 +83,26 @@ export async function listProjectCopies(copiesDir: string): Promise<string[]> {
     .map(({ name }) => name);
 }
 
+/** Without GitHub, the asking PC sends the whole project instead. */
 async function fetchRemote(
   copyDir: string,
   originUrl?: string,
   upstreamRef?: string,
   signal?: AbortSignal,
-): Promise<string | undefined> {
+): Promise<void> {
   const safeUrl = originUrl ? sanitizeOriginUrl(originUrl) : undefined;
-  if (!safeUrl) return undefined;
+  if (!safeUrl) return;
   try {
-    const opts = { timeoutMs: FETCH_TIMEOUT_MS, signal };
     // As one pack, so a fetch that is ended midway leaves no half commit behind.
     const fetch = ['-c', 'fetch.unpackLimit=1', 'fetch', '-q', '--no-tags', '--', safeUrl];
-    await execCopyGit(copyDir, [...fetch, '+HEAD:refs/droidex/origin/HEAD'], opts);
+    await execCopyGit(copyDir, [...fetch, '+HEAD:refs/droidex/origin/HEAD'], { signal });
     if (upstreamRef && SAFE_BRANCH_REF.test(upstreamRef) && !upstreamRef.includes('..')) {
-      await execCopyGit(
-        copyDir,
-        [...fetch, `+${upstreamRef}:refs/droidex/origin/upstream`],
-        opts,
-      ).catch(() => undefined);
+      await execCopyGit(copyDir, [...fetch, `+${upstreamRef}:refs/droidex/origin/upstream`], {
+        signal,
+      }).catch(() => undefined);
     }
-    return undefined;
   } catch (err) {
     if (signal?.aborted || isNoSpaceError(err)) throw err;
-    return 'Could not reach GitHub from this PC. Sending the full project directly instead.';
   }
 }
 
@@ -123,12 +119,7 @@ export async function fetchProjectBase(options: {
   signal?: AbortSignal;
 }): Promise<FetchProjectBaseResult> {
   const copyDir = await ensureCopyRepo(options.copiesDir, options.projectId);
-  const remoteWarning = await fetchRemote(
-    copyDir,
-    options.originUrl,
-    options.upstreamRef,
-    options.signal,
-  );
+  await fetchRemote(copyDir, options.originUrl, options.upstreamRef, options.signal);
   const [lastRunRaw, offerHave] = await Promise.all([
     execCopyGit(copyDir, ['rev-parse', '--verify', 'refs/droidex/run^{commit}']).then(
       (s) => s.trim(),
@@ -140,7 +131,7 @@ export async function fetchProjectBase(options: {
   ]);
   const lastRun = HEX_HASH.test(lastRunRaw) ? lastRunRaw : undefined;
   const have = lastRun ? [...new Set([...offerHave, lastRun])] : offerHave;
-  return { copyDir, have, lastRun, remoteWarning };
+  return { have, lastRun };
 }
 
 /**
@@ -189,7 +180,7 @@ async function installLockfile(
   const hash = createHash('sha256')
     .update(await readFile(join(copyDir, relLock)))
     .digest('hex');
-  if (stamps[relLock] === hash) return {};
+  if (stamps[relLock] === hash) return undefined;
 
   // Forget the old stamp before starting so a half-done install is never treated as finished.
   if (relLock in stamps) {
@@ -203,22 +194,20 @@ async function installLockfile(
     timeoutMs: INSTALL_TIMEOUT_MS,
     signal,
   });
-  if (result.stopped && signal?.aborted) return {};
+  if (result.stopped && signal?.aborted) return undefined;
   if (result.exitCode === 0) {
     stamps[relLock] = hash;
     await writeFile(stampPath, `${JSON.stringify(stamps, null, 2)}\n`);
-    return { installed: { dir: relDir, durationMs: result.durationMs } };
+    return undefined;
   }
   if (isNoSpaceError(result.tail)) throw noSpaceError();
   const label = relDir === '.' ? 'project root' : relDir;
   const detail = result.tail.trim().split('\n').slice(-6).join('\n');
   return {
-    error: {
-      dir: relDir,
-      error: result.stopped
-        ? `Installing packages in ${label} timed out. Check the network and package manager on this PC.`
-        : `Package install failed in ${label} (exited ${String(result.exitCode ?? 'unknown')}).${detail ? `\n${detail}` : ''}`,
-    },
+    dir: relDir,
+    error: result.stopped
+      ? `Installing packages in ${label} timed out. Check the network and package manager on this PC.`
+      : `Package install failed in ${label} (exited ${String(result.exitCode ?? 'unknown')}).${detail ? `\n${detail}` : ''}`,
   };
 }
 
@@ -233,28 +222,21 @@ async function syncPackages(copyDir: string, signal?: AbortSignal) {
     )
     .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
 
-  const installed: { dir: string; durationMs: number }[] = [];
   const installErrors: { dir: string; error: string }[] = [];
-  if (lockPaths.length === 0) return { installed, installErrors };
+  if (lockPaths.length === 0) return { installErrors };
 
   const stampPath = join(copyDir, '.git', 'droidex-locks.json');
-  let stamps: Record<string, string> = {};
+  let stamps: z.infer<typeof lockStamps> = {};
   try {
-    const parsed: unknown = JSON.parse(await readFile(stampPath, 'utf8'));
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      stamps = Object.fromEntries(
-        Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === 'string'),
-      );
-    }
+    stamps = lockStamps.parse(readJson(stampPath));
   } catch {
     // Missing or corrupt stamp file triggers a fresh install check.
   }
 
   for (const relLock of lockPaths) {
     if (signal?.aborted) break;
-    const outcome = await installLockfile(copyDir, relLock, stamps, stampPath, signal);
-    if (outcome.installed) installed.push(outcome.installed);
-    if (outcome.error) installErrors.push(outcome.error);
+    const installError = await installLockfile(copyDir, relLock, stamps, stampPath, signal);
+    if (installError) installErrors.push(installError);
   }
-  return { installed, installErrors };
+  return { installErrors };
 }

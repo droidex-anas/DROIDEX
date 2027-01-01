@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { realpathSync } from 'node:fs';
-import { appendFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { appendFile, mkdir, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
@@ -44,7 +44,13 @@ const savedRun = z.object({
   /** The project as it was. Unset until it is packed. */
   snapshot: RUN_CALLS.probe.input
     .omit({ runId: true })
-    .extend({ repoRoot: z.string(), commit: z.string(), notSent: z.string().optional() })
+    .extend({
+      repoRoot: z.string(),
+      commit: z.string(),
+      notSent: z.string().optional(),
+      /** The chat's folder in the project. */
+      subpath: z.string(),
+    })
     .optional(),
   /** The other PC has the run. */
   isStarted: z.boolean(),
@@ -279,12 +285,17 @@ export class RemoteRuns {
       job.mayHaveStarted = false;
       run.isStarted = status !== 'not found';
     } else if (!snapshot) {
-      run.snapshot = await createSnapshot(run.folder);
+      const folder = await realpath(run.folder).catch(packingFailed(run.folder));
+      const packed = await createSnapshot(folder).catch(packingFailed(run.folder));
+      const subpath = relative(packed.repoRoot, folder).replaceAll('\\', '/');
+      run.snapshot = { ...packed, subpath };
     } else if (!bundle) {
       const { repoRoot, commit } = snapshot;
       const { have, lastRun } = await this.ask(job, RUN_CALLS.probe, { runId, ...snapshot });
       if (!have) return false;
-      job.bundle = await createBundle({ repoRoot, commit, have, lastRun });
+      job.bundle = await createBundle({ repoRoot, commit, have, lastRun }).catch(
+        packingFailed(repoRoot),
+      );
       if (job.bundle.bytes > MAX_BUNDLE_BYTES)
         throw new RunError('INVALID_INPUT', 'This project is too large to send: over 200 MB.');
     } else if (bundle.needed && job.sentBytes < bundle.bytes) {
@@ -299,7 +310,6 @@ export class RemoteRuns {
         commit: bundle.commit,
         command: run.command,
         bundleBytes: bundle.bytes,
-        subpath: relative(snapshot.repoRoot, realpathSync(run.folder)).replaceAll('\\', '/'),
       });
       job.mayHaveStarted = false;
       run.isStarted = status !== 'not found';
@@ -359,5 +369,11 @@ export class RemoteRuns {
     }
   }
 }
+
+/** Trying again does not help here, so this ends the run. */
+const packingFailed = (folder: string) => (error: unknown) => {
+  const reason = existsSync(folder) ? errMsg(error) : `The folder ${folder} no longer exists.`;
+  throw new RunError('INVALID_INPUT', reason);
+};
 
 const namesIn = (dir: string): Promise<string[]> => readdir(dir).catch(() => []);

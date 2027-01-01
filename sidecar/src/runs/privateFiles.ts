@@ -1,4 +1,5 @@
-import { lstat, readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { lstat } from 'node:fs/promises';
 
 /** Files that hold keys or sign-ins by their name, in any folder, whatever their case. */
 const PRIVATE_NAMES = [
@@ -13,7 +14,6 @@ const PRIVATE_FOLDERS = /^\.(aws|azure|gcloud|kube|ssh|gnupg)$/i;
 /** A service account has no fixed name, so a .json file is private when it contains this. */
 export const PRIVATE_KEY = 'PRIVATE KEY-----';
 
-const MAX_JSON_BYTES = 1024 * 1024;
 const MAX_NAMED = 10;
 
 export const isJson = (path: string) => /\.json$/i.test(path);
@@ -28,11 +28,16 @@ export function hasPrivateName(path: string): boolean {
   );
 }
 
-export async function holdsPrivateKey(jsonFile: string): Promise<boolean> {
+export async function holdsPrivateKey(jsonFile: string, maxBytes = Infinity): Promise<boolean> {
   try {
-    const info = await lstat(jsonFile);
-    if (!info.isFile() || info.size > MAX_JSON_BYTES) return false;
-    return (await readFile(jsonFile)).includes(PRIVATE_KEY);
+    if (!(await lstat(jsonFile)).isFile()) return false;
+    let tail = '';
+    for await (const part of createReadStream(jsonFile, { encoding: 'latin1', end: maxBytes })) {
+      const text = tail + String(part);
+      if (text.includes(PRIVATE_KEY)) return true;
+      tail = text.slice(-PRIVATE_KEY.length);
+    }
+    return false;
   } catch {
     // What can't be checked stays here.
     return true;

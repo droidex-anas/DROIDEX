@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, unlink, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, unlink, utimes, watch, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
@@ -190,30 +190,27 @@ describe('sidecar/src/runs critical invariants', () => {
     const work = await makeTempDir('droidex-runs-stop-');
     const controller = new AbortController();
 
-    let detachedPid: number | undefined;
-    let seen = '';
-    const abortCmd = `"${process.execPath}" -e "const {spawn}=require('child_process'); spawn(process.execPath,['-e','console.log(\\"READY:\\"+process.pid); setInterval(()=>{},60000)'],{detached:true,stdio:'inherit'}); setInterval(()=>{},60000);"`;
+    const abortCmd = `"${process.execPath}" -e "const {spawn}=require('child_process'); spawn(process.execPath,['-e','console.log(\\"READY:\\"+process.pid); require(\\"fs\\").writeFileSync(\\"ready\\",\\"\\"); setInterval(()=>{},60000)'],{detached:true,stdio:'inherit'}); setInterval(()=>{},60000);"`;
 
+    const ready = (async () => {
+      for await (const { filename } of watch(work)) if (filename === 'ready') return;
+    })();
+    void ready.then(() => {
+      controller.abort();
+    });
     const stoppedResult = await runCommand({
       cwd: work,
       command: abortCmd,
       outputFile: join(work, 'abort.log'),
       signal: controller.signal,
-      onOutput: (chunk) => {
-        seen += chunk;
-        const match = /READY:(\d+)/.exec(seen);
-        if (match && detachedPid === undefined) {
-          detachedPid = Number(match[1]);
-          controller.abort();
-        }
-      },
     });
 
     assert.equal(stoppedResult.stopped, true);
-    assert.notEqual(detachedPid, undefined);
+    const detachedPid = Number(/READY:(\d+)/.exec(stoppedResult.tail)?.[1]);
+    assert.ok(detachedPid > 0);
     assert.throws(
       () => {
-        if (detachedPid !== undefined) process.kill(detachedPid, 0);
+        process.kill(detachedPid, 0);
       },
       { code: 'ESRCH' },
     );
@@ -246,15 +243,12 @@ describe('sidecar/src/runs critical invariants', () => {
         cwd: work,
         command: holderCmd,
         outputFile: join(work, 'holder.log'),
-        onOutput: (chunk) => {
-          const match = /HOLDER:(\d+)/.exec(chunk);
-          if (match) holderPid = Number(match[1]);
-        },
       });
+      holderPid = Number(/HOLDER:(\d+)/.exec(holderResult.tail)?.[1]);
       assert.equal(holderResult.exitCode, 0);
       assert.equal(holderResult.stopped, false);
     } finally {
-      if (holderPid !== undefined) {
+      if (holderPid) {
         try {
           process.kill(holderPid, 'SIGKILL');
         } catch {

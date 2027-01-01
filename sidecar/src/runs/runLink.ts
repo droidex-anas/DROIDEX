@@ -34,15 +34,7 @@ export interface LinkedPcs {
   call(pcId: string, method: RunMethod, input: unknown, signal?: AbortSignal): Promise<unknown>;
 }
 
-export const RUN_METHODS = {
-  probe: 'run.probe',
-  chunk: 'run.chunk',
-  start: 'run.start',
-  follow: 'run.follow',
-  stop: 'run.stop',
-} as const;
-
-export type RunMethod = (typeof RUN_METHODS)[keyof typeof RUN_METHODS];
+export type RunMethod = `run.${'probe' | 'chunk' | 'start' | 'follow' | 'stop'}`;
 /** `callerId` is the PC whose key the link proved, never what a message claims. */
 export type RunHandler = (
   input: unknown,
@@ -89,7 +81,7 @@ export interface RunCall<Input, Answer> {
 
 export const RUN_CALLS = {
   probe: {
-    method: RUN_METHODS.probe,
+    method: 'run.probe',
     input: z.object({
       runId,
       projectId: hash,
@@ -101,13 +93,13 @@ export const RUN_CALLS = {
     answer: z.object({ have: z.array(hash).optional(), lastRun: hash.optional() }),
   },
   chunk: {
-    method: RUN_METHODS.chunk,
+    method: 'run.chunk',
     input: z.object({ runId, offset, data: z.string().max(Math.ceil(CHUNK_BYTES / 3) * 4) }),
     /** Where the next chunk starts, also after a restart lost the earlier ones. */
     answer: z.object({ received: offset }),
   },
   start: {
-    method: RUN_METHODS.start,
+    method: 'run.start',
     input: z.object({
       runId,
       projectId: hash,
@@ -120,14 +112,14 @@ export const RUN_CALLS = {
     answer: runState,
   },
   follow: {
-    method: RUN_METHODS.follow,
+    method: 'run.follow',
     /** With the status last seen, the answer waits until that changes. */
     input: runState.partial().extend({ runId, offset }),
     /** `data` is base64. `result` comes with the last of it. */
     answer: runState.extend({ data: z.string(), result: runResult.optional() }),
   },
-  stop: { method: RUN_METHODS.stop, input: z.object({ runId }), answer: runState },
-};
+  stop: { method: 'run.stop', input: z.object({ runId }), answer: runState },
+} satisfies Record<string, RunCall<unknown, unknown>>;
 
 export type RunState = z.infer<typeof runState>;
 export type RunResult = z.infer<typeof runResult>;
