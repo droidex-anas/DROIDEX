@@ -3106,7 +3106,7 @@ export class SessionLifecycle {
       // awaits, and before the queue can advance to the next turn.
       canvasTurn.revoke();
       if (liveSession.canvasTurn === canvasTurn) liveSession.canvasTurn = undefined;
-      delivery?.declined('unknown');
+      delivery?.declined('unknown', ownership.reportError);
       this.finishPrimaryTurnSource(liveSession, stableAppSessionId, turn);
       if (liveSession.turn.sendNowInterrupt) await liveSession.turn.sendNowInterrupt;
       // Keep the reservation through the interrupt so delegated settlement cannot also drain.

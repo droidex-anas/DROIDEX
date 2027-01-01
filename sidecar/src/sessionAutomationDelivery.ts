@@ -36,8 +36,9 @@ export interface ScheduledTurnDelivery {
   /** 'stale' and 'failed' decline dispatch; 'stopped' declines because a Stop
       landed before dispatch (cancels receipted deliveries, reports target busy
       to ordinary callers unless they withdrew); 'unknown' requires review
-      because the runtime may have consumed the prompt without acknowledging it. */
-  declined: (reason: 'stale' | 'failed' | 'stopped' | 'unknown') => void;
+      because the runtime may have consumed the prompt without acknowledging it.
+      `error` is what the provider said, when it said why. */
+  declined: (reason: 'stale' | 'failed' | 'stopped' | 'unknown', error?: string) => void;
 }
 
 /**
@@ -186,6 +187,7 @@ export async function dispatchTurn(
   type DispatchOutcome = 'accepted' | 'stale' | 'failed' | 'stopped' | 'unknown';
   let acknowledge: (outcome: DispatchOutcome) => void = () => undefined;
   let turn: TurnReport | undefined;
+  let failure: string | undefined;
   const acknowledgement = new Promise<DispatchOutcome>((resolve) => {
     acknowledge = resolve;
   });
@@ -198,7 +200,8 @@ export async function dispatchTurn(
       turn = by;
       acknowledge('accepted');
     },
-    declined: (reason) => {
+    declined: (reason, error) => {
+      failure ??= error;
       acknowledge(reason);
     },
   });
@@ -225,10 +228,9 @@ export async function dispatchTurn(
       status: 'unavailable',
       error: 'The chat could not be prepared for this delivery, so nothing was sent to it.',
     };
-  return {
-    status: 'unknown',
-    error: 'Delivery was not acknowledged; outcome unknown. Inspect conversation before retrying.',
-  };
+  const unknown =
+    'Delivery was not acknowledged; outcome unknown. Inspect conversation before retrying.';
+  return { status: 'unknown', error: failure ? `${failure}\n${unknown}` : unknown };
 }
 
 function isBusy(live: LiveSession, d: SessionLifecycleDependencies): boolean {
