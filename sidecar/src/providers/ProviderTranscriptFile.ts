@@ -283,7 +283,10 @@ export class ProviderTranscriptFile {
       const head = await this.headIfMissing();
       const lineBreak = head || this.headWritten ? '' : await lineBreakIfUnterminated(this.path);
       const anchored = await this.anchors.prepare(line, this.path, head !== '');
+      // The file's time is when the chat was last active, and a model switch is not activity.
+      const kept = 'modelSwitch' in line && !head ? await stat(this.path) : undefined;
       await appendFile(this.path, head + lineBreak + serialize(anchored.line));
+      if (kept) await utimes(this.path, kept.atime, kept.mtime).catch(() => undefined);
       anchored.commit();
       this.headWritten = true;
     });
