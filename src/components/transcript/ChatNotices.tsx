@@ -19,7 +19,10 @@ const TeammateAnswer = lazy(loadTeammateAnswer);
 /** One turn of a teammate can answer several messages, and its words are read once. */
 const isFirstTold = (notice: ChatNotice, at: number, all: readonly ChatNotice[]) =>
   notice.report !== 'finished' ||
-  all.findIndex(({ chat, body }) => chat === notice.chat && body === notice.body) === at;
+  all.findIndex(
+    ({ report, chat, body }) =>
+      report === 'finished' && chat === notice.chat && body === notice.body,
+  ) === at;
 
 export function ChatNotices({ notices }: { notices: readonly ChatNotice[] }) {
   return (

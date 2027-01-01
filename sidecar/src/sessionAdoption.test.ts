@@ -580,6 +580,7 @@ test("a quit leaves the next run a teammate's unfinished jobs, and no chat that 
   const startedBy = { by: 'chat' as const, appSessionId: 'own', reportBack: true };
   const live = [
     { ...summary('job'), teammate, startedBy },
+    { ...summary('helper'), startedBy: { ...startedBy, appSessionId: 'job', teammateId: 'ava' } },
     { ...summary('rested', 'completed'), teammate, startedBy },
     { ...summary('own'), teammate: { ...teammate, own: true as const } },
     summary('chat'),
@@ -595,7 +596,7 @@ test("a quit leaves the next run a teammate's unfinished jobs, and no chat that 
   adoption.persistForQuit();
   assert.deepEqual(
     journal.read().sessions.map(({ appSessionId }) => appSessionId),
-    ['job'],
+    ['job', 'helper'],
   );
 });
 

@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useStoreSelector } from '../../hooks/useStore';
 import { useTeammates } from './client';
 import { FaceAsIcon, TeammatesIcon } from './TeammatesIcon';
 import { workOf } from './teammateNews';
 import { ANSWER_COMES_MS } from './useStanding';
+
+/** Since when each has been at work, kept while the row is hidden. */
+const spells = new Map<string, { since: number; rested?: number }>();
 
 /** The Teammates row's face: whoever has been at work the longest, or the usual one while nobody is. */
 export function WorkingFace() {
@@ -12,18 +15,17 @@ export function WorkingFace() {
   const working = useStoreSelector((state) =>
     teammates.flatMap(({ id }) => (workOf(state, id) ? [id] : [])).join(' '),
   );
-  const spells = useRef(new Map<string, { since: number; rested?: number }>());
   const [shown, setShown] = useState<string>();
   useEffect(() => {
     const now = Date.now();
     const ids = working.split(' ').filter(Boolean);
-    for (const [id, spell] of spells.current) if (!ids.includes(id)) spell.rested ??= now;
+    for (const [id, spell] of spells) if (!ids.includes(id)) spell.rested ??= now;
     for (const id of ids) {
-      const { since = now, rested = now } = spells.current.get(id) ?? {};
+      const { since = now, rested = now } = spells.get(id) ?? {};
       // A short rest, such as the one before it tells of a job, is part of the same work.
-      spells.current.set(id, { since: now - rested > ANSWER_COMES_MS ? now : since });
+      spells.set(id, { since: now - rested > ANSWER_COMES_MS ? now : since });
     }
-    const since = (id: string) => spells.current.get(id)?.since ?? now;
+    const since = (id: string) => spells.get(id)?.since ?? now;
     const longest = ids.sort((one, other) => since(one) - since(other)).at(0);
     if (longest === shown) return;
     if (shown === undefined) {

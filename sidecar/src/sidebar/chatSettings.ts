@@ -138,7 +138,10 @@ export async function nearestLevel(
   const login = droidProfile
     ? await catalogs.altCatalog(droidProfile)
     : (await catalogs.catalog()).find((item) => item.provider === provider);
-  const level = nearestEffort(catalogModel(login?.models ?? [], modelId), wanted);
+  const level = nearestEffort(
+    catalogModel(login?.models ?? [], modelId ?? login?.defaultModelId),
+    wanted,
+  );
   if (!level) throw new Error('Its model has no reasoning levels.');
   if (level === runsAt)
     throw new Error(`It already runs at ${level}, the nearest level its model has.`);

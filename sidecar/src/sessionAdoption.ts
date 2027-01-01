@@ -7,6 +7,7 @@ import {
 } from './liveRuntimeJournal.js';
 import {
   chatStarter,
+  teammateOf,
   type InterruptedSessionRecord,
   type SessionPhase,
   type SessionSummary,
@@ -275,9 +276,9 @@ export class SessionAdoption {
   }
 }
 
-/** A chat a teammate set to work, which reports to it. */
+/** A chat a teammate set to work: a job of its own, or a chat it started. */
 function isJob(chat: SessionSummary): boolean {
-  return chat.teammate !== undefined && chatStarter(chat) !== undefined;
+  return teammateOf(chat) !== undefined && chatStarter(chat) !== undefined;
 }
 
 function liveIdentities(live: readonly { summary: SessionSummary }[]): LiveSessionIdentity[] {

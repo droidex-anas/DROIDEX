@@ -40,13 +40,12 @@ export default function TeammateMessage({ call, result, sessionLive }: TeammateC
   const saved = savedTeammate(result?.text);
   if (result && saved?.isNew) return <TeammateProposal call={call} result={result} />;
   if (saved) return <ChangedMessage id={saved.id} />;
-  if (messagedTeammate(call, result)?.toLowerCase() === 'bot')
-    return <ToldBot isRefused={result !== undefined && !spawnedChat(result.text)} />;
+  if (messagedTeammate(call, result)?.toLowerCase() === 'bot') return <ToldBot />;
   return <Given call={call} result={result} sessionLive={sessionLive} />;
 }
 
 /** A message to Bot, which answers in its own chat and not here. */
-function ToldBot({ isRefused }: { isRefused: boolean }) {
+function ToldBot() {
   const { name, look } = useBotStatus();
   return (
     <div className="-mx-2 max-w-chat-card">
@@ -57,8 +56,7 @@ function ToldBot({ isRefused }: { isRefused: boolean }) {
       >
         <TeammateFace look={look} size={20} />
         <span className="min-w-0 flex-1 truncate">
-          {isRefused ? 'Couldn’t reach' : 'Messaged'}{' '}
-          <span className="font-medium text-primary">{name}</span>
+          Messaged <span className="font-medium text-primary">{name}</span>
         </span>
         <OpensMark />
       </button>

@@ -1,9 +1,4 @@
-import {
-  automationTeammateId,
-  chatStarter,
-  type AutomationRun,
-  type SessionSummary,
-} from '@droidex/protocol';
+import { automationTeammateId, type AutomationRun, type SessionSummary } from '@droidex/protocol';
 import type { AppState } from '../../hooks/useStore';
 import { isChatHidden } from '../../lib/chatMetadata';
 import { getLocalStorage } from '../../lib/localStorage';
@@ -35,12 +30,21 @@ export function isUnread(state: AppState, chat: SessionSummary): boolean {
   );
 }
 
-/** What a teammate is at now: its conversation, when that set the work going, else the chat at work. */
+/** What a teammate is at now: its conversation, when that waits for the work, else the chat at work. */
 export function workOf({ sessions, chatMetadata }: AppState, teammateId: string) {
   const chat = chatsByTeammate(sessions, teammateId).find(
     (one) => sessionIsLive(one) && !isChatHidden(chatMetadata[one.appSessionId]),
   );
-  return chat && (sessions[chatStarter(chat) ?? ''] ?? chat);
+  const asked = chat?.startedBy;
+  const starter = asked?.by === 'chat' && asked.reportBack ? sessions[asked.appSessionId] : null;
+  // Cut short or put away, a conversation no longer tells of the job that goes on.
+  const isWaiting =
+    starter &&
+    !starter.stopped &&
+    !starter.interruptReason &&
+    starter.phase !== 'failed' &&
+    !isChatHidden(chatMetadata[starter.appSessionId]);
+  return isWaiting ? starter : chat;
 }
 
 /** What the list tells of a teammate. */

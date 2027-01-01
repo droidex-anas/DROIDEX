@@ -128,6 +128,7 @@ export function addTeammateAnswer(draft: BotRecord, answer: Answer, at: number):
   const isShown =
     !failed &&
     last?.kind === 'teammate' &&
+    !last.failed &&
     last.teammate.id === id &&
     last.text === text &&
     at - last.at < ONE_ANSWER_MS;
