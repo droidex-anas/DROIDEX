@@ -23,7 +23,7 @@ events:
   - name: app_active
     destination: posthog
     question: How many people use DROIDEX each day, week and month, and how many are new?
-    trigger: once per PC on each local day a window gets focus
+    trigger: once per computer on each local day a window gets focus
     distinct_id: random user UUID, the same one Sentry gets
     properties: [app_version, platform, architecture, new_install, pc_id, linked_pcs]
 

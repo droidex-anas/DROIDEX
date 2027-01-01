@@ -97,6 +97,11 @@ export class PcLink {
     if (this.closed) return Promise.reject(new PipeClosed());
     return new Promise((resolve, reject) => {
       this.send({ type: 'call', ...call } satisfies LinkCall);
+      // A full send queue closes the link at once.
+      if (this.closed) {
+        reject(new PipeClosed());
+        return;
+      }
       this.waiting.set(call.id, [resolve, reject]);
       this.stayOpen();
     });

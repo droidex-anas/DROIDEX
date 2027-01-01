@@ -52,6 +52,7 @@ A computer that may control a PC can run anything there as you. Link only PCs th
 Ask in any chat: "Run the tests on my Linux PC." The chat's access level
 decides whether you are asked first, as for any other command, and the question names the command
 and the PC. "From now on run the tests on my Linux PC" keeps the choice for the project.
+After linking your first PC, start a new chat for it.
 
 - **What travels:** the project's files, unsaved work included. The first run sends all of them,
   every later one only what changed. They go into a copy of their own there.

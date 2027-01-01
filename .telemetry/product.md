@@ -31,7 +31,7 @@ Automatic crash intake can include exception stacks, technical Sentry contexts,
 and native minidumps that may contain incidental sensitive process data. Users
 can disable automatic diagnostics and reset the IDs in Settings.
 
-PostHog receives one `app_active` event per PC on each day the app is used,
+PostHog receives one `app_active` event per computer on each day the app is used,
 under the same user ID as Sentry, with the PC ID and the number of linked PCs. It answers
 how many people use DROIDEX and nothing about what they do. Feature adoption and
 funnels need a privacy review and a new entry in the tracking plan first.

@@ -235,7 +235,6 @@ function registerAnonymousIdentityIpc({
     return {
       userId: record?.installationId ?? null,
       pcId: record?.pcId ?? null,
-      linkedPcs: [],
       sent: {
         appActive: record?.sent?.appActive ?? null,
         appSession: record?.sent?.appSession ?? null,
