@@ -66,6 +66,10 @@ const { getApiKey } = require('./apiKeyStore.cjs');
 const { installAppQuit } = require('./appQuit.cjs');
 const { installApplicationMenu } = require('./applicationMenu.cjs');
 const { createAppUpdater } = require('./appUpdater.cjs');
+const {
+  createAnonymousIdentity,
+  registerAnonymousIdentityIpc,
+} = require('./anonymousIdentity.cjs');
 const { createDiagnostics } = require('./diagnostics.cjs');
 const { createUsageAnalytics } = require('./usageAnalytics.cjs');
 const { createRemoteAccess } = require('./remoteAccess.cjs');
@@ -163,14 +167,26 @@ const performanceMetrics = createPerformanceMetricsCollector({
   onSample: (metrics) => powerTier.noteRss(metrics.memory.rssBytes),
 });
 const filesRootAccess = createRootAccessRegistry();
+const anonymousIdentity = createAnonymousIdentity({
+  app,
+  logError: (message, error) => console.error('[anonymous-identity] %s:', message, error),
+});
 const diagnostics = createDiagnostics({
   app,
+  identity: anonymousIdentity,
+  // A preference that cannot be read sends nothing, so it counts as off.
+  isCounting: () =>
+    usageAnalytics.preference().then(
+      ({ enabled }) => enabled,
+      () => false,
+    ),
   loadSentry: () => require('@sentry/electron/main'),
   dsn: buildMetadata.sentryDsn,
   logError: (message, error) => console.error('[diagnostics] %s:', message, error),
 });
 const usageAnalytics = createUsageAnalytics({
   app,
+  identity: anonymousIdentity,
   ...buildMetadata.posthog,
   logError: (message, error) => console.error('[usage-analytics] %s:', message, error),
 });
@@ -439,7 +455,7 @@ const remoteAccess = createRemoteAccess({
 });
 const profileUsage = createProfileUsage({ bridgeInfo: () => sidecarSupervisor.getBridgeInfo() });
 
-usageAnalytics.notePriorInstall();
+anonymousIdentity.notePriorInstall();
 app.on('browser-window-focus', () => void usageAnalytics.reportActive());
 const diagnosticsInitialization = diagnostics.initialize();
 const { registerLocalImageProtocol, registerFaviconProtocol, registerCanvasPreviewProtocol } =
@@ -563,6 +579,12 @@ app.whenReady().then(async () => {
   appUpdater.registerIpc(desktopIpc);
   registerDiagnosticsIpc({ desktopIpc, diagnostics });
   usageAnalytics.registerIpc(desktopIpc);
+  registerAnonymousIdentityIpc({
+    desktopIpc,
+    identity: anonymousIdentity,
+    usageAnalytics,
+    diagnostics,
+  });
   registerAppPreferencesIpc({
     desktopIpc,
     hardwareAccelerationPreferencePath,

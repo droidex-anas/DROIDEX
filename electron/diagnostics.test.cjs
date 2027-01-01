@@ -6,15 +6,24 @@ function missingFile(name) {
   return Object.assign(new Error(`missing ${name}`), { code: 'ENOENT' });
 }
 
-const identityFs = {
-  readFile: async (filePath) => {
-    if (filePath.endsWith('diagnostics-preferences.json')) throw missingFile('preference');
-    return JSON.stringify({ version: 1, userId: 'USR-123456781234' });
+const preferenceFs = {
+  readFile: async () => {
+    throw missingFile('preference');
   },
   mkdir: async () => undefined,
   writeFile: async () => undefined,
   unlink: async () => undefined,
   rename: async () => undefined,
+};
+
+const ids = {
+  installationId: '12345678-1234-4234-9234-123456789abc',
+  pcId: 'abcdef01-1234-4234-9234-123456789abc',
+};
+const storedIdentity = {
+  current: async () => ids,
+  forget: async () => undefined,
+  recordSent: async () => undefined,
 };
 
 function diagnosticsOptions(sentry, overrides = {}) {
@@ -24,10 +33,11 @@ function diagnosticsOptions(sentry, overrides = {}) {
     now: () => new Date('2026-08-03T12:00:00Z'),
     randomBytes: () => Buffer.from('a1b2c3d4e5f6', 'hex'),
     eventRandomBytes: () => Buffer.from('00112233445566778899aabbccddeeff', 'hex'),
-    randomUUID: () => '12345678-1234-1234-1234-123456789abc',
+    identity: storedIdentity,
+    isCounting: async () => false,
     systemVersion: () => '15.6.0',
     versions: { electron: '38.0.0', chrome: '140.0.0', node: '22.18.0' },
-    fs: identityFs,
+    fs: preferenceFs,
     sentry,
     ...overrides,
   };
@@ -79,8 +89,9 @@ test('Sentry is set up without default PII or console breadcrumbs', async () => 
   assert.equal(initialization.beforeBreadcrumb({ category: 'console', message: 'y' }), null);
 });
 
-test('automatic diagnostics default on and disabling closes Sentry and resets local identity', async () => {
-  const removed = [];
+test('automatic diagnostics default on and disabling closes Sentry and deletes unused IDs', async () => {
+  let forgotten = 0;
+  let isCounting = false;
   let didClose = false;
   let initializationCount = 0;
   const diagnostics = createDiagnostics(
@@ -94,10 +105,8 @@ test('automatic diagnostics default on and disabling closes Sentry and resets lo
         },
       },
       {
-        fs: {
-          ...identityFs,
-          unlink: async (filePath) => removed.push(filePath),
-        },
+        identity: { ...storedIdentity, forget: async () => (forgotten += 1) },
+        isCounting: async () => isCounting,
       },
     ),
   );
@@ -106,17 +115,20 @@ test('automatic diagnostics default on and disabling closes Sentry and resets lo
   assert.equal(await diagnostics.initialize(), true);
   assert.deepEqual(await diagnostics.setAutomaticDiagnosticsEnabled(false), { enabled: false });
   assert.equal(didClose, true);
-  assert.deepEqual(removed, ['/tmp/droidex-test/diagnostics.json']);
+  assert.equal(forgotten, 1);
   assert.deepEqual(await diagnostics.setAutomaticDiagnosticsEnabled(true), { enabled: true });
   assert.equal(
     initializationCount,
     2,
     're-enabling diagnostics must initialize a fresh in-process client',
   );
+  isCounting = true;
+  await diagnostics.setAutomaticDiagnosticsEnabled(false);
+  assert.equal(forgotten, 1, 'counting still uses the IDs');
 });
 
 test('a re-enable inside the disable close window keeps the fresh identity', async () => {
-  const removed = [];
+  let forgotten = 0;
   let initializationCount = 0;
   let enteredClose;
   const closeEntered = new Promise((resolve) => {
@@ -138,10 +150,7 @@ test('a re-enable inside the disable close window keeps the fresh identity', asy
         },
       },
       {
-        fs: {
-          ...identityFs,
-          unlink: async (filePath) => removed.push(filePath),
-        },
+        identity: { ...storedIdentity, forget: async () => (forgotten += 1) },
       },
     ),
   );
@@ -155,9 +164,9 @@ test('a re-enable inside the disable close window keeps the fresh identity', asy
   assert.equal(initializationCount, 2);
   releaseClose();
   assert.deepEqual(await disabling, { enabled: false });
-  assert.deepEqual(
-    removed,
-    [],
+  assert.equal(
+    forgotten,
+    0,
     'the stale disable must not delete the identity the re-enable just created',
   );
 });
@@ -169,11 +178,11 @@ test('manual feedback uses a report-scoped identity while automatic diagnostics 
       {},
       {
         fs: {
-          ...identityFs,
+          ...preferenceFs,
           readFile: async (filePath) =>
             filePath.endsWith('diagnostics-preferences.json')
               ? JSON.stringify({ version: 1, enabled: false })
-              : identityFs.readFile(),
+              : preferenceFs.readFile(),
           writeFile: async (filePath) => writes.push(filePath),
         },
         fetch: async () => acceptedResponse(),
@@ -185,35 +194,33 @@ test('manual feedback uses a report-scoped identity while automatic diagnostics 
     category: 'other',
     description: 'Explicit report while opted out',
   });
-  assert.match(receipt.userId, /^USR-[A-F0-9]{12}$/);
+  assert.match(receipt.userId, /^[0-9a-f-]{36}$/);
+  assert.notEqual(receipt.userId, ids.installationId);
   assert.deepEqual(writes, []);
 });
 
 test('a corrupt preference or an unwritable identity skips diagnostics without blocking startup', async () => {
   const corruptPreference = {
-    ...identityFs,
+    ...preferenceFs,
     readFile: async (filePath) =>
-      filePath.endsWith('diagnostics-preferences.json') ? '{broken' : identityFs.readFile(),
+      filePath.endsWith('diagnostics-preferences.json') ? '{broken' : preferenceFs.readFile(),
   };
   const unwritableIdentity = {
-    readFile: async (filePath) => {
-      throw missingFile(filePath.endsWith('diagnostics-preferences.json') ? 'preference' : 'id');
-    },
-    mkdir: async () => undefined,
-    writeFile: async () => {
+    ...storedIdentity,
+    current: async () => {
       throw new Error('disk unavailable');
     },
   };
-  for (const [fs, cause] of [
-    [corruptPreference, /JSON/],
-    [unwritableIdentity, /disk unavailable/],
+  for (const [overrides, cause] of [
+    [{ fs: corruptPreference }, /JSON/],
+    [{ identity: unwritableIdentity }, /disk unavailable/],
   ]) {
     const failures = [];
     let didInitialize = false;
     const diagnostics = createDiagnostics(
       diagnosticsOptions(
         { init: () => (didInitialize = true) },
-        { fs, logError: (message, error) => failures.push({ message, error }) },
+        { ...overrides, logError: (message, error) => failures.push({ message, error }) },
       ),
     );
     // Failing closed: no silent opt-in and no anonymous session.
@@ -232,7 +239,7 @@ test('manual feedback carries a report id and explicit technical diagnostics onl
     await diagnostics.reportFeedback({ category: 'bug', description: '  update button froze  ' }),
     {
       reportId: 'RPT-20260803-A1B2C3D4E5F6',
-      userId: 'USR-123456781234',
+      userId: ids.installationId,
       eventId: '00112233445566778899aabbccddeeff',
     },
   );
@@ -257,7 +264,7 @@ test('manual feedback carries a report id and explicit technical diagnostics onl
     report_kind: 'manual_feedback',
     report_id: 'RPT-20260803-A1B2C3D4E5F6',
     feedback_category: 'bug',
-    installation_id: 'USR-123456781234',
+    pc_id: ids.pcId,
     app_version: '1.2.3',
     platform: process.platform,
     arch: process.arch,
@@ -267,7 +274,7 @@ test('manual feedback carries a report id and explicit technical diagnostics onl
     node_version: '22.18.0',
     packaged: 'true',
   });
-  assert.deepEqual(event.user, { id: 'USR-123456781234' });
+  assert.deepEqual(event.user, { id: ids.installationId });
   // Without attachments nothing beyond the explicit fields is sent.
   assert.equal(event.extra, undefined);
   assert.equal(event.contexts, undefined);
@@ -426,17 +433,13 @@ test('a queued crash is dropped when diagnostics are disabled during initializat
   const identityGate = new Promise((resolve) => {
     releaseIdentityRead = resolve;
   });
-  const gatedFs = {
-    readFile: async (filePath) => {
-      if (filePath.endsWith('diagnostics-preferences.json')) throw missingFile('preference');
+  const gatedIdentity = {
+    ...storedIdentity,
+    current: async () => {
       identityReadStarted();
       await identityGate;
-      return JSON.stringify({ version: 1, userId: 'USR-123456781234' });
+      return ids;
     },
-    mkdir: async () => undefined,
-    writeFile: async () => undefined,
-    unlink: async () => undefined,
-    rename: async () => undefined,
   };
   const captured = [];
   const diagnostics = createDiagnostics(
@@ -452,7 +455,7 @@ test('a queued crash is dropped when diagnostics are disabled during initializat
           return 'event-id';
         },
       },
-      { fs: gatedFs },
+      { identity: gatedIdentity },
     ),
   );
   const crash = new Error('crash while opening');

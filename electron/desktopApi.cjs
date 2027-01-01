@@ -112,6 +112,8 @@ function createDesktopApi({ invoke, on }) {
     getProfileUsage: () => invoke('profile-usage-get'),
     getUsageAnalytics: () => invoke('usage-analytics-preference-get'),
     setUsageAnalytics: (enabled) => invoke('usage-analytics-preference-set', { enabled }),
+    getAnonymousIdentity: () => invoke('anonymous-identity-get'),
+    renewAnonymousIdentity: () => invoke('anonymous-identity-renew'),
     getHardwareAcceleration: () => invoke('hardware-acceleration-preference-get'),
     setHardwareAcceleration: (enabled) =>
       invoke('hardware-acceleration-preference-set', { enabled }),
