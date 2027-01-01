@@ -22,11 +22,15 @@ const SERVICE_ENV = 'DROIDEX_WORKER_SERVICE';
 export const isService = process.env[SERVICE_ENV] === '1';
 
 const run = promisify(execFile);
-const { PATH = '', DROIDEX_USER_DATA_DIR = '', DROIDEX_REMOTE_RELAY_URL = '' } = process.env;
+// fnm's folder on PATH is a temporary link to the one of this Node.
+const pathFolders = (process.env.PATH ?? '')
+  .split(delimiter)
+  .map((folder) => (folder.includes('fnm_multishells') ? dirname(process.execPath) : folder));
+const { DROIDEX_USER_DATA_DIR = '', DROIDEX_REMOTE_RELAY_URL = '' } = process.env;
 const environment = () =>
   Object.entries({
     // The commands of a project need the user's own PATH.
-    PATH,
+    PATH: pathFolders.join(delimiter),
     // The service starts in another folder.
     DROIDEX_USER_DATA_DIR: DROIDEX_USER_DATA_DIR.trim() && resolve(DROIDEX_USER_DATA_DIR),
     DROIDEX_REMOTE_RELAY_URL,
@@ -35,11 +39,10 @@ const environment = () =>
 
 /**
  * This Node as PATH names it, since Homebrew and others delete the versioned folder of
- * `execPath` with the next update. fnm's folder on PATH is the one that doesn't last.
+ * `execPath` with the next update.
  */
 const nodePath = () =>
-  PATH.split(delimiter)
-    .filter((folder) => !folder.includes('fnm_multishells'))
+  pathFolders
     .map((folder) => resolve(folder, 'node'))
     .find((file) => existsSync(file) && realpathSync(file) === process.execPath) ??
   process.execPath;

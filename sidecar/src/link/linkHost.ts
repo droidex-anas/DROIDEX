@@ -156,7 +156,7 @@ export class LinkHost implements LinkedPcs {
       // asked about again afterwards.
       const isGone = !this.stopped && !this.problem && !pcs?.list.get(pcId);
       const isFinal = isGone || error instanceof Declined || error instanceof Refused;
-      throw isFinal ? new RunError('INVALID_INPUT', errMsg(error)) : error;
+      throw isFinal ? new RunError(errMsg(error)) : error;
     }
   }
 

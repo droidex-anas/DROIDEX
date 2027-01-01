@@ -44,6 +44,8 @@ export type RunHandler = (
 export type RunHandlers = Record<RunMethod, RunHandler>;
 
 export const DAY_MS = 24 * 60 * 60_000;
+/** How long both PCs keep what is left of a finished run. */
+export const KEEP_MS = 7 * DAY_MS;
 export const MAX_COMMAND_CHARS = 8_192;
 export const MAX_BUNDLE_BYTES = 200 * 1024 * 1024;
 export const CHUNK_BYTES = 128 * 1024;
@@ -82,15 +84,9 @@ export interface RunCall<Input, Answer> {
 export const RUN_CALLS = {
   probe: {
     method: 'run.probe',
-    input: z.object({
-      runId,
-      projectId: hash,
-      originUrl: z.string().max(2048).optional(),
-      upstreamRef: z.string().max(256).optional(),
-      offer: z.array(hash).max(512),
-    }),
-    /** Without `have`, GitHub is still being fetched there. Ask again. */
-    answer: z.object({ have: z.array(hash).optional(), lastRun: hash.optional() }),
+    input: z.object({ runId, projectId: hash }),
+    /** The commit of the project's last run there. Without one, all files have to go. */
+    answer: z.object({ lastRun: hash.optional() }),
   },
   chunk: {
     method: 'run.chunk',
@@ -128,10 +124,7 @@ export type HostRun = z.infer<typeof hostRun>;
 export function parseRunCall<T>(schema: z.ZodType<T>, raw: unknown): T {
   const parsed = schema.safeParse(raw);
   if (parsed.success) return parsed.data;
-  throw new RunError(
-    'INVALID_INPUT',
-    'The two PCs did not understand each other. Update DROIDEX on both.',
-  );
+  throw new RunError('The two PCs did not understand each other. Update DROIDEX on both.');
 }
 
 /** The result of a command that gave none itself. */

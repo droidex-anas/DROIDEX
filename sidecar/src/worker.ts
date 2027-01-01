@@ -81,8 +81,7 @@ async function serve(link?: string, wantsService = false): Promise<void> {
       relayUrl: linkRelayUrl(),
       runs: runHost,
       onChange: () => {
-        if (pcs.isRemoved && !isStopping)
-          void end(`${name} was removed on your computer. ${MAKE_LINK}`);
+        if (pcs.isRemoved && !isStopping) void endRemoved();
       },
     },
     { ...createWorkerLinkKeyStore(join(folder, 'key')), ...linkFile(join(folder, 'list.json')) },
@@ -100,11 +99,10 @@ async function serve(link?: string, wantsService = false): Promise<void> {
   const stop = (exitCode: number) => {
     void close().finally(() => process.exit(exitCode));
   };
-  /** For when no computer may use this PC. */
-  const end = async (reason: string) => {
+  const endRemoved = async () => {
     isStopping = true;
     pcs.stop();
-    say(reason);
+    say(`${name} was removed on your computer. ${MAKE_LINK}`);
     await runHost.deleteCopies().catch((error: unknown) => {
       say(`The copies of your projects could not be deleted: ${errMsg(error)}`);
     });
@@ -121,7 +119,7 @@ async function serve(link?: string, wantsService = false): Promise<void> {
     if (!link) throw new Stop(`${name} is not linked yet. ${MAKE_LINK}`);
     say('Linking…');
     await pcs.join(link, () => {
-      void end('This link is for a computer. Make one for a worker and use that.');
+      throw new Stop('This link is for a computer. Make one for a worker and use that.');
     });
   } else if (link) say(`${name} is already linked, so this link was not used.`);
   const computers = pcs.list.pcs.map((pc) => pc.name).join(', ');
