@@ -19,7 +19,7 @@ its tools, and nothing in it runs until a tool is called.
 | `session_mark` | Pins, unpins, archives or renames one chat | asks | that one mark on that one chat |
 | `task_suggest` | Leaves the user a task with a full brief, shown under new chats in the repository ([suggestions](suggestions.md)). Absent where suggested tasks are off. Bot has it too, with the folder, a summary and the steps required, and where tasks are off it is there and says so. | runs | never asks |
 | `task_withdraw` | Takes back a suggested task by its title | runs | never asks |
-| `check_limits` | Checks sign-in, usage windows and reset times for one harness or all of them, including each signed-in Droid login, with [the model guide](model-guide.md). With a harness, it also lists that harness's models and their reasoning levels | runs | never asks |
+| `check_limits` | Checks sign-in, usage windows and reset times for one harness or all of them, including each signed-in Droid login, with [the model guide](model-guide.md). With a harness, it also lists that harness's models and their reasoning levels, except for Bot | runs | never asks |
 
 Every tool runs without asking at High. Claude Code at High bypasses its
 permissions entirely, so each tool checks its own refusals whatever the
