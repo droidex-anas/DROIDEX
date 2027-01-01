@@ -2,6 +2,7 @@
 // DELAY_MS holds every message that long on its way in and again on its way out.
 // SIGUSR2 cuts every line, as a network failure would. Its log names every request.
 import { createServer } from 'node:http';
+import { text } from 'node:stream/consumers';
 import WebSocket, { WebSocketServer } from 'ws';
 import { RelayRoom } from '../../../../relay/src/room.js';
 import type { Environment, ObjectState, RelaySocket } from '../../../../relay/src/runtime.js';
@@ -110,18 +111,14 @@ const ask = (path: string | undefined, init: RequestInit) => {
 };
 
 const server = createServer((request, response) => {
-  const chunks: Buffer[] = [];
-  request.on('data', (chunk: Buffer) => chunks.push(chunk));
-  request.on('end', () => {
-    const body = chunks.length > 0 ? Buffer.concat(chunks) : null;
-    void ask(request.url, {
+  void text(request).then(async (raw) => {
+    const answer = await ask(request.url, {
       method: request.method,
       headers: { 'content-type': 'application/json' },
-      body,
-    }).then(async (answer) => {
-      response.writeHead(answer.status, { 'content-type': 'application/json' });
-      response.end(await answer.text());
+      body: raw || null,
     });
+    response.writeHead(answer.status, { 'content-type': 'application/json' });
+    response.end(await answer.text());
   });
 });
 

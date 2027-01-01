@@ -9,9 +9,9 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { pcKindSchema } from '@droidex/protocol/wire';
 import type { YourPcs, YourPcsAnswers, YourPcsReply, YourPcsRequest } from '@droidex/protocol/wire';
+import { errMsg } from '../../errors.js';
 import { chat } from './chat.js';
 import { createCounting } from './counting.js';
-import { messageOf } from './copies.js';
 
 const [name = '', folder = ''] = process.argv.slice(2);
 const profile = join(folder, name, 'data');
@@ -195,7 +195,7 @@ const server = createServer((request, response) => {
   };
   answer().then(
     (text) => response.end(text),
-    (error: unknown) => response.writeHead(400).end(messageOf(error)),
+    (error: unknown) => response.writeHead(400).end(errMsg(error)),
   );
 });
 await supervisor.start();

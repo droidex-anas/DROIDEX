@@ -4,6 +4,7 @@ import { existsSync, globSync, mkdirSync, readFileSync, statSync, writeFileSync 
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
+import { errMsg } from '../../errors.js';
 import { createWorkerLinkKeyStore } from '../../linkKeyStore.js';
 import { signIdentity } from '../../../../packages/remote/src/index.js';
 import { REMOTE_DESKTOP_METHODS } from '../../../../packages/remote/src/application.js';
@@ -13,7 +14,7 @@ import { LinkStore, type LinkStorage } from '../linkStore.js';
 import { MyPcs, readJoinLink } from '../myPcs.js';
 import { linkBudget, type PcLink } from '../pcLink.js';
 import { UserCheck } from './checkUser.js';
-import { areRunning, ask, cutLines, messageOf, startCopies, stopCopies } from './copies.js';
+import { areRunning, ask, cutLines, startCopies, stopCopies } from './copies.js';
 import { soon, Steps } from './steps.js';
 
 /** Returns whether every step went as it should. */
@@ -30,7 +31,7 @@ export async function check(folder: string): Promise<boolean> {
     const port = await startCopies(folder);
     await goThrough(steps, folder, `ws://127.0.0.1:${String(port)}`, user);
   } catch (error) {
-    steps.report('the check could go on to its end', false, messageOf(error));
+    steps.report('the check could go on to its end', false, errMsg(error));
   } finally {
     user.close();
     await stopCopies(folder);
@@ -113,12 +114,12 @@ async function goThrough(
   await refusesWorker(steps, folder, relayUrl, readJoinLink(workerLink).id);
 
   const project = makeProject(folder);
-  await works(
+  const passing = await works(
     'mac runs a passing command on vm, with unsaved work',
     ['mac', 'run', `vm ${project} node app.test.js`],
     '"exitCode":0,"durationMs"',
   );
-  await works('and gets its output', ['mac', 'run', `vm ${project} node app.test.js`], 'ok on vm');
+  steps.report('and gets its output', passing.includes('ok on vm'), passing);
   const failing = await works(
     'a failing command comes back with its exit code',
     ['mac', 'run', `vm ${project} node app.test.js fail`],
@@ -180,27 +181,26 @@ async function goThrough(
     'invite',
     'computer',
   ]);
-  await tryModified(steps, { relayUrl, link, run });
+  await tryModified(steps, folder, relayUrl, link);
 }
 type Words = [name: string, command: string, argument?: string];
 
-interface Modified {
-  relayUrl: string;
-  link: string;
-  run: (name: string, command: string, argument?: string) => Promise<{ text: string }>;
-}
-
 /** What someone could try who changed DROIDEX on their PC. */
-async function tryModified(steps: Steps, { relayUrl, link, run }: Modified): Promise<void> {
+async function tryModified(
+  steps: Steps,
+  folder: string,
+  relayUrl: string,
+  link: string,
+): Promise<void> {
   const mac = { id: readJoinLink(link).id, name: 'mac' };
   const nobody = await LinkStore.open(memory());
-  const stranger = await dialAs(nobody, relayUrl, mac).catch(messageOf);
+  const stranger = await dialAs(nobody, relayUrl, mac).catch(errMsg);
   steps.report('a stranger who knows mac’s address is refused', typeof stranger === 'string');
 
   const storage = memory();
   const other = await MyPcs.open({ relayUrl, name: 'other' }, storage);
   try {
-    await other.join(link, () => void run('mac', 'allow', 'other'));
+    await other.join(link, () => void ask(folder, 'mac', 'allow', 'other'));
   } finally {
     other.stop();
   }
@@ -221,7 +221,7 @@ async function tryModified(steps: Steps, { relayUrl, link, run }: Modified): Pro
     JSON.stringify(await second.call(call)) === answer,
   );
   const late = { ...call, id: crypto.randomUUID(), startId: crypto.randomUUID() };
-  const guess = await second.call(late).catch(messageOf);
+  const guess = await second.call(late).catch(errMsg);
   steps.report(
     'a call from before a restart is not run on a guess',
     typeof guess === 'string' && guess.includes('can’t tell'),
@@ -240,9 +240,9 @@ async function tryModified(steps: Steps, { relayUrl, link, run }: Modified): Pro
     answers.filter(Boolean).join(', '),
   );
 
-  await run('mac', 'remove', 'other');
+  await ask(folder, 'mac', 'remove', 'other');
   steps.report('removing it closes its open link', await soon(() => second.closed));
-  const back = await dialAs(store, relayUrl, mac).catch(messageOf);
+  const back = await dialAs(store, relayUrl, mac).catch(errMsg);
   steps.report(
     'it can’t come back with its old key',
     typeof back === 'string' && back.includes('was removed'),
@@ -295,7 +295,7 @@ async function refusesWorker(
   const link = await dialAs(vm, relayUrl, { id: macId, name: 'mac' });
   for (const method of ['ping', 'run.start']) {
     const call = { id: crypto.randomUUID(), method, input: null, startId: link.startId, age: 0 };
-    const answer = await link.call(call).catch(messageOf);
+    const answer = await link.call(call).catch(errMsg);
     steps.report(
       `mac refuses vm’s own ${method}`,
       typeof answer === 'string' && answer.includes('is a worker'),

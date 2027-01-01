@@ -45,7 +45,7 @@ export class UserCheck {
       response.end(JSON.stringify({ id: bug.event_id }));
     });
   });
-  private before = new Map<string, Ids>();
+  private before: { mac: Ids; linux: Ids } | undefined;
 
   constructor(
     private readonly steps: Steps,
@@ -78,14 +78,14 @@ export class UserCheck {
   }
 
   private async bothCountAs(what: string, test: (mac: Ids, linux: Ids) => boolean) {
-    let seen = '';
+    let last = { mac: { user: '', pc: '' }, linux: { user: '', pc: '' } };
     const ok = await soon(async () => {
       const [mac, linux] = await Promise.all([this.ids('mac'), this.ids('linux')]);
-      seen = JSON.stringify({ mac, linux });
+      last = { mac, linux };
       return mac.user === linux.user && mac.pc !== linux.pc && test(mac, linux);
     });
-    this.steps.report(what, ok, seen);
-    return { mac: await this.ids('mac'), linux: await this.ids('linux') };
+    this.steps.report(what, ok, JSON.stringify(last));
+    return last;
   }
 
   /** While linux has used a link and waits. */
@@ -146,16 +146,13 @@ export class UserCheck {
       (now) => now.user !== 'null' && now.user !== second.mac.user,
     );
     await soon(async () => (await this.report('linux')) !== undefined);
-    this.before = new Map([
-      ['mac', await this.ids('mac')],
-      ['linux', await this.ids('linux')],
-    ]);
+    this.before = { mac: await this.ids('mac'), linux: await this.ids('linux') };
   }
 
   async afterRemoval(): Promise<void> {
-    await soon(async () => (await this.ids('linux')).user !== this.before.get('linux')?.user);
+    await soon(async () => (await this.ids('linux')).user !== this.before?.linux.user);
     const [mac, linux] = [await this.report('mac'), await this.report('linux')];
-    const [macBefore, linuxBefore] = [this.before.get('mac'), this.before.get('linux')];
+    const { mac: macBefore, linux: linuxBefore } = this.before ?? {};
     this.steps.report(
       'removed, linux reports a new user ID, a new PC ID and no linked PC',
       linux !== undefined &&

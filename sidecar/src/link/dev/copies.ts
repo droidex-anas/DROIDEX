@@ -17,6 +17,7 @@ import { dirname, join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
+import { errMsg } from '../../errors.js';
 
 const COMPUTERS = ['mac', 'linux'];
 const WORKER = 'vm';
@@ -191,7 +192,7 @@ export async function ask(
   if (name === WORKER)
     return askWorker(folder, command, argument).then(
       (answer) => ({ ok: true, text: answer }),
-      (error: unknown) => ({ ok: false, text: messageOf(error) }),
+      (error: unknown) => ({ ok: false, text: errMsg(error) }),
     );
   if (!COMPUTERS.includes(name))
     throw new Error(
@@ -207,8 +208,4 @@ export async function ask(
       .on('error', reject)
       .end();
   });
-}
-
-export function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
