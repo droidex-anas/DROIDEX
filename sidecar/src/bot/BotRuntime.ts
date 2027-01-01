@@ -43,7 +43,7 @@ import { codexBotSignedIn } from '../providers/codex/CodexProvider.js';
 import { reconcileDroidDelivery } from '../providers/droid/droidDeliveries.js';
 import { hasDroidLogin } from '../providers/droid/droidLogin.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
-import { droidRunsBot } from '../DroidRuntime.js';
+import { droidBotRefusal } from '../DroidRuntime.js';
 import { isSignedIn } from '../providers/providerProbes.js';
 import { reconcileDelivery, type DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import type {
@@ -108,6 +108,7 @@ import {
   harnessView,
   readHarnessState,
   withKnownUsage,
+  within,
   type HarnessReading,
 } from './customize.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
@@ -188,8 +189,8 @@ export interface BotHomeHost {
   startUserChat: StartUserChat;
   whenSessionsKnown: () => Promise<void>;
   catalog: () => Promise<readonly ProviderStatus[]>;
-  /** Whether Bot chats can sign in to this ready harness, which may differ from the user's own chats. */
-  canRunHome: (provider: BotHomeSettings['login']['provider']) => Promise<boolean>;
+  /** Why Bot chats cannot run on this ready harness, as far as is known; the user's own chats may still run. */
+  homeRefusal: (provider: BotHomeSettings['login']['provider']) => Promise<string | undefined>;
   /** Home's folder under Bot's name, made if missing, with what `current` holds moved into it. */
   homeFolder: (name: string, current: string | undefined) => Promise<string>;
   /** The folders the user works in here already, which Bot may work in without asking. */
@@ -270,6 +271,9 @@ export interface BotHomeHost {
   ) => Promise<DeliveryReconciliation>;
 }
 
+/** How long the check of Droid's version may hold up Bot's status, routes and settings. */
+const DROID_CHECK_WAIT_MS = 4_000;
+
 /** How long a harness may take over a Stop. One that hangs never answers, and closing its chat ends it. */
 const STOP_WAIT_MS = 10_000;
 
@@ -313,10 +317,12 @@ export function sessionManagerHomeHost(
     startUserChat: userChatStarter(manager, canvases),
     whenSessionsKnown: () => manager.whenSessionsKnown(),
     catalog: () => botCatalog(manager),
-    canRunHome: (provider) => {
-      if (provider === 'codex') return codexBotSignedIn();
-      if (provider === 'droid') return droidRunsBot();
-      return Promise.resolve(true);
+    homeRefusal: async (provider) => {
+      if (provider === 'codex' && !(await codexBotSignedIn()))
+        return 'Bot cannot run on Codex yet. Check its sign-in and version.';
+      // Starting a Bot chat waits for the whole check, so a slow one rules nothing out here.
+      if (provider === 'droid') return within(droidBotRefusal(), DROID_CHECK_WAIT_MS);
+      return undefined;
     },
     homeFolder: async (name, current) => {
       const folder = join(botFolder(), sanitizeSegment(name) || 'bot');
@@ -557,7 +563,7 @@ async function defaultHomeSettings(
     if (status?.readiness !== 'ready' || !isLoginEnabled({ provider }, delegation)) continue;
     const model =
       status.models.find((item) => item.id === status.defaultModelId) ?? status.models.at(0);
-    if (!model || !(await host.canRunHome(provider))) continue;
+    if (!model || (await host.homeRefusal(provider))) continue;
     const effort = model.defaultReasoningEffort;
     return { login: { provider }, modelId: model.id, ...(effort && { reasoningEffort: effort }) };
   }
@@ -1435,7 +1441,10 @@ export class BotRuntime {
     await this.homeSwitch.prepareSegment();
     const active = this.activeSegment() ?? (await this.startSegment(await catalog));
     if (ready && active && this.host.exists(active) && !this.host.isLive(active)) {
-      await this.host.resume(active);
+      // It can wait on the harness for a minute and reports its own failure, so Bot shows meanwhile.
+      this.host.resume(active).catch((error: unknown) => {
+        console.error('Bot could not resume Home', error);
+      });
     }
     if (!ready) return;
     // The user is here and Home can open, so nothing waits out an earlier failure.

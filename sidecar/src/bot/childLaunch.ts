@@ -255,20 +255,20 @@ export class BotChildLauncher {
       catalog.map(async (status) => {
         const { provider } = status;
         const ready = status.readiness === 'ready' && permitted({ provider });
-        const [signedIn, profileCatalogs] = await Promise.all([
-          !ready || this.host.canRunHome(provider),
+        const [refusal, profileCatalogs] = await Promise.all([
+          ready ? this.host.homeRefusal(provider) : undefined,
           provider === 'droid' ? this.readAltLogins(status.readiness, permitted) : undefined,
         ]);
         availability[provider] = {
           ...status,
-          ...(!signedIn && { readiness: 'unauthenticated' }),
+          ...(refusal && { readiness: 'error', message: refusal }),
           profileCatalogs,
         };
         requireCurrent();
         const logins: BotLogin[] = DROID_PROFILES.filter(
           (droidProfile) => profileCatalogs?.[droidProfile]?.readiness === 'ready',
         ).map((droidProfile) => ({ provider, droidProfile }));
-        if (ready && signedIn) logins.push({ provider });
+        if (ready && !refusal) logins.push({ provider });
         return Promise.all(
           logins.map((login) =>
             this.service.readQuota(login, provider === 'droid' ? 'both' : undefined),

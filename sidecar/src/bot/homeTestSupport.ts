@@ -115,7 +115,7 @@ export async function home(
     ...(options.teammateLook && { teammateLook: options.teammateLook }),
     whenSessionsKnown: () => Promise.resolve(),
     catalog: () => Promise.resolve([]),
-    canRunHome: () => Promise.resolve(true),
+    homeRefusal: () => Promise.resolve(undefined),
     loginStatus: ({ provider }) =>
       Promise.resolve(
         provider === 'claude' || provider === 'codex'

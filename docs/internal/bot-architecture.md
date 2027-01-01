@@ -377,8 +377,8 @@ Droid runs Home and children on Main and the Alt logins, contained by
   read. Before Droid opens or loads the session, `DroidRuntime` asks the
   daemon (`checkFolderTrust`) about the folder Droid will open. A load uses
   the folder Droid's own transcript started in, and is refused when that
-  folder is missing or differs from the chat's. A Droid older than 1.38.0
-  never starts a Bot daemon.
+  folder is missing or differs from the chat's. A Droid older than 1.38.0,
+  or one whose version cannot be read, never starts a Bot daemon.
 - **User config.** `FACTORY_HOME_OVERRIDE` points at a Bot-only Factory home
   per login profile. On every open, its `settings.json` is reset to
   `cloudConfigSync: false` and its credential links are rebound to the

@@ -695,17 +695,22 @@ test('a fenced Bot session opens only in its own untrusted folder, on a checked 
           /Droid would not open this Bot chat/,
         );
 
-      // A Droid older than the one the fence was checked on never starts.
-      process.env.FAKE_DROID_VERSION = 'droid 1.37.9';
-      await assert.rejects(
-        runtime.createSession({
-          cwd: repo,
-          interactionMode: 'auto',
-          extraEnv: { ...extraEnv, FACTORY_HOME_OVERRIDE: dir },
-          fencedFolder: repo,
-        }),
-        /needs Droid 1\.38\.0 or later/,
-      );
+      // A Droid older than the one the fence was checked on never starts, nor does one that does not say.
+      for (const [version, refusal] of [
+        ['droid 1.37.9', /needs Droid 1\.38\.0 or later/],
+        ['', /could not check which version/],
+      ] as const) {
+        process.env.FAKE_DROID_VERSION = version;
+        await assert.rejects(
+          runtime.createSession({
+            cwd: repo,
+            interactionMode: 'auto',
+            extraEnv: { ...extraEnv, FACTORY_HOME_OVERRIDE: dir },
+            fencedFolder: repo,
+          }),
+          refusal,
+        );
+      }
       delete process.env.FAKE_DROID_VERSION;
     },
   );
