@@ -6,10 +6,13 @@ import {
   type SessionTeammate,
   type TranscriptEvent,
 } from '@droidex/protocol';
+import { openBotChat } from '../../components/bots/botChatOpen';
+import { useBotStatus } from '../../components/bots/botStatus';
+import { OpensMark } from '../../components/bots/kit/BotCard';
 import { SentText } from '../../components/transcript/BotText';
 import { chatNotices, type ChatNotice } from '../../components/transcript/chatNoticeText';
 import { BesideBubble, CopyButton } from '../../components/transcript/ResponseActions';
-import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
+import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import {
   chatTool,
   messagedTeammate,
@@ -23,7 +26,7 @@ import { TeammateFace } from './TeammateFace';
 import { TeammateLine } from './TeammateLine';
 import { TeammateProposal } from './TeammateProposal';
 import { useReadAnswer } from './useRead';
-import { useStanding } from './useStanding';
+import { ANSWER_COMES_MS, useStanding } from './useStanding';
 
 interface TeammateCallProps {
   call: TranscriptEvent;
@@ -37,7 +40,30 @@ export default function TeammateMessage({ call, result, sessionLive }: TeammateC
   const saved = savedTeammate(result?.text);
   if (result && saved?.isNew) return <TeammateProposal call={call} result={result} />;
   if (saved) return <ChangedMessage id={saved.id} />;
+  if (messagedTeammate(call, result)?.toLowerCase() === 'bot')
+    return <ToldBot isRefused={result !== undefined && !spawnedChat(result.text)} />;
   return <Given call={call} result={result} sessionLive={sessionLive} />;
+}
+
+/** A message to Bot, which answers in its own chat and not here. */
+function ToldBot({ isRefused }: { isRefused: boolean }) {
+  const { name, look } = useBotStatus();
+  return (
+    <div className="-mx-2 max-w-chat-card">
+      <button
+        type="button"
+        onClick={openBotChat}
+        className="flex h-control-md w-full items-center gap-2 rounded-md px-2 text-left text-body text-muted transition-colors duration-quick ease-out hover:bg-elevated"
+      >
+        <TeammateFace look={look} size={20} />
+        <span className="min-w-0 flex-1 truncate">
+          {isRefused ? 'Couldn’t reach' : 'Messaged'}{' '}
+          <span className="font-medium text-primary">{name}</span>
+        </span>
+        <OpensMark />
+      </button>
+    </div>
+  );
 }
 
 function ChangedMessage({ id }: { id: string }) {
@@ -69,25 +95,29 @@ function Given({ call, result, sessionLive }: TeammateCallProps) {
   const saved = useTeammates((all) => all.teammates).find(
     ({ name }) => name.toLowerCase() === asked.toLowerCase(),
   );
-  const outcome = useStoreSelector(({ transcripts }) =>
-    call.toolUseId && Object.hasOwn(transcripts, call.appSessionId)
-      ? outcomesIn(transcripts[call.appSessionId]).get(call.toolUseId)
-      : undefined,
-  );
+  const { outcome, isRepeat } = useStoreSelector(({ transcripts }) => {
+    const { toolUseId: id, appSessionId: chatId } = call;
+    const all = id && Object.hasOwn(transcripts, chatId) && givenIn(transcripts[chatId]);
+    return all
+      ? { outcome: all.outcomes.get(id), isRepeat: all.repeats.has(id) }
+      : { outcome: undefined, isRepeat: false };
+  }, shallowEqual);
   const isNext = useIsNext(call, spawned);
   const starting = spawned ? spawned.waiting : !result && sessionLive;
   let missing = spawned ? 'No longer here' : 'Didn’t start';
   if (starting) missing = 'Starting…';
   // Its answer takes its place, as a message from the teammate.
   if (messaged && outcome && outcome !== 'stopped') return null;
+  // The line above tells of this job already.
+  if (isRepeat) return null;
+  // Only a message to a job of its own names what that job is about.
+  const isJob = !messaged || spawned?.title !== undefined;
   return (
     <Work
       chat={chat}
       teammate={chat?.teammate ?? saved ?? { name: asked }}
       job={
-        messaged
-          ? undefined
-          : (chat?.title ?? spawned?.title ?? toolArgString(call.toolArgs, 'title'))
+        isJob ? (chat?.title ?? spawned?.title ?? toolArgString(call.toolArgs, 'title')) : undefined
       }
       outcome={outcome}
       askedBy={messaged === undefined ? undefined : call.appSessionId}
@@ -100,23 +130,39 @@ function Given({ call, result, sessionLive }: TeammateCallProps) {
 
 type Outcome = NonNullable<ChatNotice['report']>;
 
-const outcomes = new WeakMap<readonly TranscriptEvent[], ReadonlyMap<string, Outcome>>();
+interface GivenWork {
+  /** What came of each thing, by its call or status. Each chat answers in the order it was asked. */
+  outcomes: ReadonlyMap<string, Outcome>;
+  /** The calls that wrote again to a job the same turn already has a line for. */
+  repeats: ReadonlySet<string>;
+}
 
-/** What came of each thing a chat gave others to do, by its call or status. Each of them answers in the order it was asked. */
-function outcomesIn(events: readonly TranscriptEvent[]): ReadonlyMap<string, Outcome> {
-  const known = outcomes.get(events);
+const given = new WeakMap<readonly TranscriptEvent[], GivenWork>();
+
+/** What a chat gave others to do. */
+function givenIn(events: readonly TranscriptEvent[]): GivenWork {
+  const known = given.get(events);
   if (known) return known;
   const found = new Map<string, Outcome>();
+  const repeats = new Set<string>();
+  const jobs = new Set<string>();
   const sent = new Set<string>();
   const waiting = new Map<string, string[]>();
   for (const event of events) {
     const { kind, author, text, toolUseId } = event;
+    if (author === 'user') jobs.clear();
     if (kind === 'tool_call' && toolUseId) {
       const tool = chatTool(event);
       if (tool === 'session_send' || tool === 'session_start') sent.add(toolUseId);
     } else if (kind === 'tool_result' && toolUseId && sent.delete(toolUseId)) {
-      const chat = spawnedChat(text)?.id;
-      if (chat) waiting.set(chat, [...(waiting.get(chat) ?? []), toolUseId]);
+      const work = spawnedChat(text);
+      if (!work) continue;
+      if (work.title && jobs.has(work.id)) {
+        repeats.add(toolUseId);
+        continue;
+      }
+      if (work.title) jobs.add(work.id);
+      waiting.set(work.id, [...(waiting.get(work.id) ?? []), toolUseId]);
     } else if (kind === 'status' && text) {
       const chat = PULL_REQUEST_ASK.exec(text)?.[2];
       if (chat) waiting.set(chat, [...(waiting.get(chat) ?? []), event.id]);
@@ -127,8 +173,9 @@ function outcomesIn(events: readonly TranscriptEvent[]): ReadonlyMap<string, Out
       }
     }
   }
-  outcomes.set(events, found);
-  return found;
+  const all = { outcomes: found, repeats };
+  given.set(events, all);
+  return all;
 }
 
 /** Whether a message still waits for the teammate to finish something else. */
@@ -153,7 +200,7 @@ export function PullRequestAsk({ status }: { status: TranscriptEvent }) {
   );
   const outcome = useStoreSelector(({ transcripts }) =>
     Object.hasOwn(transcripts, status.appSessionId)
-      ? outcomesIn(transcripts[status.appSessionId]).get(status.id)
+      ? givenIn(transcripts[status.appSessionId]).outcomes.get(status.id)
       : undefined,
   );
   // Its answer takes its place, as a message from the teammate.
@@ -223,9 +270,6 @@ function Work({
     />
   );
 }
-
-/** An answer is on its way for a few seconds once the teammate rests, and so is the news of a longer job of its own. */
-const ANSWER_COMES_MS = 6_000;
 
 function useJustStopped(working: boolean): boolean {
   const [isRecent, setIsRecent] = useState(working);

@@ -117,6 +117,9 @@ function harness(options: {
           : [],
       }),
     searchChats: () => Promise.resolve({ results: [], indexingIncomplete: false }),
+    catalog: () => Promise.resolve([]),
+    altCatalog: () => Promise.reject(new Error('No Alt login.')),
+    changeEffort: () => Promise.resolve(),
     steerRunningTurn: (id, prompt, isCurrent) => {
       if (!options.runningTurns?.includes(id) || !isCurrent()) return Promise.resolve(false);
       calls.push(`steer ${id}: ${prompt}`);

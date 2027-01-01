@@ -129,6 +129,22 @@ function nearestEffort(model: ModelInfo | undefined, wanted: ReasoningEffort) {
   );
 }
 
+/** The level a chat's model has nearest to `wanted`. Throws when that changes nothing. */
+export async function nearestLevel(
+  { provider, droidProfile, modelId, reasoningEffort: runsAt }: SessionSummary,
+  wanted: ReasoningEffort,
+  catalogs: ChatCatalogs,
+): Promise<ReasoningEffort> {
+  const login = droidProfile
+    ? await catalogs.altCatalog(droidProfile)
+    : (await catalogs.catalog()).find((item) => item.provider === provider);
+  const level = nearestEffort(catalogModel(login?.models ?? [], modelId), wanted);
+  if (!level) throw new Error('Its model has no reasoning levels.');
+  if (level === runsAt)
+    throw new Error(`It already runs at ${level}, the nearest level its model has.`);
+  return level;
+}
+
 /**
  * The level named for the task, else the teammate's own. Auto starts at medium.
  * Persistent mode is no level: nothing starts an hours-long turn by itself.
@@ -157,13 +173,17 @@ export async function teammateSettings(
       { title, prompt, folder, worktree, ...runs, effort },
       catalogs,
     );
-  if (harness || profile) return start({ harness: harness ?? 'droid', profile, model });
-  if (!model && ai.use === 'picked')
+  // Droid has several logins, and only naming one says which.
+  const droid = harness === 'droid' && !profile ? harness : undefined;
+  if ((harness || profile) && !droid) return start({ harness: harness ?? 'droid', profile, model });
+  if (!model && ai.use === 'picked' && (!droid || ai.harness === droid))
     return start({ harness: ai.harness, profile: ai.droidProfile, model: ai.model });
   // A review is worth more from another model than wrote the work.
   const wrote = !model && preset === 'reviewer' ? caller?.modelId : undefined;
-  const offer = await firstOffered(model ? [model] : goodModels(preset), wrote, catalogs, limits);
+  const wanted = model ? [model] : goodModels(preset);
+  const offer = await firstOffered(wanted, wrote, catalogs, limits, droid);
   if (offer) return start(offer);
+  if (droid) return start({ harness: droid, model });
   if (model) throw new Error(`No harness signed in here offers ${model} with room left.`);
   return start({ harness: caller?.provider, profile: caller?.droidProfile });
 }

@@ -34,6 +34,7 @@ const SidebarNavEditor = lazy(named(() => import('./SidebarNavEditor'), 'Sidebar
 const TeammatesDot = lazy(
   named(() => import('../features/teammates/TeammatesDot'), 'TeammatesDot'),
 );
+const WorkingFace = lazy(named(() => import('../features/teammates/WorkingFace'), 'WorkingFace'));
 
 // The names the editor lists; the outside-agent row names the agent waiting.
 const NAV: Record<NavItem, { label: string; icon: IconComponent }> = {
@@ -159,6 +160,12 @@ export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
   const tucked = layout.order.filter((item) => present(item) && layout.hidden.includes(item));
 
   const iconOf = (item: NavItem) => {
+    if (item === 'teammates')
+      return (
+        <LazyBoundary error={<TeammatesIcon />} loading={<TeammatesIcon />}>
+          <WorkingFace />
+        </LazyBoundary>
+      );
     const Icon = NAV[item].icon;
     return <Icon className="size-icon-md" />;
   };

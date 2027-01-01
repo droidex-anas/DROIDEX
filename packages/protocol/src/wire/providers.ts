@@ -82,6 +82,7 @@ export const providerStatusSchema = z.object({
   defaultModelId: z.string().optional(),
   defaultContextWindowTokens: contextWindowTokensSchema.optional(),
   models: z.array(modelInfoSchema),
+  profiles: z.array(droidProfileSchema).optional(),
   items: z.array(skillInfoSchema).optional(),
 });
 

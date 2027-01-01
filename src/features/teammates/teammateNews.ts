@@ -1,4 +1,9 @@
-import { automationTeammateId, type AutomationRun, type SessionSummary } from '@droidex/protocol';
+import {
+  automationTeammateId,
+  chatStarter,
+  type AutomationRun,
+  type SessionSummary,
+} from '@droidex/protocol';
 import type { AppState } from '../../hooks/useStore';
 import { isChatHidden } from '../../lib/chatMetadata';
 import { getLocalStorage } from '../../lib/localStorage';
@@ -30,11 +35,18 @@ export function isUnread(state: AppState, chat: SessionSummary): boolean {
   );
 }
 
+/** What a teammate is at now: its conversation, when that set the work going, else the chat at work. */
+export function workOf({ sessions, chatMetadata }: AppState, teammateId: string) {
+  const chat = chatsByTeammate(sessions, teammateId).find(
+    (one) => sessionIsLive(one) && !isChatHidden(chatMetadata[one.appSessionId]),
+  );
+  return chat && (sessions[chatStarter(chat) ?? ''] ?? chat);
+}
+
 /** What the list tells of a teammate. */
 export function newsOf(state: AppState, teammateId: string) {
   /** The chat it was in last. */
   let latest: SessionSummary | undefined;
-  let isLive = false;
   /** What it waits for you with, in any of its chats. */
   let asking: SessionAttentionKind | null = null;
   /** It said something to you that you have not read. What another chat asked for is that chat's. */
@@ -43,7 +55,6 @@ export function newsOf(state: AppState, teammateId: string) {
     const id = chat.appSessionId;
     if (isChatHidden(state.chatMetadata[id])) continue;
     const live = sessionIsLive(chat);
-    isLive ||= live;
     asking ??= sessionAttention(
       id,
       state.pendingPermissions,
@@ -57,7 +68,7 @@ export function newsOf(state: AppState, teammateId: string) {
     if (!latest || chat.updatedAt > latest.updatedAt) latest = chat;
     unread ||= (chat.teammate.own === true || isAutomationRun(chat)) && isUnread(state, chat);
   }
-  return { latest, live: isLive, asking, unread };
+  return { latest, working: workOf(state, teammateId), asking, unread };
 }
 
 /** The automations of a teammate that failed before they had a chat, oldest first. */

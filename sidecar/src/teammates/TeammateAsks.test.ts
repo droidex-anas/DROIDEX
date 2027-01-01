@@ -327,9 +327,9 @@ test('a long teammate reply keeps its start past 4,000 characters', async (t) =>
   assert.match(one.prompts[1], /TAIL_MARKER/);
 });
 
-test('stopping a teammate that asked another forgets the pending ask so the answer never wakes it', async (t) => {
+test("Stop on a teammate's reply leaves what it asked others for going, and that still reaches it", async (t) => {
   const { h, queue, ask, pass } = await team(t);
-  const ava = queue('ava', 'Asked Ben.');
+  const ava = queue('ava', 'Asked Ben.', 'Ben is done.');
   const [avaTurn] = ava.work;
   const { sessionId: avaChat } = await ask('provider-1', 'Check.');
   const ben = queue('ben', 'Ben answer.');
@@ -340,7 +340,8 @@ test('stopping a teammate that asked another forgets the pending ask so the answ
   await fastForward(t, stop);
   benTurn?.resolve();
   await pass(5_000);
-  assert.equal(ava.prompts.length, 1);
+  assert.equal(ava.prompts.length, 2);
+  assert.match(ava.prompts[1], /Ben answer\./);
 });
 
 test('removing a teammate stops its running turn and notifies waiting askers once', async (t) => {

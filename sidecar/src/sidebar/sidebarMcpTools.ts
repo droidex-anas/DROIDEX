@@ -1,6 +1,6 @@
 import { MAX_CHAT_TITLE_LENGTH } from '@droidex/protocol';
 import { z } from 'zod';
-import { sessionTool } from '../mcpToolUtils.js';
+import { reasoningSchema, sessionTool } from '../mcpToolUtils.js';
 import type { UserWords } from './botMessage.js';
 import type { SessionCaller } from './sessionCaller.js';
 import type { SidebarSessions } from './SidebarSessions.js';
@@ -45,13 +45,19 @@ const sendInput = z.object({
     .max(8_192)
     .trim()
     .describe(
-      'The message, written for that chat. May be empty when you only send images or answers.',
+      'The message, written for that chat. May be empty when you only send images, answers or effort.',
     ),
   report_back: z
     .boolean()
     .optional()
     .describe(
       'Required for a teammate, whose answer the user sees here without you. false does not send the answer back to you — use false when you have nothing left to do ("ask @A for X", "@A @B ..."). true wakes you with the answer — pass true whenever you need it for a next step ("ask @A ..., then ...", "have @Reviewer look at it, then fix what it finds").',
+    ),
+  effort: reasoningSchema
+    .exclude(['persistent'])
+    .optional()
+    .describe(
+      'Only for a chat you started: the reasoning level it goes on at, now and with all it did so far. Leave text empty to change nothing else. Never stop a job and start another for this.',
     ),
   answers: z
     .array(z.string().max(2_000))
@@ -137,6 +143,7 @@ export function sidebarTools(
       input.images,
       input.userSaid === undefined ? undefined : bot?.said(input.userSaid),
       input.report_back,
+      input.effort,
     );
     // A teammate answers in Bot's chat by itself, so Bot need not follow it.
     if (!delivery.teammate) await bot?.sent(input.sessionId);

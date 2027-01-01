@@ -16,10 +16,15 @@ import { named } from '../../lib/lazyNamed';
 const BotText = lazy(named(() => import('./BotText'), 'BotText'));
 const TeammateAnswer = lazy(loadTeammateAnswer);
 
+/** One turn of a teammate can answer several messages, and its words are read once. */
+const isFirstTold = (notice: ChatNotice, at: number, all: readonly ChatNotice[]) =>
+  notice.report !== 'finished' ||
+  all.findIndex(({ chat, body }) => chat === notice.chat && body === notice.body) === at;
+
 export function ChatNotices({ notices }: { notices: readonly ChatNotice[] }) {
   return (
     <div data-testid="chat-notice" className="flex flex-col gap-3">
-      {notices.map((notice) => {
+      {notices.filter(isFirstTold).map((notice) => {
         const key = `${notice.lead}:${notice.body.slice(0, 40)}`;
         if (notice.row) return <Fragment key={key}>{notice.row}</Fragment>;
         if (notice.from === 'user') return <UserWords key={key} notice={notice} />;

@@ -226,9 +226,14 @@ export class TeammateAsks {
     for (const ask of this.of(chat)) if (this.isActive(ask)) ask.helpers.add(helper);
   }
 
-  /** The conversation was stopped with all it worked on. What waits in line goes in next, unless it was closed. */
-  stopped(chat: string, isClosed: boolean): void {
-    for (const ask of this.of(chat)) if (isClosed || ask.turn !== undefined) this.endStopped(ask);
+  /** The running reply was stopped, with what it answers. What others still work on goes on, and what waits in line goes in next. */
+  replyStopped(chat: string): void {
+    for (const ask of this.of(chat)) if (this.isActive(ask)) this.endStopped(ask);
+  }
+
+  /** The chat was closed with all it worked on. */
+  chatClosed(chat: string): void {
+    for (const ask of this.of(chat)) this.endStopped(ask);
     for (const ask of [...this.asks.values()])
       if (ask.asker === chat) this.dropAsker(ask, 'The chat that asked was stopped.');
   }

@@ -3,6 +3,7 @@ import type { Placement } from '@floating-ui/react';
 import { Models } from '@droidex/icons';
 import {
   catalogModel,
+  type DroidProfile,
   type ModelInfo,
   type ReasoningEffort,
   type SessionSummary,
@@ -19,12 +20,14 @@ import { shortModelName } from '../../components/ModelIcon';
 import ModelPicker from '../../components/ModelPicker';
 import { Popover } from '../../components/ui/Popover';
 import { Row } from '../../components/ui/Row';
+import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { shallowEqual, useStoreApi, useStoreSelector } from '../../hooks/useStore';
 import { listModels, refreshProviders } from '../../lib/commands';
 import { effortScale } from '../../lib/persistentMode';
 import { isReasoningEffort } from '../../lib/reasoningEffort';
 import { newChatSettings } from '../../lib/sideChats';
 import {
+  DROID_PROFILE_LOGINS,
   PROVIDER_LABELS,
   providerDefaultModel,
   providerModelCatalog,
@@ -71,6 +74,12 @@ function effortOn(
   );
 }
 
+/** Droid's main login, or one of its Alt ones. */
+type DroidLogin = DroidProfile | 'main';
+
+const loginLabel = (login: DroidLogin) =>
+  login === 'main' ? 'Main' : DROID_PROFILE_LOGINS[login].label;
+
 /** What a teammate thinks with: Auto, or a model of any harness you are signed in to. */
 export function TeammateModelPicker({
   ai,
@@ -94,6 +103,7 @@ export function TeammateModelPicker({
   // The harness whose models are on show: only a model picked there changes anything.
   const [browsed, setBrowsed] = useState<Runs['provider']>();
   const [highlighted, setHighlighted] = useState<string>();
+  const [browsedLogin, setBrowsedLogin] = useState<DroidLogin>();
   const sliderRef = useRef<HTMLDivElement>(null);
   const { models, statuses } = useStoreSelector(
     (state) => ({ models: state.models, statuses: state.providerStatuses }),
@@ -103,15 +113,26 @@ export function TeammateModelPicker({
   const auto = ai.use === 'auto';
   const shown = browsed ?? runs.provider;
   const own = shown === runs.provider;
-  // Droid's own Auto Model would stand under Auto as a second one.
-  const offered = providerModelCatalog(shown, models, statuses).filter(({ id }) => id !== 'auto');
+  const logins: DroidLogin[] =
+    shown === 'droid'
+      ? ['main', ...(statuses.find(({ provider }) => provider === 'droid')?.profiles ?? [])]
+      : [];
+  const login = browsedLogin ?? (own && runs.droidProfile ? runs.droidProfile : 'main');
+  // Droid's own Auto Model would stand under Auto as a second one, and a custom model is the main login's.
+  const offered = providerModelCatalog(shown, models, statuses).filter(
+    ({ id, isCustom }) => id !== 'auto' && !(isCustom && login !== 'main'),
+  );
+  const runsHere = model?.isCustom && login !== 'main' ? undefined : model;
   // A model the catalog no longer lists keeps its row, so the list shows what the chip names.
   const listed =
-    !own || !model || offered.some(({ id }) => id === model.id) ? offered : [model, ...offered];
+    !own || !runsHere || offered.some(({ id }) => id === runsHere.id)
+      ? offered
+      : [runsHere, ...offered];
 
   // It opens on the teammate's own harness, however it was closed.
-  if (!open && (browsed ?? highlighted) !== undefined) {
+  if (!open && (browsed ?? highlighted ?? browsedLogin) !== undefined) {
     setBrowsed(undefined);
+    setBrowsedLogin(undefined);
     setHighlighted(undefined);
   }
 
@@ -122,13 +143,13 @@ export function TeammateModelPicker({
     listModels();
   }, [open]);
 
-  const pick = (modelId: string, effort: ReasoningEffort | undefined) => {
+  const pick = (modelId: string, effort: ReasoningEffort | undefined, on = login) => {
     onPick({
       use: 'picked',
       harness: shown,
       model: modelId,
       ...(effort ? { effort } : {}),
-      ...(own && runs.droidProfile ? { droidProfile: runs.droidProfile } : {}),
+      ...(shown === 'droid' && on !== 'main' ? { droidProfile: on } : {}),
     });
   };
   const pickModel = (modelId: string) => {
@@ -138,7 +159,12 @@ export function TeammateModelPicker({
     // Named even at the model's default, or its harness runs it at a level of its own.
     pick(modelId, effortOn(next, from.reasoningEffort));
   };
-  const efforts = own && !auto ? effortsFor(model, runs.reasoningEffort) : [];
+  /** The model stays as it is, where the other login has it too. */
+  const pickLogin = (next: DroidLogin) => {
+    setBrowsedLogin(next);
+    if (own && !auto && model && !model.isCustom) pick(model.id, runs.reasoningEffort, next);
+  };
+  const efforts = own && !auto ? effortsFor(runsHere, runs.reasoningEffort) : [];
   const levels = useMemo(() => effortSliderLevels(efforts), [efforts]);
   const level = runs.reasoningEffort ?? model?.defaultReasoningEffort;
 
@@ -173,22 +199,33 @@ export function TeammateModelPicker({
         onSelectModel={pickModel}
         onSelectHarness={(provider) => {
           setBrowsed(provider);
+          setBrowsedLogin(undefined);
           setHighlighted(undefined);
         }}
         footer={
-          model &&
-          efforts.length > 1 && (
-            <div ref={sliderRef} className="px-1 pb-1">
-              <EffortSlider
-                levels={levels}
-                value={level && efforts.includes(level) ? level : efforts[efforts.length - 1]}
-                ultracode={false}
-                onCommit={(value) => {
-                  if (isReasoningEffort(value)) pick(model.id, value);
-                }}
-                style={CARD_SLIDER_STYLE}
-                helpAnchor={sliderRef}
-              />
+          (logins.length > 1 || efforts.length > 1) && (
+            <div ref={sliderRef} className="flex flex-col gap-2 px-1 pb-1">
+              {logins.length > 1 && (
+                <SegmentedControl
+                  label="Account"
+                  fill
+                  value={login}
+                  onChange={pickLogin}
+                  options={logins.map((one) => ({ value: one, label: loginLabel(one) }))}
+                />
+              )}
+              {model && efforts.length > 1 && (
+                <EffortSlider
+                  levels={levels}
+                  value={level && efforts.includes(level) ? level : efforts[efforts.length - 1]}
+                  ultracode={false}
+                  onCommit={(value) => {
+                    if (isReasoningEffort(value)) pick(model.id, value);
+                  }}
+                  style={CARD_SLIDER_STYLE}
+                  helpAnchor={sliderRef}
+                />
+              )}
             </div>
           )
         }

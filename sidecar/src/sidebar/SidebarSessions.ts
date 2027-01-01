@@ -7,7 +7,7 @@ import {
   stripTeammateRequestPrefix,
   teammateKey,
 } from '../teammates/teammateTags.js';
-import { AUTONOMY_ORDER } from './chatSettings.js';
+import { AUTONOMY_ORDER, nearestLevel, type ChatCatalogs } from './chatSettings.js';
 import { clip } from '../clipText.js';
 import { errMsg } from '../errors.js';
 import { pathWithin } from '../filesystemPaths.js';
@@ -46,6 +46,7 @@ import type {
   HistorySearchReply,
   NeedsYouItem,
   QuestionAnswer,
+  ReasoningEffort,
   SessionSummary,
   Teammate,
   TranscriptEvent,
@@ -59,7 +60,7 @@ import {
 } from './sidebarRows.js';
 
 /** What the session tools need from the rest of the sidecar. */
-export interface SidebarHost extends SidebarRowsHost {
+export interface SidebarHost extends SidebarRowsHost, ChatCatalogs {
   /** Changes how the user organizes a chat, as their own sidebar would. */
   organize(appSessionId: string, change: ChatOrganizationChange): void;
   canOpenInBackground(session: SessionSummary): boolean;
@@ -93,7 +94,11 @@ export interface SidebarHost extends SidebarRowsHost {
     appSessionId: string,
     prompt: string,
     isCurrent: () => boolean,
+    /** Cuts the turn to send it now, as the user's Send now does. */
+    now?: boolean,
   ): Promise<boolean>;
+  /** Applies from the next turn on. Claude Code takes it only once the running one ended. */
+  changeEffort(appSessionId: string, effort: ReasoningEffort): Promise<void>;
   /** Starts a turn; `isCurrent` turning false before dispatch cancels it. */
   deliver(
     appSessionId: string,
@@ -412,7 +417,8 @@ export class SidebarSessions {
   /**
    * Sends a chat a message from the caller, or the answers to the question it
    * is waiting on. Nothing here waits for the chat's turn. `userSaid` is what
-   * Bot passes on of the user's own words.
+   * Bot passes on of the user's own words. With an `effort`, the chat goes on
+   * at that level at once: a running turn is cut, as no harness changes one.
    */
   async send(
     caller: SessionCaller,
@@ -423,20 +429,26 @@ export class SidebarSessions {
     images: readonly string[] = [],
     userSaid?: readonly UserWords[],
     reportBack?: boolean,
+    effort?: ReasoningEffort,
   ): Promise<{
     sessionId: string;
     title?: string;
     delivery: SendDelivery;
+    effort?: ReasoningEffort;
     teammate?: string;
     next?: string;
   }> {
     // Bare answers carry no label, so with the user's words they go as a message too.
-    const body = messageBody(text.trim() || (userSaid ? answers.join('\n') : ''), images);
+    const words = text.trim() || (userSaid ? answers.join('\n') : '');
+    const body = messageBody(words || (effort ? 'Go on where you stopped.' : ''), images);
     if (!body && !answers.length) throw new Error('Send text, images or answers.');
+    if (effort && answers.length) throw new Error('Answer first, then change the effort.');
     const current = this.capture(caller, target);
     await requireSendableImages(caller, images);
     await this.host.whenChatsKnown();
     const teammate = answers.length ? undefined : this.teammateAt(target);
+    if (teammate && effort)
+      throw new Error(`Only a job takes effort. ${teammate.name}'s own is set with teammate_save.`);
     if (teammate && typeof caller === 'string')
       return this.ask(caller, teammate, body, userSaid, reportBack, images.length > 0);
     if (typeof caller === 'string' && isBotName(target)) {
@@ -453,6 +465,7 @@ export class SidebarSessions {
       throw new Error(`${title} is waiting on the user; tell them instead.`);
     const answering = question !== undefined;
     this.requireWithinAutonomy(caller, target, title, answering);
+    if (effort) this.requireOwnJob(caller, chat);
     this.countMessage(caller, target, title);
     const teammateName =
       typeof caller === 'string' && isOwnTeammate(chat.summary, caller)
@@ -464,7 +477,18 @@ export class SidebarSessions {
         ? this.message({ name: callerTitle, chat: caller }, body, userSaid)
         : outsideMessage(caller, body);
     if (!question) {
-      const delivery = await this.deliver(caller, target, title, prompt, current);
+      const level = effort && (await nearestLevel(chat.summary, effort, this.host));
+      if (level) {
+        if (!current()) throw new Error(NOT_IN_SIDEBAR);
+        const changed = this.host.changeEffort(target, level);
+        // A running turn is cut below, and the one after it waits for the change.
+        if (!this.host.summary(target)?.streaming) await changed;
+        else
+          void changed.catch((error: unknown) => {
+            this.host.note(target, `Could not change the effort: ${errMsg(error)}`);
+          });
+      }
+      const delivery = await this.deliver(caller, target, title, prompt, current, { now: !!level });
       const starter = chat.summary.startedBy;
       if (starter?.by === 'chat' && starter.reportBack && starter.appSessionId === caller)
         this.asks.helping(caller, target);
@@ -472,12 +496,16 @@ export class SidebarSessions {
         sessionId: target,
         title,
         delivery,
+        ...(level ? { effort: level } : {}),
         ...(teammateName ? { teammate: teammateName, next: ANSWERS_HERE } : {}),
       };
     }
     // Words sent with answers are instructions of their own. They go first,
     // because a delivery that fails must leave the question unanswered.
-    if (body) await this.deliver(caller, target, title, prompt, current, true);
+    if (body)
+      await this.deliver(caller, target, title, prompt, current, {
+        allowTeammateConversation: true,
+      });
     if (!current()) throw new Error(NOT_IN_SIDEBAR);
     this.requireWithinAutonomy(caller, target, title, true);
     const landed = this.host.answerQuestion(
@@ -632,12 +660,19 @@ export class SidebarSessions {
     return { sessionId: target, title };
   }
 
-  /** A stopped or closed chat starts nothing more, and a teammate takes its helpers with it. */
+  /**
+   * Stop in a teammate's own conversation ends its reply alone: each job has a Stop of its own.
+   * Any other stopped or closed chat starts nothing more, and a teammate's takes its helpers with it.
+   */
   async stopped(id: string, isClosed = false): Promise<void> {
-    this.host.starts.userStopped(id);
     const chat = this.host.summary(id);
+    if (chat?.teammate?.own && !isClosed) {
+      this.asks.replyStopped(id);
+      return;
+    }
+    this.host.starts.userStopped(id);
     if (!chat?.teammate) return;
-    this.asks.stopped(id, isClosed);
+    this.asks.chatClosed(id);
     this.reports.drop(id);
     const asker = chatStarter(chat);
     if (asker) this.host.reportsChanged(asker);
@@ -672,11 +707,11 @@ export class SidebarSessions {
     this.asks.removed(teammateId);
     const chats = this.host.listChats().filter((chat) => chat.teammate?.id === teammateId);
     await Promise.all(
-      chats.map((chat) =>
-        (chat.streaming
-          ? this.host.interrupt(chat.appSessionId)
-          : this.stopped(chat.appSessionId)
-        ).catch(() => undefined),
+      chats.map(({ appSessionId, streaming }) =>
+        Promise.all([
+          this.stopped(appSessionId, true),
+          streaming && this.host.interrupt(appSessionId),
+        ]).catch(() => undefined),
       ),
     );
   }
@@ -873,6 +908,16 @@ export class SidebarSessions {
       );
   }
 
+  /** Only who set a chat to work, or Bot for the user, changes the level it works at. */
+  private requireOwnJob(caller: SessionCaller, { summary: { startedBy } }: SidebarChat): void {
+    const isOwn =
+      typeof caller === 'string'
+        ? startedBy?.by === 'chat' && startedBy.appSessionId === caller
+        : startedBy?.by === 'outside' && startedBy.clientId === caller.clientId;
+    if (!isOwn && !this.isBot(caller))
+      throw new Error('You can change the effort only of a chat you started.');
+  }
+
   /** The question a send answers, or nothing for a plain message; throws when it may not go. */
   private checkSendable(
     caller: SessionCaller,
@@ -966,11 +1011,11 @@ export class SidebarSessions {
     title: string,
     prompt: string,
     current: (resume?: boolean) => boolean,
-    allowTeammateConversation = false,
+    { allowTeammateConversation = false, now = false } = {},
   ) {
     const refusal = () => this.autonomyRefusal(caller, target, title, allowTeammateConversation);
     const isAllowed = (resume?: boolean) => current(resume) && refusal() === undefined;
-    if (await this.host.steerRunningTurn(target, prompt, () => isAllowed())) return 'steered';
+    if (await this.host.steerRunningTurn(target, prompt, () => isAllowed(), now)) return 'steered';
     if (!current()) throw new Error(NOT_IN_SIDEBAR);
     const receipt = await this.host.deliver(target, prompt, () => isAllowed(true));
     if (receipt.status === 'accepted') return 'started';
@@ -984,7 +1029,7 @@ export class SidebarSessions {
         `${title} is not open, and DROIDEX already has as many chats open as it opens on its own. It can be reached once one is released, or when the user opens it.`,
       );
     this.requireWithinAutonomy(caller, target, title, allowTeammateConversation);
-    if (await this.host.steerRunningTurn(target, prompt, () => isAllowed())) return 'steered';
+    if (await this.host.steerRunningTurn(target, prompt, () => isAllowed(), now)) return 'steered';
     throw new Error(refusal() ?? `${title} is busy; try again in a moment.`);
   }
 
