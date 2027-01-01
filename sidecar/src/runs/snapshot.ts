@@ -90,6 +90,16 @@ async function resetPrivateToHead(repoRoot: string, env: Record<string, string>)
     const [oldMode, newMode, oldHash] = raw[i].slice(1).split(' ');
     if (newMode !== '000000') changed.push({ oldMode, oldHash, path: raw[i + 1] });
   }
+  // Read as UTF-8, a name with invalid bytes (Linux allows them) can't be handed back to Git.
+  const unreadable = changed.find(
+    ({ path }) => path.includes('\uFFFD') && (hasPrivateName(path) || isJson(path)),
+  );
+  if (unreadable) {
+    throw new RunError(
+      'GIT_FAILED',
+      `"${nameFiles([unreadable])}" may be private and has a name that can't be read. Rename it and try again.`,
+    );
+  }
   const json = changed.map(({ path }) => path).filter(isJson);
   const withKey = new Set<string>();
   if (json.length > 0) {
