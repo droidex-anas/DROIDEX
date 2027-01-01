@@ -4,6 +4,7 @@ import type { LinkAnswer, LinkCall, PcKind } from '@droidex/protocol/wire';
 import type { RunHandlers, RunMethod } from '../runs/runLink.js';
 import { sharedUserSchema, type LinkedUser } from './linkedUser.js';
 import type { PcList } from './pcList.js';
+import { thisPcLoad } from './thisPc.js';
 
 /** What a call works with on the PC that answers it. */
 interface Answering {
@@ -45,13 +46,18 @@ const runEntry = (method: RunMethod) =>
 
 /** Everything a linked PC can ask for. What is not in this table does not exist for it. */
 export const LINK_CALLS = {
-  /** Answers with the time on this PC. */
+  /** Answers with how busy this PC is. */
   ping: entry({
     from: ['computer'],
     needsControl: true,
     input: z.null(),
-    output: z.object({ at: z.number() }),
-    run: () => Promise.resolve({ at: Date.now() }),
+    output: z.object({
+      freeMemoryMb: z.number(),
+      totalMemoryMb: z.number(),
+      cpuCount: z.number(),
+      loadAverage: z.number().optional(),
+    }),
+    run: () => Promise.resolve(thisPcLoad()),
   }),
   'list.sync': entry({
     from: ['computer'],

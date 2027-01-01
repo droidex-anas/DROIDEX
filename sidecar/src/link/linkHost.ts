@@ -5,7 +5,7 @@ import { asError, errMsg } from '../errors.js';
 import type { DesktopLinkKeyStore } from '../linkKeyStore.js';
 import { RunError } from '../runs/git.js';
 import type { RunHost } from '../runs/runHost.js';
-import type { LinkedPcs, RunMethod } from '../runs/runLink.js';
+import type { LinkedPc, LinkedPcs, RunMethod } from '../runs/runLink.js';
 import { Unreachable } from './dialPc.js';
 import { Refused } from './joinLink.js';
 import type { linkFile } from './linkFile.js';
@@ -100,7 +100,7 @@ export class LinkHost implements LinkedPcs {
   }
 
   /** The linked PCs, each asked whether it is on. */
-  async list(): Promise<{ id: string; name: string; kind: PcKind; online: boolean }[]> {
+  async list(): Promise<LinkedPc[]> {
     const { pcs } = this;
     if (!pcs) return [];
     return Promise.all(
@@ -108,7 +108,7 @@ export class LinkHost implements LinkedPcs {
         id,
         name,
         kind,
-        online: await this.look(pcs, id),
+        ...(await this.look(pcs, id)),
       })),
     );
   }
@@ -326,16 +326,17 @@ export class LinkHost implements LinkedPcs {
   }
 
   /** A PC that refuses the ping is on, too. */
-  private async look(pcs: MyPcs, id: string): Promise<boolean> {
+  private async look(pcs: MyPcs, id: string): Promise<Pick<LinkedPc, 'online' | 'load'>> {
     const answer = pcs.call(id, 'ping', null).then(
-      () => true,
-      (error: unknown) => !(error instanceof Unreachable),
+      (load) => ({ online: true, load }),
+      (error: unknown) => ({ online: !(error instanceof Unreachable) }),
     );
-    const isOn = await Promise.race([answer, delay(ANSWER_MS, false, { ref: false })]);
-    if (pcs === this.pcs && pcs.list.get(id) && this.answered.get(id) !== isOn) {
-      this.answered.set(id, isOn);
+    const off = delay(ANSWER_MS, { online: false }, { ref: false });
+    const seen = await Promise.race([answer, off]);
+    if (pcs === this.pcs && pcs.list.get(id) && this.answered.get(id) !== seen.online) {
+      this.answered.set(id, seen.online);
       this.changed();
     }
-    return isOn;
+    return seen;
   }
 }

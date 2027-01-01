@@ -9,6 +9,17 @@ export interface LinkedPc {
   name: string;
   kind: 'computer' | 'worker';
   online: boolean;
+  /** As the PC just told it. Absent when it is off or does not let this one control it. */
+  load?: PcLoad;
+}
+
+export interface PcLoad {
+  /** A Mac does not count memory it could free up at once. */
+  freeMemoryMb: number;
+  totalMemoryMb: number;
+  cpuCount: number;
+  /** Over the last minute. Windows has none. */
+  loadAverage?: number;
 }
 
 /** The link seam: list linked PCs and send one bounded call to a PC. */
