@@ -4,8 +4,10 @@ import type { LinkState, LinkStore } from './linkStore.js';
 
 export type ListedPc = LinkState['added'][number];
 
+const MAX_VIA = 64;
+
 const addText = (id: string, pc: Omit<AddedPc, 'key' | 'signature'>) =>
-  `droidex-link:add:1|${JSON.stringify([id, pc.name, pc.kind, pc.addedAt, pc.addedBy, pc.removerOf ?? null])}`;
+  `droidex-link:add:1|${JSON.stringify([id, pc.name, pc.kind, pc.addedAt, pc.addedBy, pc.via?.length ? pc.via : null])}`;
 const removeText = (pc: Omit<RemovedPc, 'signature'>) =>
   `droidex-link:remove:1|${JSON.stringify([pc.id, pc.removedAt, pc.removedBy])}`;
 
@@ -14,6 +16,47 @@ const removalOf = (state: LinkState, id: string) => state.removed.find((pc) => p
 /** Whether entries signed by this PC count: its own, and those of computers on its list. */
 const mayVouch = (state: LinkState, id: string) =>
   id === state.ownId || state.added.some((pc) => pc.id === id && pc.kind === 'computer');
+
+/** All computers `pc` came through in `state`, oldest first (excluding this PC). */
+function lineage(state: LinkState, pc: ListedPc): string[] {
+  const chain: string[] = [];
+  const seen = new Set<string>([pc.id, state.ownId]);
+  const walk = (entry: ListedPc) => {
+    const parent = state.added.find((p) => p.id === entry.addedBy);
+    if (parent && !seen.has(parent.id)) {
+      seen.add(parent.id);
+      walk(parent);
+    }
+    for (const id of entry.via ?? []) if (id !== state.ownId && !chain.includes(id)) chain.push(id);
+    if (entry.addedBy !== state.ownId && !chain.includes(entry.addedBy)) chain.push(entry.addedBy);
+  };
+  walk(pc);
+  return chain;
+}
+
+const cameThrough = (state: LinkState, id: string, ancestor: string) => {
+  const pc = state.added.find((p) => p.id === id);
+  return Boolean(pc && (pc.id === ancestor || lineage(state, pc).includes(ancestor)));
+};
+
+/** One rule for merge and after removals: no one in `via` or `addedBy` may be removed, except by `pc` itself. */
+function entryCounts(state: LinkState, pc: ListedPc): boolean {
+  if (removalOf(state, pc.id) || !mayVouch(state, pc.addedBy)) return false;
+  for (const id of [...(pc.via ?? []), pc.addedBy]) {
+    const removal = removalOf(state, id);
+    if (removal && removal.removedBy !== pc.id) return false;
+  }
+  return true;
+}
+
+function prune(state: LinkState): void {
+  for (let count = -1; count !== state.added.length; ) {
+    count = state.added.length;
+    state.added = state.added.filter((pc) => entryCounts(state, pc));
+  }
+  if (state.ownEntry && !entryCounts(state, { ...state.ownEntry, id: state.ownId }))
+    state.ownEntry = undefined;
+}
 
 /**
  * The PCs linked with this one. An entry counts only while this PC or a listed
@@ -78,8 +121,8 @@ export class PcList {
       if (draft.kind !== 'computer') throw new Error('Only a computer can remove PCs.');
       if (!isListed(draft, id)) throw new Error('This PC is not on the list.');
       for (const [index, pc] of draft.added.entries()) {
-        if (pc.addedBy !== id) continue;
-        draft.added[index] = await this.signAdded({ ...pc, removerOf: undefined });
+        if (pc.id === id || (pc.addedBy !== id && !pc.via?.includes(id))) continue;
+        draft.added[index] = await this.signAdded({ ...pc, via: undefined });
         kept.push(pc.name);
       }
       await this.applyRemoval(draft, await this.signRemoved(id, Date.now()));
@@ -102,19 +145,23 @@ export class PcList {
       for (let changed = true; changed; ) {
         changed = false;
         for (const entry of removed) {
-          if (removalOf(draft, entry.id) || !mayVouch(draft, entry.removedBy)) continue;
+          if (!mayVouch(draft, entry.removedBy)) continue;
+          const existing = removalOf(draft, entry.id);
+          if (existing) {
+            const existingTainted =
+              existing.removedBy !== draft.ownId &&
+              cameThrough(draft, existing.removedBy, entry.id);
+            const entryTainted = cameThrough(draft, entry.removedBy, entry.id);
+            if (!existingTainted || entryTainted) continue;
+          }
           await this.applyRemoval(draft, entry);
           changed = true;
         }
         for (const pc of added) {
-          if (isListed(draft, pc.id) || removalOf(draft, pc.id) || !mayVouch(draft, pc.addedBy))
-            continue;
-          // Once this PC knows the removal from someone else, an accomplice of the
-          // removed PC can't stay by claiming that it was the one who removed it.
-          const claimed = pc.removerOf && removalOf(draft, pc.removerOf);
-          if (claimed && claimed.removedBy !== pc.id) continue;
+          if (isListed(draft, pc.id) || !entryCounts(draft, pc)) continue;
           if (pc.id !== draft.ownId) draft.added.push(pc);
-          else if (draft.ownEntry && mayVouch(draft, draft.ownEntry.addedBy)) continue;
+          else if (draft.ownEntry && entryCounts(draft, { ...draft.ownEntry, id: draft.ownId }))
+            continue;
           else draft.ownEntry = pc;
           changed = true;
         }
@@ -130,17 +177,23 @@ export class PcList {
 
   private async applyRemoval(draft: LinkState, entry: RemovedPc): Promise<void> {
     const remover = draft.added.find((pc) => pc.id === entry.removedBy);
-    draft.removed.push(entry);
+    const removerVia = remover ? lineage(draft, remover) : [];
+    const existing = draft.removed.findIndex((pc) => pc.id === entry.id);
+    if (existing >= 0) draft.removed[existing] = entry;
+    else draft.removed.push(entry);
     draft.mayNotControl = draft.mayNotControl.filter((id) => id !== entry.id);
     draft.added = draft.added.filter((pc) => pc.id !== entry.id);
     for (let count = -1; count !== draft.added.length; ) {
       count = draft.added.length;
-      draft.added = draft.added.filter((pc) => pc === remover || mayVouch(draft, pc.addedBy));
+      draft.added = draft.added.filter((pc) => pc === remover || entryCounts(draft, pc));
     }
-    // The remover may itself have been added by the PC it removes. It was trusted
-    // until now, so this PC vouches for it from here on.
-    if (remover && !mayVouch(draft, remover.addedBy))
-      Object.assign(remover, await this.signAdded({ ...remover, removerOf: entry.id }));
+    // The remover may itself have come through the PC it removes. It was trusted
+    // until now, so this PC vouches for it with everyone it came through.
+    if (remover && !entryCounts(draft, remover)) {
+      const via = removerVia.includes(entry.id) ? removerVia : [...removerVia, entry.id];
+      if (via.length <= MAX_VIA) Object.assign(remover, await this.signAdded({ ...remover, via }));
+    }
+    prune(draft);
     // What a removed computer had removed stays removed, now in this PC's name.
     for (const [index, old] of draft.removed.entries())
       if (!mayVouch(draft, old.removedBy))

@@ -32,8 +32,8 @@ export const addedPcSchema = z.object({
   kind: pcKindSchema,
   addedAt: z.number().int(),
   addedBy: pcIdSchema,
-  /** Set when `addedBy` vouches for this PC only because it removed that one. */
-  removerOf: pcIdSchema.optional(),
+  /** Computers this PC came through, oldest first, since a user's computer last signed it anew. */
+  via: z.array(pcIdSchema).max(64).optional(),
   signature: signatureSchema,
 });
 export type AddedPc = z.infer<typeof addedPcSchema>;
