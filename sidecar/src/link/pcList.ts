@@ -1,15 +1,21 @@
+import { MAX_LIST_ADDED, MAX_LIST_REMOVED, MAX_VIA } from '@droidex/protocol/wire';
 import type { AddedPc, PcKind, RemovedPc, SignedList } from '@droidex/protocol/wire';
 import { fingerprint, signIdentity, verifyIdentity } from '../../../packages/remote/src/index.js';
 import type { LinkState, LinkStore } from './linkStore.js';
 
 export type ListedPc = LinkState['added'][number];
 
-const MAX_VIA = 64;
+const MAX_ADDED_PER_SIGNER = 32;
+const MAX_REMOVED_PER_SIGNER = 200;
 
 const addText = (id: string, pc: Omit<AddedPc, 'key' | 'signature'>) =>
   `droidex-link:add:1|${JSON.stringify([id, pc.name, pc.kind, pc.addedAt, pc.addedBy, pc.via?.length ? pc.via : null])}`;
 const removeText = (pc: Omit<RemovedPc, 'signature'>) =>
-  `droidex-link:remove:1|${JSON.stringify([pc.id, pc.removedAt, pc.removedBy])}`;
+  `droidex-link:remove:1|${JSON.stringify(
+    pc.via?.length
+      ? [pc.id, pc.removedAt, pc.removedBy, pc.via]
+      : [pc.id, pc.removedAt, pc.removedBy],
+  )}`;
 
 const isListed = (state: LinkState, id: string) => state.added.some((pc) => pc.id === id);
 const removalOf = (state: LinkState, id: string) => state.removed.find((pc) => pc.id === id);
@@ -58,6 +64,24 @@ function prune(state: LinkState): void {
     state.ownEntry = undefined;
 }
 
+const removedBucket = (entry: RemovedPc) => `${entry.removedBy}:${entry.via?.length ? 'r' : 'd'}`;
+
+function canAcceptAdded(state: LinkState, pc: ListedPc): boolean {
+  if (pc.id === state.ownId) return true;
+  if (state.added.length >= MAX_LIST_ADDED) return false;
+  if (pc.addedBy === state.ownId) return true;
+  return state.added.filter((p) => p.addedBy === pc.addedBy).length < MAX_ADDED_PER_SIGNER;
+}
+
+function canAcceptRemoved(state: LinkState, entry: RemovedPc): boolean {
+  // Removing a PC currently on the list always gets through.
+  if (isListed(state, entry.id)) return true;
+  const bucket = removedBucket(entry);
+  if (state.removed.filter((r) => removedBucket(r) === bucket).length >= MAX_REMOVED_PER_SIGNER)
+    return false;
+  return state.removed.length < MAX_LIST_REMOVED;
+}
+
 /**
  * The PCs linked with this one. An entry counts only while this PC or a listed
  * computer vouches for it with a signature, and a removed key never comes back.
@@ -96,6 +120,8 @@ export class PcList {
       if (draft.kind !== 'computer') throw new Error('Only a computer can add PCs.');
       if (removalOf(draft, id)) throw new Error('This PC was removed. It has to join again.');
       if (isListed(draft, id)) return;
+      if (draft.added.length >= MAX_LIST_ADDED)
+        throw new Error('The list of PCs is full. Remove a PC before adding another.');
       const name = freeName(pc.name, draft);
       draft.added.push(await this.signAdded({ ...pc, id, name, addedAt: Date.now() }));
     });
@@ -144,7 +170,12 @@ export class PcList {
       // One entry can make the next one count, in any order, so go on until nothing changes.
       for (let changed = true; changed; ) {
         changed = false;
-        for (const entry of removed) {
+        // Removals of listed PCs go first so filled room never blocks kicking out an active PC.
+        const ordered = [
+          ...removed.filter((entry) => isListed(draft, entry.id)),
+          ...removed.filter((entry) => !isListed(draft, entry.id)),
+        ];
+        for (const entry of ordered) {
           if (!mayVouch(draft, entry.removedBy)) continue;
           const existing = removalOf(draft, entry.id);
           if (existing) {
@@ -153,12 +184,13 @@ export class PcList {
               cameThrough(draft, existing.removedBy, entry.id);
             const entryTainted = cameThrough(draft, entry.removedBy, entry.id);
             if (!existingTainted || entryTainted) continue;
-          }
+          } else if (!canAcceptRemoved(draft, entry)) continue;
           await this.applyRemoval(draft, entry);
           changed = true;
         }
         for (const pc of added) {
-          if (isListed(draft, pc.id) || !entryCounts(draft, pc)) continue;
+          if (isListed(draft, pc.id) || !entryCounts(draft, pc) || !canAcceptAdded(draft, pc))
+            continue;
           if (pc.id !== draft.ownId) draft.added.push(pc);
           else if (draft.ownEntry && entryCounts(draft, { ...draft.ownEntry, id: draft.ownId }))
             continue;
@@ -176,11 +208,22 @@ export class PcList {
   }
 
   private async applyRemoval(draft: LinkState, entry: RemovedPc): Promise<void> {
+    const before: LinkState = { ...draft, added: [...draft.added] };
     const remover = draft.added.find((pc) => pc.id === entry.removedBy);
-    const removerVia = remover ? lineage(draft, remover) : [];
+    const removerVia = remover ? lineage(before, remover) : [];
     const existing = draft.removed.findIndex((pc) => pc.id === entry.id);
     if (existing >= 0) draft.removed[existing] = entry;
-    else draft.removed.push(entry);
+    else {
+      const bucket = removedBucket(entry);
+      if (
+        draft.removed.filter((r) => removedBucket(r) === bucket).length >= MAX_REMOVED_PER_SIGNER
+      ) {
+        const drop = draft.removed.findIndex((r) => removedBucket(r) === bucket);
+        if (drop >= 0) draft.removed.splice(drop, 1);
+      }
+      if (draft.removed.length >= MAX_LIST_REMOVED) draft.removed.shift();
+      draft.removed.push(entry);
+    }
     draft.mayNotControl = draft.mayNotControl.filter((id) => id !== entry.id);
     draft.added = draft.added.filter((pc) => pc.id !== entry.id);
     for (let count = -1; count !== draft.added.length; ) {
@@ -194,18 +237,45 @@ export class PcList {
       if (via.length <= MAX_VIA) Object.assign(remover, await this.signAdded({ ...remover, via }));
     }
     prune(draft);
-    // What a removed computer had removed stays removed, now in this PC's name.
-    for (const [index, old] of draft.removed.entries())
-      if (!mayVouch(draft, old.removedBy))
-        draft.removed[index] = await this.signRemoved(old.id, old.removedAt);
+    // What a removed computer had removed stays removed, carrying through whom it came.
+    const nextRemoved: RemovedPc[] = [];
+    for (const old of draft.removed) {
+      if (mayVouch(draft, old.removedBy)) {
+        nextRemoved.push(old);
+        continue;
+      }
+      const signer = before.added.find((p) => p.id === old.removedBy);
+      const chain = signer ? [...lineage(before, signer), signer.id] : [old.removedBy];
+      const via = [...new Set([...(old.via ?? []), ...chain])].filter(
+        (id) => id !== draft.ownId && id !== old.id,
+      );
+      if (via.length <= MAX_VIA)
+        nextRemoved.push(await this.signRemoved(old.id, old.removedAt, via));
+    }
+    // Keep own re-signed removals within this PC's re-signed room.
+    const ownResigned = `${draft.ownId}:r`;
+    let excess =
+      nextRemoved.filter((r) => removedBucket(r) === ownResigned).length - MAX_REMOVED_PER_SIGNER;
+    draft.removed = nextRemoved.filter((r) => {
+      if (excess > 0 && removedBucket(r) === ownResigned) {
+        excess--;
+        return false;
+      }
+      return true;
+    });
   }
 
   private async signAdded(pc: Omit<ListedPc, 'addedBy' | 'signature'>): Promise<ListedPc> {
     const entry = { ...pc, addedBy: this.store.identity.id };
     return { ...entry, signature: await this.sign(addText(pc.id, entry)) };
   }
-  private async signRemoved(id: string, removedAt: number): Promise<RemovedPc> {
-    const entry = { id, removedAt, removedBy: this.store.identity.id };
+  private async signRemoved(id: string, removedAt: number, via?: string[]): Promise<RemovedPc> {
+    const entry: Omit<RemovedPc, 'signature'> = {
+      id,
+      removedAt,
+      removedBy: this.store.identity.id,
+      ...(via?.length ? { via } : {}),
+    };
     return { ...entry, signature: await this.sign(removeText(entry)) };
   }
   private sign(text: string): Promise<string> {
@@ -214,9 +284,18 @@ export class PcList {
 
   /** The entries with a true signature of the PC they name. Whether that one counts is still open. */
   private async verified(list: SignedList): Promise<{ added: ListedPc[]; removed: RemovedPc[] }> {
+    const state = this.store.state;
+    const knownSigs = new Set([
+      ...state.added.map((pc) => pc.signature),
+      ...state.removed.map((r) => r.signature),
+      ...(state.ownEntry ? [state.ownEntry.signature] : []),
+    ]);
     const added = await Promise.all(
-      list.added.map(async (pc) => ({ ...pc, id: await fingerprint(pc.key) })),
+      list.added
+        .filter((pc) => !knownSigs.has(pc.signature))
+        .map(async (pc) => ({ ...pc, id: await fingerprint(pc.key) })),
     );
+    const removed = list.removed.filter((r) => !knownSigs.has(r.signature));
     const { id, publicKey } = this.store.identity;
     const keys = new Map([...added, ...this.pcs].map((pc) => [pc.id, pc.key]));
     keys.set(id, publicKey);
@@ -231,9 +310,7 @@ export class PcList {
     };
     return {
       added: await filter(added, (pc) => isSigned(pc.addedBy, addText(pc.id, pc), pc.signature)),
-      removed: await filter(list.removed, (pc) =>
-        isSigned(pc.removedBy, removeText(pc), pc.signature),
-      ),
+      removed: await filter(removed, (pc) => isSigned(pc.removedBy, removeText(pc), pc.signature)),
     };
   }
 }
