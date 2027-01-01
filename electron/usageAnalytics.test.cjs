@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { mkdtemp, readFile, readdir, rm, writeFile } = require('node:fs/promises');
+const fs = require('node:fs/promises');
+const { mkdtemp, readFile, readdir, rm, writeFile } = fs;
 const os = require('node:os');
 const path = require('node:path');
 const { createAnonymousIdentity } = require('./anonymousIdentity.cjs');
@@ -18,6 +19,7 @@ async function installation(t) {
     const app = { getPath: () => userData, getVersion: () => '1.8.0' };
     const identity = createAnonymousIdentity({
       app,
+      fs: overrides.fs,
       now: () => clock.now,
       logError: assert.ifError,
     });
@@ -116,15 +118,30 @@ test('an installation that already counts keeps its id as the user id', async (t
       lastActiveDay: '2026-12-24',
     }),
   );
-  await launch().reportActive();
+  // A read that fails for a moment must not replace the ID.
+  let canRead = false;
+  const analytics = launch({
+    fs: {
+      ...fs,
+      readFile: async (file, encoding) => {
+        if (!canRead && file.endsWith('usage-analytics.json'))
+          throw Object.assign(new Error('too many open files'), { code: 'EMFILE' });
+        return readFile(file, encoding);
+      },
+    },
+  });
+  await analytics.reportActive();
+  assert.equal(sent.length, 0);
+  canRead = true;
+  await analytics.reportActive();
   assert.equal(sent[0].distinct_id, installationId);
   assert.equal(sent[0].properties.new_install, false);
   const pcId = sent[0].properties.pc_id;
   assert.equal((await launch().identity.stored()).pcId, pcId);
 });
 
-test('an id that counting deleted never reaches Sentry, not even from its queue', async (t) => {
-  const { launch } = await installation(t);
+test('an id that counting deleted never reaches Sentry and cannot be linked to the next', async (t) => {
+  const { clock, launch } = await installation(t);
   const { app, identity, setEnabled } = launch();
   const delivered = [];
   let transport;
@@ -150,12 +167,22 @@ test('an id that counting deleted never reaches Sentry, not even from its queue'
     {},
     [[{ type: 'event' }, { user: { id: counted.installationId }, tags: { pc_id: counted.pcId } }]],
   ];
+  const session = (sid) => [{}, [[{ type: 'session' }, { sid, started: clock.now.toISOString() }]]];
+  const begun = session('begun');
+  await transport.send(begun);
+  assert.equal(delivered.pop()[1][0][1].did, counted.installationId);
+  clock.now = new Date(clock.now.getTime() + 1000);
   await setEnabled(false);
   await transport.send(queued());
   const { installationId, pcId } = await identity.stored();
   assert.notEqual(installationId, counted.installationId);
   assert.notEqual(pcId, counted.pcId);
   assert.deepEqual(delivered[0][1][0][1], { user: { id: installationId }, tags: { pc_id: pcId } });
+  // The same session again would carry its `sid` from the old ID to the new one.
+  await transport.send(begun);
+  assert.equal(delivered.length, 1);
+  await transport.send(session('next'));
+  assert.equal(delivered.pop()[1][0][1].did, installationId);
 
   await diagnostics.setAutomaticDiagnosticsEnabled(false);
   await assert.rejects(transport.send(queued()), /diagnostics are off/);

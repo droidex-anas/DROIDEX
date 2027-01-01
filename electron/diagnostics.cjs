@@ -75,7 +75,8 @@ function createDiagnostics(options) {
           // Sentry keeps it on disk and tries again once diagnostics are on.
           if (!(await automaticDiagnosticsPreference()).enabled)
             throw new Error('Automatic diagnostics are off.');
-          const { installationId: userId, pcId } = await options.identity.current();
+          const { installationId: userId, pcId, createdAt } = await options.identity.current();
+          if (isSessionFromBefore(envelope, createdAt)) return {};
           identifyEnvelope(envelope, userId, pcId);
           const response = await transport.send(envelope);
           if (response.statusCode < 400) {
@@ -206,6 +207,13 @@ function createDiagnostics(options) {
     automaticDiagnosticsPreference,
     setAutomaticDiagnosticsEnabled,
   };
+}
+
+// A session from before this user ID may have gone out under the last one. Its
+// `sid` would connect the two, also when a later run reports it as crashed.
+function isSessionFromBefore(envelope, createdAt) {
+  const [[{ type }, payload]] = envelope[1];
+  return type === 'session' && payload.started < createdAt;
 }
 
 function identifyEnvelope(envelope, userId, pcId) {

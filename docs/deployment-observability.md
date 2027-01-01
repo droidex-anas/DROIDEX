@@ -186,8 +186,8 @@ entered details for retry.
 
 Manual reports use an explicit payload allowlist. They contain the details and
 category selected by the user, the report ID, the
-[user ID and PC ID](#identity-and-privacy), app version, macOS version, CPU architecture,
-Electron/Chromium/Node versions, and packaged status. DROIDEX does not attach
+[user ID and PC ID](#identity-and-privacy) or an ID made for that one report,
+app version, macOS version, CPU architecture, Electron/Chromium/Node versions, and packaged status. DROIDEX does not attach
 chats, prompts, project files or paths, browser content or history, logs,
 environment variables, API keys, GitHub credentials, network requests, or
 breadcrumbs to manual reports. The UI states this boundary before submission.
@@ -219,7 +219,8 @@ readiness. Disabling closes the Sentry client and deletes the stored IDs,
 unless counting is on and still uses them. Explicit `/bug` and `/feedback`
 submissions remain available because they are sent only after the user reviews
 the manual-report boundary and chooses Submit; while automatic diagnostics are
-disabled, each report uses a report-scoped ID that is not persisted locally.
+disabled, even with counting on, each report uses an ID made for that one report
+and not stored.
 
 Sentry is operational observability, not product analytics. DROIDEX does not use
 Sentry messages as analytics events and does not track clicks, prompts, commands,
@@ -272,7 +273,7 @@ derived from hardware, a username, an account or a network address.
 | ID | Stands for | PostHog | Sentry |
 | --- | --- | --- | --- |
 | User ID (`installationId` in the file, its name from older versions) | A person: linked PCs share it, so they count once | `distinct_id` | `user.id`, session `did` |
-| PC ID | One PC | `pc_id` | `pc_id` tag |
+| PC ID | One PC | `pc_id` | `pc_id` tag on crash events and bug reports, not on sessions |
 
 A person whose PCs are not linked still counts once per PC. `linked_pcs` is how
 many other PCs this one is linked with. The user ID opens nothing and must never
@@ -286,15 +287,17 @@ Project > Privacy > Discard client IP data**.
 
 `Settings > Privacy & diagnostics > Anonymous usage analytics` is on by default
 and separate from the crash report switch. Turning it off stops a report that is
-on its way and deletes both IDs and what was recorded under them. `DROIDEX_DISABLE_USAGE_ANALYTICS=1` does
+on its way and deletes both IDs and what was recorded under them. `DROIDEX_DISABLE_USAGE_ANALYTICS=1`
 stops counting for one launch without deleting anything.
 
 The two switches stay independent, under one rule: **turning counting off deletes
 the IDs, and crash reports, if they are on, go on with new ones.** So an ID that
-was counted is never sent again. Turning crash reports off deletes the IDs only
+was counted is never sent again. An app session that began before the user ID
+changed is not reported after it, because its session ID would connect the two. Turning crash reports off deletes the IDs only
 when counting is off too, because counting a person anew for that would count them
-twice. Sentry gets the stored IDs only while crash reports are on; a report sent
-while they are off uses an ID made for that report and not stored.
+twice. Sentry gets the stored IDs only while crash reports are on. A bug report
+sent while crash reports are off uses an ID made for that one report and not
+stored, and carries no PC ID. That holds while counting is on too.
 
 ### Release configuration
 

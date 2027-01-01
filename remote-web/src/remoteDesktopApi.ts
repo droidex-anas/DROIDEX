@@ -192,6 +192,8 @@ export function createRemoteDesktopApi(
     getHardwareAcceleration: laptopOnly('Hardware acceleration'),
     setHardwareAcceleration: laptopOnly('Hardware acceleration'),
     submitFeedbackReport: laptopOnly('Sending feedback'),
+    getAnonymousIdentity: laptopOnly('Your anonymous identity'),
+    renewAnonymousIdentity: laptopOnly('Your anonymous identity'),
 
     nativeBrowserReserve: laptopOnly('The built-in browser'),
     nativeBrowserRelease: () => Promise.resolve(),

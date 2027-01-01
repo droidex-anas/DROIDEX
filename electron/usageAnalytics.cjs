@@ -83,13 +83,12 @@ function createUsageAnalytics({
     const record = await identity.current();
     if (record.lastActiveDay !== day) {
       const content = await post(record);
-      const at = now().toISOString();
       await identity.change((latest) => ({
         ...latest,
-        firstLaunchReportedAt: latest.firstLaunchReportedAt ?? at,
+        firstLaunchReportedAt: latest.firstLaunchReportedAt ?? now().toISOString(),
         lastActiveDay: day,
-        sent: { ...latest.sent, appActive: { at, content } },
       }));
+      await identity.recordSent('appActive', record.installationId, content);
     }
     reportedDay = day;
   }

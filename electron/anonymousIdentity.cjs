@@ -54,13 +54,23 @@ function createAnonymousIdentity({
     let saved;
     try {
       saved = JSON.parse(await fileSystem.readFile(userDataFile(FILENAME), 'utf8'));
-    } catch {
-      // A missing or malformed record counts as none.
+    } catch (error) {
+      // Only a missing or malformed record counts as none. After any other failure
+      // the IDs may still be there, and new ones must not replace them.
+      if (error?.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
     }
     if (saved?.version !== 1 || !UUID_PATTERN.test(saved.installationId)) return (record = null);
     linkedPcCount = saved.linkedPcCount ?? linkedPcCount;
     return saved.pcId ? (record = saved) : save({ ...saved, pcId: crypto.randomUUID() });
   }
+
+  /** A record under another user ID: nothing was sent under it, and it starts now. */
+  const withUserId = (before, userId) => ({
+    ...before,
+    installationId: userId,
+    createdAt: now().toISOString(),
+    sent: undefined,
+  });
 
   function create(userId = crypto.randomUUID()) {
     return save({
@@ -107,7 +117,7 @@ function createAnonymousIdentity({
       if (before?.installationId === userId) return;
       // The user was counted before, on the other PC.
       hadEarlierRun = true;
-      if (before) await save({ ...before, installationId: userId, origin: 'existing_install' });
+      if (before) await save({ ...withUserId(before, userId), origin: 'existing_install' });
       else await create(userId);
     });
   }
@@ -118,8 +128,7 @@ function createAnonymousIdentity({
    */
   const renew = () =>
     change((before) => ({
-      ...before,
-      installationId: crypto.randomUUID(),
+      ...withUserId(before, crypto.randomUUID()),
       pcId: crypto.randomUUID(),
     }));
 

@@ -64,8 +64,6 @@ export const REMOTE_DESKTOP_METHODS = [
   'getProfileUsage',
   'getUsageAnalytics',
   'setUsageAnalytics',
-  'getAnonymousIdentity',
-  'renewAnonymousIdentity',
   'setApiKey',
   'terminalCreate',
   'terminalResize',
