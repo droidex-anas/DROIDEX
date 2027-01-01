@@ -1,7 +1,8 @@
 import { pcNameSchema } from '@droidex/protocol/wire';
 import type { LinkGreeting, PcKind, RemovedPc } from '@droidex/protocol/wire';
 import { signIdentity } from '../../../packages/remote/src/index.js';
-import type { RunHandlers } from '../runs/runLink.js';
+import { errMsg } from '../errors.js';
+import type { RunHost } from '../runs/runHost.js';
 import { dialPc, Unreachable } from './dialPc.js';
 import { IncomingLinks, type ProvenCaller } from './incomingLinks.js';
 import { JoinLinks, readJoinLink, Refused } from './joinLink.js';
@@ -29,7 +30,7 @@ interface Options {
   relayUrl: string;
   name: string;
   /** What this PC does when another one asks it to run something. */
-  runs?: RunHandlers;
+  runs?: RunHost;
   user?: Pick<LinkedUser, 'sync'>;
   /** The list, who waits for Allow or an open link changed. */
   onChange?: () => void;
@@ -45,22 +46,26 @@ export class MyPcs {
   private readonly links = new Set<PcLink>();
   private readonly dialling = new Map<string, Promise<PcLink>>();
   private readonly stopping = new AbortController();
+  private mayRun: string[];
 
   private constructor(
     private readonly relayUrl: string,
     readonly name: string,
     private readonly store: LinkStore,
     private readonly onChange: () => void,
-    answering: Pick<Options, 'runs' | 'user'>,
+    private readonly runs: RunHost | undefined,
+    user: Options['user'],
   ) {
     this.list = new PcList(store);
     this.list.onChange = () => {
       this.dropUnlisted();
+      this.endRefusedRuns();
       this.onChange();
     };
+    this.mayRun = this.whoMayRun();
     this.joinLinks = new JoinLinks(this.list, name);
     this.desk = new CallDesk(
-      { ...answering, list: this.list, stopped: this.stopping.signal },
+      { user, list: this.list, runs: runs?.handlers, stopped: this.stopping.signal },
       name,
     );
     this.incoming = new IncomingLinks(store, {
@@ -77,7 +82,7 @@ export class MyPcs {
     storage: LinkStorage,
   ): Promise<MyPcs> {
     const store = await LinkStore.open(storage);
-    const pcs = new MyPcs(relayUrl, pcNameSchema.parse(name), store, onChange, { runs, user });
+    const pcs = new MyPcs(relayUrl, pcNameSchema.parse(name), store, onChange, runs, user);
     // A PC without links needs no line to the relay.
     if (pcs.list.pcs.length > 0) pcs.incoming.start();
     return pcs;
@@ -313,6 +318,21 @@ export class MyPcs {
       const reason = `This PC is no longer on ${this.name}’s list.`;
       void link.refuse({ type: 'refused', reason, removal });
     }
+  }
+
+  /** Ends what a PC still runs here when it was removed or may no longer control this one. */
+  private endRefusedRuns(): void {
+    const before = this.mayRun;
+    this.mayRun = this.whoMayRun();
+    for (const id of before)
+      if (!this.mayRun.includes(id))
+        this.runs?.endRunsOf(id).catch((error: unknown) => {
+          console.error('The runs of a PC could not be ended:', errMsg(error));
+        });
+  }
+
+  private whoMayRun(): string[] {
+    return this.list.pcs.map(({ id }) => id).filter((id) => this.list.mayControl(id));
   }
 
   private dial(

@@ -128,7 +128,9 @@ async function goThrough(
   );
   steps.report('and with its output', failing.includes('failed on vm'), failing);
 
+  const endsOnMac = await startLongRun(folder, project, 'mac');
   await works('mac turns linux’s control off', ['mac', 'control', 'linux off']);
+  steps.report('which ends what linux still ran on mac', await endsOnMac());
   await refused('linux can’t control mac now', ['linux', 'ping', 'mac'], 'may not control');
   await works(
     'nor run a command there, and hears why',
@@ -150,7 +152,9 @@ async function goThrough(
   await works('started again without a link, vm goes on', ['vm', 'serve'], 'vm is ready for');
   await soonSays('mac reaches it', ['mac', 'ping', 'vm'], answers);
 
+  const endsOnVm = await startLongRun(folder, project, 'vm');
   await works('mac removes linux', ['mac', 'remove', 'linux'], 'is removed');
+  steps.report('which ends what linux still ran on vm', await endsOnVm());
   await refused('linux can’t reach mac any more', ['linux', 'ping', 'mac'], 'removed');
   await refused('vm refuses linux too', ['linux', 'ping', 'vm'], 'removed');
   await user.afterRemoval();
@@ -327,4 +331,23 @@ async function dialAs(
     answer: ({ id }) => Promise.resolve({ type: 'answer', id, ok: true, value: null }),
     refused: () => undefined,
   });
+}
+
+/** Lets linux run something on a PC that goes on for long, and returns whether it ends. */
+async function startLongRun(
+  folder: string,
+  project: string,
+  pc: string,
+): Promise<() => Promise<boolean>> {
+  const ticks = join(folder, `${pc}.ticks`);
+  const command = `while true; do echo >> ${ticks}; sleep 0.1; done`;
+  void ask(folder, 'linux', 'run', `${pc} ${project} ${command}`);
+  const count = () => (existsSync(ticks) ? statSync(ticks).size : 0);
+  if (!(await soon(() => count() > 0))) throw new Error(`The long run did not start on ${pc}.`);
+  return () =>
+    soon(async () => {
+      const before = count();
+      await delay(500);
+      return count() === before;
+    });
 }

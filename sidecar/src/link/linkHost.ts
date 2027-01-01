@@ -4,7 +4,8 @@ import type { PcKind, YourPcs, YourPcsAnswers, YourPcsRequest } from '@droidex/p
 import { asError, errMsg } from '../errors.js';
 import type { DesktopLinkKeyStore } from '../linkKeyStore.js';
 import { RunError } from '../runs/git.js';
-import type { LinkedPcs, RunHandlers, RunMethod } from '../runs/runLink.js';
+import type { RunHost } from '../runs/runHost.js';
+import type { LinkedPcs, RunMethod } from '../runs/runLink.js';
 import { Unreachable } from './dialPc.js';
 import { Refused } from './joinLink.js';
 import type { linkFile } from './linkFile.js';
@@ -25,7 +26,7 @@ interface Options {
   file: ReturnType<typeof linkFile>;
   onChange: (state: YourPcs) => void;
   user: LinkedUser;
-  runs?: RunHandlers;
+  runs?: RunHost;
 }
 
 /**
@@ -86,7 +87,6 @@ export class LinkHost implements LinkedPcs {
         return this.linked.remove(request.id);
       case 'control':
         await this.linked.list.setMayControl(request.id, request.allowed);
-        this.changed();
         return null;
       case 'ping': {
         const startedAt = performance.now();

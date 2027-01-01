@@ -123,7 +123,7 @@ export class PcList {
   }
 
   async setMayControl(id: string, allowed: boolean): Promise<void> {
-    await this.store.change((draft) => {
+    await this.edit((draft) => {
       const pc = draft.added.find((item) => item.id === id);
       if (pc?.kind !== 'computer')
         throw new Error('Only a computer on the list can control this one. A worker never can.');
@@ -219,7 +219,7 @@ export class PcList {
     });
   }
 
-  private async edit(change: (draft: LinkState) => Promise<void>): Promise<void> {
+  private async edit(change: (draft: LinkState) => void | Promise<void>): Promise<void> {
     const before = this.store.state;
     await this.store.change(change);
     if (this.store.state !== before) this.onChange();

@@ -62,7 +62,7 @@ async function serve(link: string | undefined): Promise<void> {
     {
       name,
       relayUrl: linkRelayUrl(),
-      runs: runHost.handlers,
+      runs: runHost,
       onChange: () => {
         if (pcs.isRemoved && !isStopping) end(`${name} was removed on your computer. ${MAKE_LINK}`);
       },

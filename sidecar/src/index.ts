@@ -305,7 +305,7 @@ const link = new LinkHost({
   user: createDesktopLinkedUser(),
   file: linkFile(join(linkFolder, 'list.json')),
   onChange: pushToWindow,
-  runs: runHost.handlers,
+  runs: runHost,
 });
 manager = new SessionManager(
   (event) => {
