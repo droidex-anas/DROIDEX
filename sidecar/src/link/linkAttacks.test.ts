@@ -203,7 +203,14 @@ test('a PC removed while it was off hears of it later', { timeout: 5000 }, async
   await old.remove(off.id);
   old.stop();
   await open(t, 'mac', keys);
-  await (await open(t, 'other')).invite('worker'); // By then mac is on the relay, if it goes there.
+  // Once mac turns a stranger away, it is on the relay.
+  const stranger = await LinkStore.open(memory());
+  const { id } = (await LinkStore.open(keys)).identity;
+  let isOn = false;
+  while (!isOn && !t.signal.aborted)
+    await dialAs(stranger, id).catch((error: unknown) => {
+      isOn = /not on the list/.test(String(error));
+    });
   const vm = await open(t, 'vm', off.storage);
   await until(vm, () => vm.isRemoved);
 });
