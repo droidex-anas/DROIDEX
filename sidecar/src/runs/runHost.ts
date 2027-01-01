@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { appendFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import type { z } from 'zod';
 import { errMsg } from '../errors.js';
 import { RunError, isNoSpaceError, noSpaceError } from './git.js';
 import {
@@ -15,17 +16,14 @@ import {
   MAX_BUNDLE_BYTES,
   NO_RESULT,
   RUN_CALLS,
-  RUN_METHODS,
   fileSize,
   keyedQueue,
   parseRunCall,
   readPart,
   type HostRun,
-  type RunAnswer,
   type RunCall,
   type RunHandler,
   type RunHandlers,
-  type RunInput,
   type RunResult,
   type RunState,
 } from './runLink.js';
@@ -50,24 +48,16 @@ export interface RunHost {
   close(): Promise<void>;
 }
 
-type Queued = RunInput<'start'> & { key: string };
-type Answers = {
-  [C in RunCall]: (key: string, input: RunInput<C>, signal: AbortSignal) => Promise<RunAnswer<C>>;
-};
+type Probe = z.infer<typeof RUN_CALLS.probe.input>;
+type Queued = z.infer<typeof RUN_CALLS.start.input> & { key: string };
 
 const clip = (text: string) => text.slice(-MAX_ERROR_CHARS);
 
 /** The asked PC: takes in projects and runs one command at a time, in order, each at most once. */
-export function createRunHost({
-  copiesDir,
-  runsDir,
+export function createRunHost(
+  { copiesDir, runsDir }: { copiesDir: string; runsDir: string },
   runLimitMs = RUN_LIMIT_MS,
-}: {
-  copiesDir: string;
-  runsDir: string;
-  /** Tests make it short. */
-  runLimitMs?: number;
-}): RunHost {
+): RunHost {
   const folders = new RunFolders(runsDir);
   const inOrder = keyedQueue();
   const queue: Queued[] = [];
@@ -77,10 +67,7 @@ export function createRunHost({
   const closing = new AbortController();
   let active: { key: string; abort: AbortController; done: Promise<void> } | undefined;
 
-  const stateOf = (key: string): RunState => ({
-    status: folders.get(key)?.status ?? 'not found',
-    position: queue.findIndex((run) => run.key === key) + 1,
-  });
+  const stateOf = (key: string): RunState => ({ status: folders.get(key)?.status ?? 'not found' });
 
   const tidy = () => {
     folders.prune().catch((error: unknown) => {
@@ -99,7 +86,7 @@ export function createRunHost({
       const from = Math.max(0, (await fileSize(output)) - TAIL_BYTES);
       const tail = (await readPart(output, from, TAIL_BYTES)).toString('utf8');
       const result = { ...NO_RESULT, tail, error: RESTARTED };
-      await folders.end(key, { status: 'failed', savedAt: Date.now(), result });
+      await folders.keep(key, { status: 'failed', savedAt: Date.now(), result });
     }
     tidy();
   };
@@ -107,7 +94,7 @@ export function createRunHost({
   const recovered = recover();
 
   /** Brings the project copy up to date from GitHub, for at most two minutes. */
-  const fetchBase = async (project: RunInput<'probe'>) => {
+  const fetchBase = async (project: Probe) => {
     const tooLong = AbortSignal.timeout(FETCH_LIMIT_MS);
     const signal = AbortSignal.any([closing.signal, tooLong]);
     try {
@@ -118,7 +105,7 @@ export function createRunHost({
     }
   };
 
-  const runOnce = async (run: Queued, abort: AbortController): Promise<HostRun> => {
+  const carryOut = async (run: Queued, abort: AbortController) => {
     const startedAt = Date.now();
     const limit = setTimeout(() => {
       abort.abort('limit');
@@ -149,11 +136,7 @@ export function createRunHost({
         signal: abort.signal,
         onStart: (pid) => {
           const process = { pid, startedAt: Date.now() };
-          folders
-            .save(run.key, { status: 'running', savedAt: Date.now(), process })
-            .catch((error: unknown) => {
-              console.error('A running command could not be noted:', errMsg(error));
-            });
+          void folders.keep(run.key, { status: 'running', savedAt: Date.now(), process });
         },
       });
       const failedInstalls = installErrors
@@ -175,13 +158,8 @@ export function createRunHost({
       result.error = { stop: undefined, limit: OVER_LIMIT, quit: RESTARTED }[reason];
     }
     result.durationMs ||= Date.now() - startedAt;
-    return { status, savedAt: Date.now(), result };
-  };
-
-  const carryOut = async (run: Queued, abort: AbortController) => {
-    const ended = await runOnce(run, abort);
     await rm(folders.file(run.key, 'bundle'), { force: true }).catch(() => undefined);
-    await folders.end(run.key, ended);
+    await folders.keep(run.key, { status, savedAt: Date.now(), result });
     changes.emit(run.key);
     active = undefined;
     startNext();
@@ -193,94 +171,34 @@ export function createRunHost({
     if (!run) return;
     const abort = new AbortController();
     active = { key: run.key, abort, done: carryOut(run, abort) };
-    for (const { key } of queue) changes.emit(key);
   };
 
   const stop = (key: string): Promise<RunState> =>
     inOrder(key, async () => {
-      const before = stateOf(key);
-      const isWaiting = before.status === 'not found' || before.status === 'queued';
+      const { status } = stateOf(key);
       if (active?.key === key) {
         active.abort.abort('stop');
         await active.done;
-      } else if (isWaiting) {
+      } else if (status === 'not found' || status === 'queued') {
         // Saved also for a run that is unknown here: its start may still be on the way.
-        await folders.save(key, {
-          status: 'stopped',
-          savedAt: Date.now(),
-          result: NO_RESULT,
-        });
+        const savedAt = Date.now();
+        await folders.save(key, { status: 'stopped', savedAt, result: NO_RESULT });
         bases.delete(key);
-        if (before.position > 0) queue.splice(before.position - 1, 1);
-        for (const waiting of [key, ...queue.map((run) => run.key)]) changes.emit(waiting);
+        const place = queue.findIndex((run) => run.key === key);
+        if (place >= 0) queue.splice(place, 1);
+        changes.emit(key);
         await rm(folders.file(key, 'bundle'), { force: true });
       }
-      return before.status === 'not found' ? before : stateOf(key);
+      return status === 'not found' ? { status } : stateOf(key);
     });
 
-  const answers: Answers = {
-    async probe(key, input) {
-      const base = bases.get(key) ?? inOrder(input.projectId, () => fetchBase(input));
-      bases.set(key, base);
-      base.catch(() => bases.delete(key));
-      const ready = await Promise.race([base, delay(PROBE_WAIT_MS, undefined, { ref: false })]);
-      return ready ? { have: ready.have, lastRun: ready.lastRun } : {};
-    },
-
-    chunk: (key, { offset, data }) =>
-      inOrder(key, async () => {
-        const bytes = Buffer.from(data, 'base64');
-        const received = offset + bytes.length;
-        if (folders.get(key)) return { received };
-        if (received > MAX_BUNDLE_BYTES)
-          throw new RunError('INVALID_INPUT', 'The project is too large to send.');
-        const path = folders.file(key, 'bundle');
-        const size = offset === 0 ? 0 : await fileSize(path);
-        if (offset !== size) return { received: size };
-        await mkdir(dirname(path), { recursive: true });
-        await (offset === 0 ? writeFile : appendFile)(path, bytes);
-        return { received };
-      }),
-
-    start: (key, input) =>
-      inOrder(key, async () => {
-        if (!folders.get(key)) {
-          const sent = await fileSize(folders.file(key, 'bundle'));
-          if (input.bundleBytes > 0 && sent !== input.bundleBytes) return stateOf(key);
-          await folders.save(key, { status: 'queued', savedAt: Date.now() });
-          bases.delete(key);
-          queue.push({ ...input, key });
-          startNext();
-          tidy();
-        }
-        return stateOf(key);
-      }),
-
-    async follow(key, { offset, ...seen }, signal) {
-      const isSame = () => {
-        const { status, position } = stateOf(key);
-        return status === seen.status && position === seen.position;
-      };
-      const run = folders.get(key);
-      if (run && !isOver(run) && isSame())
-        await once(changes, key, {
-          signal: AbortSignal.any([signal, closing.signal, AbortSignal.timeout(FOLLOW_WAIT_MS)]),
-        }).catch(() => undefined);
-      const state = stateOf(key);
-      const result = folders.get(key)?.result;
-      const output = folders.file(key, 'output.log');
-      const part = await readPart(output, offset, SLICE_BYTES);
-      const isEnd = offset + part.length >= (await fileSize(output));
-      return { ...state, data: part.toString('base64'), ...(isEnd && result && { result }) };
-    },
-
-    stop,
-  };
-
   const handler =
-    <C extends RunCall>(call: C, answer: Answers[C]): RunHandler =>
+    <I extends { runId: string }, A>(
+      call: RunCall<I, A>,
+      answer: (key: string, input: I, signal: AbortSignal) => Promise<A>,
+    ): RunHandler =>
     async (raw, signal, callerId) => {
-      const input = parseRunCall(RUN_CALLS[call].input, raw);
+      const input = parseRunCall(call.input, raw);
       await recovered;
       try {
         return await answer(runKey(callerId, input.runId), input, signal);
@@ -291,12 +209,61 @@ export function createRunHost({
 
   return {
     handlers: {
-      [RUN_METHODS.probe]: handler('probe', answers.probe),
-      [RUN_METHODS.chunk]: handler('chunk', answers.chunk),
-      [RUN_METHODS.start]: handler('start', answers.start),
-      [RUN_METHODS.follow]: handler('follow', answers.follow),
-      [RUN_METHODS.stop]: handler('stop', answers.stop),
+      'run.probe': handler(RUN_CALLS.probe, async (key, input) => {
+        const base = bases.get(key) ?? inOrder(input.projectId, () => fetchBase(input));
+        bases.set(key, base);
+        base.catch(() => bases.delete(key));
+        const ready = await Promise.race([base, delay(PROBE_WAIT_MS, undefined, { ref: false })]);
+        return ready ? { have: ready.have, lastRun: ready.lastRun } : {};
+      }),
+      'run.chunk': handler(RUN_CALLS.chunk, (key, { offset, data }) =>
+        inOrder(key, async () => {
+          const bytes = Buffer.from(data, 'base64');
+          const received = offset + bytes.length;
+          if (folders.get(key)) return { received };
+          if (received > MAX_BUNDLE_BYTES)
+            throw new RunError('INVALID_INPUT', 'The project is too large to send.');
+          const path = folders.file(key, 'bundle');
+          const size = offset === 0 ? 0 : await fileSize(path);
+          if (offset !== size) return { received: size };
+          await mkdir(dirname(path), { recursive: true });
+          await (offset === 0 ? writeFile : appendFile)(path, bytes);
+          return { received };
+        }),
+      ),
+      'run.start': handler(RUN_CALLS.start, (key, input) =>
+        inOrder(key, async () => {
+          if (!folders.get(key)) {
+            const sent = await fileSize(folders.file(key, 'bundle'));
+            if (input.bundleBytes > 0 && sent !== input.bundleBytes) return stateOf(key);
+            await folders.save(key, { status: 'queued', savedAt: Date.now() });
+            bases.delete(key);
+            queue.push({ ...input, key });
+            startNext();
+            tidy();
+          }
+          return stateOf(key);
+        }),
+      ),
+      'run.follow': handler(RUN_CALLS.follow, async (key, { offset, status: seen }, signal) => {
+        const run = folders.get(key);
+        if (run && !isOver(run) && run.status === seen)
+          await once(changes, key, {
+            signal: AbortSignal.any([signal, closing.signal, AbortSignal.timeout(FOLLOW_WAIT_MS)]),
+          }).catch(() => undefined);
+        const result = folders.get(key)?.result;
+        const output = folders.file(key, 'output.log');
+        const part = await readPart(output, offset, SLICE_BYTES);
+        const isEnd = offset + part.length >= (await fileSize(output));
+        return {
+          ...stateOf(key),
+          data: part.toString('base64'),
+          ...(isEnd && result && { result }),
+        };
+      }),
+      'run.stop': handler(RUN_CALLS.stop, stop),
     },
+
     async endRunsOf(callerId) {
       await recovered;
       // A run that is still being sent has only its base here. Its stop refuses a late start.

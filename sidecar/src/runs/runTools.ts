@@ -23,13 +23,11 @@ export const runOnInput = z.object({
   pc: z
     .string()
     .min(1)
-    .max(200)
     .optional()
     .describe("A PC name from pc_list. Default: this project's saved PC, or the only linked PC."),
   folder: z
     .string()
     .min(1)
-    .max(1_024)
     .optional()
     .describe("Project folder to snapshot. Default: this chat's folder."),
   always: z
@@ -62,14 +60,16 @@ function resultText(report: RemoteRunReport): string {
 }
 
 /** The engine's runs on linked PCs. A result no tool call waits for wakes its chat. */
-export function createSessionRemoteRuns(
+export function createRemoteRuns(
   pcs: LinkedPcs | undefined,
   reports: ReportBack,
+  folderOf: (appSessionId: string) => string | null,
 ): RemoteRuns | undefined {
   if (!pcs) return undefined;
   return new RemoteRuns({
     pcs,
     dataDir: join(droidexUserDataDir(), 'remote-runs'),
+    folderOf,
     hasResult: (appSessionId, runId) =>
       reports.isWaiting({ ask: `${RUN_ASK_ID}${runId}` }, appSessionId),
     onResult: (appSessionId, report) =>
@@ -82,16 +82,11 @@ export function createSessionRemoteRuns(
   });
 }
 
-export function runTools(
-  appSessionId: () => string,
-  runs: RemoteRuns,
-  folderFor: (sessionId: string) => string | undefined,
-) {
-  return [
-    sessionTool('run_on', RUN_ON_DESCRIPTION, runOnInput, (input, signal) => {
-      const id = appSessionId();
-      return runs.start(id, input, folderFor(id), signal);
-    }),
-    sessionTool('pc_list', PC_LIST_DESCRIPTION, z.object({}), () => runs.listPcs()),
-  ];
-}
+export const runTools = (appSessionId: () => string, runs: RemoteRuns) => [
+  sessionTool('run_on', RUN_ON_DESCRIPTION, runOnInput, (input, signal) =>
+    runs.start(appSessionId(), input, signal),
+  ),
+  sessionTool('pc_list', PC_LIST_DESCRIPTION, z.object({}), async () => ({
+    pcs: await runs.pcs.list(),
+  })),
+];

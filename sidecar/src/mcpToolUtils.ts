@@ -80,10 +80,7 @@ export function sessionTool<S extends z.ZodRawShape, C>(
   schema: z.ZodObject<S>,
   handler:
     | ((input: z.infer<z.ZodObject<S>>, signal?: AbortSignal) => Promise<object>)
-    | {
-        caller: () => C;
-        run: (caller: C, input: z.infer<z.ZodObject<S>>, signal?: AbortSignal) => Promise<object>;
-      },
+    | { caller: () => C; run: (caller: C, input: z.infer<z.ZodObject<S>>) => Promise<object> },
 ): ServedTool {
   // SDK tool() strips unknown inputs instead of refusing them.
   return {
@@ -96,7 +93,7 @@ export function sessionTool<S extends z.ZodRawShape, C>(
         const result =
           typeof handler === 'function'
             ? await handler(parse(), signal)
-            : await handler.run(handler.caller(), parse(), signal);
+            : await handler.run(handler.caller(), parse());
         return { content: [{ type: 'text', text: JSON.stringify(result) }] };
       } catch (error) {
         const text = error instanceof z.ZodError ? toolInputFailure(error, raw) : errMsg(error);

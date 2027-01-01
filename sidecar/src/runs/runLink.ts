@@ -49,8 +49,7 @@ const hash = z.string().regex(HEX_HASH);
 const runId = z.string().regex(/^[a-zA-Z0-9_-]{8,64}$/);
 const offset = z.number().int().min(0);
 const runStatus = z.enum(['not found', 'queued', 'running', 'finished', 'failed', 'stopped']);
-/** Where a run is: `position` counts the place in the queue from 1, and is 0 outside it. */
-const runState = z.object({ status: runStatus, position: z.number() });
+const runState = z.object({ status: runStatus });
 
 const runResult = z.object({
   exitCode: z.number().nullable(),
@@ -71,66 +70,59 @@ export const hostRun = z.object({
   result: runResult.optional(),
 });
 
-const calls = {
+/** One call: what it takes and what it answers. */
+export interface RunCall<Input, Answer> {
+  method: RunMethod;
+  input: z.ZodType<Input>;
+  answer: z.ZodType<Answer>;
+}
+
+export const RUN_CALLS = {
   probe: {
-    input: z
-      .object({
-        runId,
-        projectId: hash,
-        originUrl: z.string().max(2048).optional(),
-        upstreamRef: z.string().max(256).optional(),
-        offer: z.array(hash).max(512),
-      })
-      .strict(),
+    method: RUN_METHODS.probe,
+    input: z.object({
+      runId,
+      projectId: hash,
+      originUrl: z.string().max(2048).optional(),
+      upstreamRef: z.string().max(256).optional(),
+      offer: z.array(hash).max(512),
+    }),
     /** Without `have`, GitHub is still being fetched there. Ask again. */
     answer: z.object({ have: z.array(hash).optional(), lastRun: hash.optional() }),
   },
   chunk: {
-    input: z
-      .object({ runId, offset, data: z.string().max(Math.ceil(CHUNK_BYTES / 3) * 4) })
-      .strict(),
+    method: RUN_METHODS.chunk,
+    input: z.object({ runId, offset, data: z.string().max(Math.ceil(CHUNK_BYTES / 3) * 4) }),
     /** Where the next chunk starts, also after a restart lost the earlier ones. */
     answer: z.object({ received: offset }),
   },
   start: {
-    input: z
-      .object({
-        runId,
-        projectId: hash,
-        commit: hash,
-        command: z.string().max(MAX_COMMAND_CHARS),
-        bundleBytes: offset.max(MAX_BUNDLE_BYTES),
-        subpath: z.string().max(1024),
-        skippedEnv: z.boolean(),
-      })
-      .strict(),
+    method: RUN_METHODS.start,
+    input: z.object({
+      runId,
+      projectId: hash,
+      commit: hash,
+      command: z.string().max(MAX_COMMAND_CHARS),
+      bundleBytes: offset.max(MAX_BUNDLE_BYTES),
+      subpath: z.string().max(1024),
+      skippedEnv: z.boolean(),
+    }),
     /** `not found`: the bundle is not whole there. Send it again. */
     answer: runState,
   },
   follow: {
-    /** With the state last seen, the answer waits until that changes. */
-    input: z.object({ runId, offset }).merge(runState.partial()).strict(),
+    method: RUN_METHODS.follow,
+    /** With the status last seen, the answer waits until that changes. */
+    input: runState.partial().extend({ runId, offset }),
     /** `data` is base64. `result` comes with the last of it. */
     answer: runState.extend({ data: z.string(), result: runResult.optional() }),
   },
-  stop: { input: z.object({ runId }).strict(), answer: runState },
+  stop: { method: RUN_METHODS.stop, input: z.object({ runId }), answer: runState },
 };
 
 export type RunState = z.infer<typeof runState>;
 export type RunResult = z.infer<typeof runResult>;
 export type HostRun = z.infer<typeof hostRun>;
-export type RunCall = keyof typeof calls;
-interface Shapes {
-  input: { [C in RunCall]: z.infer<(typeof calls)[C]['input']> };
-  answer: { [C in RunCall]: z.infer<(typeof calls)[C]['answer']> };
-}
-export type RunInput<C extends RunCall> = Shapes['input'][C];
-export type RunAnswer<C extends RunCall> = Shapes['answer'][C];
-
-/** What each call takes and answers. */
-export const RUN_CALLS: {
-  [C in RunCall]: { input: z.ZodType<RunInput<C>>; answer: z.ZodType<RunAnswer<C>> };
-} = calls;
 
 export function parseRunCall<T>(schema: z.ZodType<T>, raw: unknown): T {
   const parsed = schema.safeParse(raw);

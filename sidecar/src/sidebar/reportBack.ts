@@ -256,10 +256,7 @@ export class ReportBack {
     );
   }
 
-  /**
-   * What came of an ask, which goes to `asker` as soon as that is idle, or shows quietly when
-   * non-waking. False when it could not be stored.
-   */
+  /** What came of an ask, which goes to `asker` as soon as that is idle, or shows quietly when non-waking. */
   answered(
     asker: string,
     answer: AskRef & Pick<StoredReport, 'outcome' | 'text'> & { quiet?: boolean },
