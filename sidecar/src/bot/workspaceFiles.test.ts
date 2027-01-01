@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,6 +33,10 @@ async function openReftableWorktree(t: TestContext) {
 }
 
 test('a reftable repository’s worktree is the reserved one only while it is on the reserved branch', async (t) => {
+  if (!spawnSync('git', ['init', '-h'], { encoding: 'utf8' }).stdout.includes('--ref-format')) {
+    t.skip('Git makes reftable repositories from 2.45 on, and this one is older.');
+    return;
+  }
   const { git, workspace, state } = await openReftableWorktree(t);
   assert.equal(await hasThreadWorkspace(workspace), true);
   assert.equal(state(), 'available');
