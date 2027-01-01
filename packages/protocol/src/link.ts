@@ -25,6 +25,10 @@ const nameSchema = z
 /** The name a PC gives itself. */
 export const pcNameSchema = nameSchema.max(40);
 
+export const MAX_LIST_ADDED = 128;
+export const MAX_LIST_REMOVED = 600;
+export const MAX_VIA = 16;
+
 export const addedPcSchema = z.object({
   key: pcKeySchema,
   // Room for the number that tells two PCs with one name apart.
@@ -32,8 +36,8 @@ export const addedPcSchema = z.object({
   kind: pcKindSchema,
   addedAt: z.number().int(),
   addedBy: pcIdSchema,
-  /** Set when `addedBy` vouches for this PC only because it removed that one. */
-  removerOf: pcIdSchema.optional(),
+  /** Computers this PC came through, oldest first, since a user's computer last signed it anew. */
+  via: z.array(pcIdSchema).max(MAX_VIA).optional(),
   signature: signatureSchema,
 });
 export type AddedPc = z.infer<typeof addedPcSchema>;
@@ -42,13 +46,14 @@ export const removedPcSchema = z.object({
   id: pcIdSchema,
   removedAt: z.number().int(),
   removedBy: pcIdSchema,
+  via: z.array(pcIdSchema).max(MAX_VIA).optional(),
   signature: signatureSchema,
 });
 export type RemovedPc = z.infer<typeof removedPcSchema>;
 
 export const signedListSchema = z.object({
-  added: z.array(addedPcSchema).max(200),
-  removed: z.array(removedPcSchema).max(2000),
+  added: z.array(addedPcSchema).max(MAX_LIST_ADDED + 1),
+  removed: z.array(removedPcSchema).max(MAX_LIST_REMOVED),
 });
 export type SignedList = z.infer<typeof signedListSchema>;
 

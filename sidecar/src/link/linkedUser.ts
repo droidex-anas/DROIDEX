@@ -14,7 +14,7 @@ export const sharedUserSchema = z.object({
   isCounting: z.boolean(),
   switchRound: z.number().int().min(0),
 });
-export type SharedUser = z.infer<typeof sharedUserSchema>;
+type SharedUser = z.infer<typeof sharedUserSchema>;
 
 export interface UserLinks {
   /**

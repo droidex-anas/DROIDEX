@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import {
   addedPcSchema,
+  MAX_LIST_ADDED,
+  MAX_LIST_REMOVED,
   pcIdSchema,
   pcKeySchema,
   pcKindSchema,
@@ -34,12 +36,14 @@ const stateSchema = z.object({
   kind: pcKindSchema,
   /** The relay keeps this PC's address for its key. */
   claimed: z.boolean(),
-  added: z.array(addedPcSchema.extend({ id: pcIdSchema })),
-  removed: z.array(removedPcSchema),
+  added: z.array(addedPcSchema.extend({ id: pcIdSchema })).max(MAX_LIST_ADDED),
+  removed: z.array(removedPcSchema).max(MAX_LIST_REMOVED),
   /** How another computer vouches for this PC, for those that don't know it. */
   ownEntry: addedPcSchema.optional(),
   /** Computers that may not control this one. */
-  mayNotControl: z.array(pcIdSchema),
+  mayNotControl: z.array(pcIdSchema).max(MAX_LIST_ADDED),
+  /** Computers explicitly turned on here even though an ancestor is off. */
+  mayControlAllowed: z.array(pcIdSchema).max(MAX_LIST_ADDED).optional(),
 });
 export type LinkState = z.infer<typeof stateSchema>;
 

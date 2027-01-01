@@ -6,8 +6,8 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { z } from 'zod';
-import { soon, type Steps } from './check.js';
 import { ask } from './copies.js';
+import { soon, type Steps } from './steps.js';
 
 const activeSchema = z.object({
   distinct_id: z.string(),

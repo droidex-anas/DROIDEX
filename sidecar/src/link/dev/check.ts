@@ -16,6 +16,7 @@ import { PcLink } from '../pcLink.js';
 import { LinkBudget } from '../sealedPipe.js';
 import { UserCheck } from './checkUser.js';
 import { areRunning, ask, cutLines, messageOf, startCopies, stopCopies } from './copies.js';
+import { soon, Steps } from './steps.js';
 
 /** Returns whether every step went as it should. */
 export async function check(folder: string): Promise<boolean> {
@@ -39,14 +40,6 @@ export async function check(folder: string): Promise<boolean> {
   steps.report('everything is stopped again', !areRunning(folder));
   console.log(steps.failed === 0 ? 'All good.' : `${String(steps.failed)} went wrong.`);
   return steps.failed === 0;
-}
-
-export class Steps {
-  failed = 0;
-  report(what: string, ok: boolean, detail = ''): void {
-    if (!ok) this.failed++;
-    console.log(`${ok ? 'ok   ' : 'WRONG'} ${what}${ok || !detail ? '' : `\n      ${detail}`}`);
-  }
 }
 
 async function goThrough(
@@ -334,13 +327,4 @@ async function dialAs(
     answer: ({ id }) => Promise.resolve({ type: 'answer', id, ok: true, value: null }),
     refused: () => undefined,
   });
-}
-
-/** PCs tell each other in the background, which takes a moment. */
-export async function soon(test: () => boolean | Promise<boolean>): Promise<boolean> {
-  for (let tries = 0; tries < 50; tries++) {
-    if (await test()) return true;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  return false;
 }
