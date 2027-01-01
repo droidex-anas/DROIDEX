@@ -179,12 +179,13 @@ export function createRunHost(
         active.abort.abort('stop');
         await active.done;
       } else if (status === 'not found' || status === 'queued') {
+        // Off the queue before the first wait, in which the active run may end.
+        const place = queue.findIndex((run) => run.key === key);
+        if (place >= 0) queue.splice(place, 1);
         // Saved also for a run that is unknown here: its start may still be on the way.
         const savedAt = Date.now();
         await folders.save(key, { status: 'stopped', savedAt, result: NO_RESULT });
         bases.delete(key);
-        const place = queue.findIndex((run) => run.key === key);
-        if (place >= 0) queue.splice(place, 1);
         changes.emit(key);
         await rm(folders.file(key, 'bundle'), { force: true });
       }

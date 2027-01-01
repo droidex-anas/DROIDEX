@@ -437,8 +437,8 @@ export class SessionInteractions {
       !approval.signal?.aborted &&
       this.dependencies.getLiveSession(sessionId) === liveSession &&
       liveSession.session === providerSession;
-    const runsOnPc = tools.some(isRunOnTool);
-    const isPlannedRun = () => runsOnPc && liveSession.summary.interactionMode === 'spec';
+    const pcRuns = approval.pcRuns ?? tools.filter(isRunOnTool);
+    const isPlannedRun = () => pcRuns.length > 0 && liveSession.summary.interactionMode === 'spec';
     const autoApproved = (unattended: boolean) => {
       if (!isCurrent() || liveSession.closePromise || isPlannedRun()) return false;
       const autonomy = liveSession.session.autonomy;
@@ -485,8 +485,8 @@ export class SessionInteractions {
     ) {
       return 'proceed_once';
     }
-    if (this.dependencies.remoteRuns && runsOnPc)
-      approval = await withRunTargets(approval, this.dependencies.remoteRuns, sessionId);
+    if (this.dependencies.remoteRuns && pcRuns.length > 0)
+      approval = await withRunTargets(approval, pcRuns, this.dependencies.remoteRuns, sessionId);
     if (!isCurrent()) return 'cancel';
     // Only the user lets a Bot chat use an app: no rule, level or grant of Bot's answers that card.
     const isBotAppCard =

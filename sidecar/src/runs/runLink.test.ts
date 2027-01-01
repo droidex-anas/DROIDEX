@@ -9,7 +9,7 @@ import { afterEach, describe, it } from 'node:test';
 import { promisify } from 'node:util';
 import { RemoteRuns } from './runClient.js';
 import { createRunHost, type RunHost } from './runHost.js';
-import { RUN_METHODS, type LinkedPcs, type RunMethod } from './runLink.js';
+import type { LinkedPcs, RunMethod } from './runLink.js';
 
 const execFileAsync = promisify(execFile);
 const tempDirs: string[] = [];
@@ -88,7 +88,7 @@ describe('sidecar/src/runs remote run orchestration', () => {
     const pcs = linkTo(
       () => host,
       (method, _answer, input) => {
-        if (method !== RUN_METHODS.start) return;
+        if (method !== 'run.start') return;
         assert.equal(sent, undefined, 'The client asks before it starts a run again.');
         sent = input;
         throw new Error('The line was lost.');
@@ -108,10 +108,10 @@ describe('sidecar/src/runs remote run orchestration', () => {
     await host.close();
     host = open();
     const signal = new AbortController().signal;
-    const again = await host.handlers[RUN_METHODS.start](sent, signal, 'pc-laptop');
+    const again = await host.handlers['run.start'](sent, signal, 'pc-laptop');
     assert.deepEqual(again, { status: 'finished' });
     // Another PC that knows the run's id learns nothing about it.
-    const stranger = await host.handlers[RUN_METHODS.follow](
+    const stranger = await host.handlers['run.follow'](
       { runId: result.runId, offset: 0 },
       signal,
       'pc-other',
@@ -131,7 +131,7 @@ describe('sidecar/src/runs remote run orchestration', () => {
     const pcs = linkTo(
       () => host,
       (method, answer) => {
-        if (method === RUN_METHODS.stop) stops.emit('confirmed', answer);
+        if (method === 'run.stop') stops.emit('confirmed', answer);
       },
     );
     const dataDir = await makeTempDir('droidex-runlink-client-');
