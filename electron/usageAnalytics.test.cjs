@@ -1,8 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { mkdtemp, readFile, readdir, rm } = require('node:fs/promises');
+const { mkdtemp, readFile, readdir, rm, writeFile } = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { createAnonymousIdentity } = require('./anonymousIdentity.cjs');
+const { createDiagnostics } = require('./diagnostics.cjs');
 const { createUsageAnalytics } = require('./usageAnalytics.cjs');
 
 async function installation(t) {
@@ -13,8 +15,15 @@ async function installation(t) {
   const network = { answer: async () => ({ ok: true, status: 200 }) };
   /** A fresh run of the app over the same userData. */
   const launch = (overrides = {}) => {
+    const app = { getPath: () => userData, getVersion: () => '1.8.0' };
+    const identity = createAnonymousIdentity({
+      app,
+      now: () => clock.now,
+      logError: assert.ifError,
+    });
     const analytics = createUsageAnalytics({
-      app: { getPath: () => userData, getVersion: () => '1.8.0' },
+      app,
+      identity,
       projectKey: 'phc_test',
       host: 'https://us.i.posthog.com',
       env: {},
@@ -27,13 +36,13 @@ async function installation(t) {
       },
       ...overrides,
     });
-    analytics.notePriorInstall();
-    return analytics;
+    identity.notePriorInstall();
+    return { ...analytics, app, identity };
   };
   return { userData, sent, clock, network, launch };
 }
 
-test('an event carries the random id and build facts, and nothing else', async (t) => {
+test('an event carries the random ids, the linked PCs and build facts, and nothing else', async (t) => {
   const { sent, launch } = await installation(t);
   await launch().reportActive();
   assert.deepEqual(Object.keys(sent[0]).sort(), [
@@ -48,7 +57,9 @@ test('an event carries the random id and build facts, and nothing else', async (
     '$process_person_profile',
     'app_version',
     'architecture',
+    'linked_pcs',
     'new_install',
+    'pc_id',
     'platform',
   ]);
 });
@@ -89,4 +100,65 @@ test('turning it off stops a report on its way and deletes the id', async (t) =>
   assert.equal(sent[0].properties.new_install, false);
   const stored = JSON.parse(await readFile(path.join(userData, 'usage-analytics.json'), 'utf8'));
   assert.equal(stored.installationId, sent[0].distinct_id);
+});
+
+test('an installation that already counts keeps its id as the user id', async (t) => {
+  const { userData, sent, launch } = await installation(t);
+  const installationId = '0b0e7a52-7d0c-4f0e-9a43-5d1f3f6f2a11';
+  await writeFile(
+    path.join(userData, 'usage-analytics.json'),
+    JSON.stringify({
+      version: 1,
+      installationId,
+      origin: 'new_install',
+      createdAt: '2026-12-01T09:00:00.000Z',
+      firstLaunchReportedAt: '2026-12-01T09:00:01.000Z',
+      lastActiveDay: '2026-12-24',
+    }),
+  );
+  await launch().reportActive();
+  assert.equal(sent[0].distinct_id, installationId);
+  assert.equal(sent[0].properties.new_install, false);
+  const pcId = sent[0].properties.pc_id;
+  assert.equal((await launch().identity.stored()).pcId, pcId);
+});
+
+test('an id that counting deleted never reaches Sentry, not even from its queue', async (t) => {
+  const { launch } = await installation(t);
+  const { app, identity, setEnabled } = launch();
+  const delivered = [];
+  let transport;
+  const diagnostics = createDiagnostics({
+    app,
+    identity,
+    dsn: 'https://public@example.invalid/1',
+    isCounting: async () => false,
+    sentry: {
+      init: (options) => (transport = options.transport({})),
+      makeElectronOfflineTransport: (base) => base,
+      makeElectronTransport: () => ({
+        send: async (envelope) => {
+          delivered.push(structuredClone(envelope));
+          return { statusCode: 200 };
+        },
+      }),
+    },
+  });
+  await diagnostics.initialize();
+  const counted = await identity.current();
+  const queued = () => [
+    {},
+    [[{ type: 'event' }, { user: { id: counted.installationId }, tags: { pc_id: counted.pcId } }]],
+  ];
+  await setEnabled(false);
+  await transport.send(queued());
+  const { installationId, pcId } = await identity.stored();
+  assert.notEqual(installationId, counted.installationId);
+  assert.notEqual(pcId, counted.pcId);
+  assert.deepEqual(delivered[0][1][0][1], { user: { id: installationId }, tags: { pc_id: pcId } });
+
+  await diagnostics.setAutomaticDiagnosticsEnabled(false);
+  await assert.rejects(transport.send(queued()), /diagnostics are off/);
+  assert.equal(delivered.length, 1);
+  assert.equal(await identity.stored(), null);
 });

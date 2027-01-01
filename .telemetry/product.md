@@ -18,7 +18,8 @@ telemetry system.
 
 - Destination: private Sentry Electron project.
 - Purpose: crashes, manual feedback, Release Health, and release adoption.
-- Identity: one random pseudonymous `USR-…` ID stored per local Electron profile.
+- Identity: the random user ID and PC ID also used for counting. A user's linked PCs
+  share the user ID; the PC ID stands for one local Electron profile.
 - Direct identity policy: no account identity, email, name, or other direct PII.
 - Groups: none.
 - Internal policy: production usage views exclude the `development` environment.
@@ -28,9 +29,9 @@ telemetry system.
 
 Automatic crash intake can include exception stacks, technical Sentry contexts,
 and native minidumps that may contain incidental sensitive process data. Users
-can disable automatic diagnostics and reset the local profile ID in Settings.
+can disable automatic diagnostics and reset the IDs in Settings.
 
-PostHog receives one `app_active` event per installation on each day the app is
-used, under a random ID of its own that is not the Sentry profile ID. It answers
+PostHog receives one `app_active` event per PC on each day the app is used,
+under the same user ID as Sentry, with the PC ID and the number of linked PCs. It answers
 how many people use DROIDEX and nothing about what they do. Feature adoption and
 funnels need a privacy review and a new entry in the tracking plan first.

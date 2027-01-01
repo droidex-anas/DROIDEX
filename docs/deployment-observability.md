@@ -185,8 +185,8 @@ failures, timeouts, rate limits, and server errors keep the form open with its
 entered details for retry.
 
 Manual reports use an explicit payload allowlist. They contain the details and
-category selected by the user, the report ID, a stable pseudonymous `USR-…`
-installation ID, app version, macOS version, CPU architecture,
+category selected by the user, the report ID, the
+[user ID and PC ID](#identity-and-privacy), app version, macOS version, CPU architecture,
 Electron/Chromium/Node versions, and packaged status. DROIDEX does not attach
 chats, prompts, project files or paths, browser content or history, logs,
 environment variables, API keys, GitHub credentials, network requests, or
@@ -196,28 +196,27 @@ Crash reporting retains exception messages and stacks plus the default Electron
 runtime, device, screen, GPU, module, source-context, ANR, and crashed-URL
 diagnostics needed to debug failures. Native crashes can include minidump
 attachments, whose process-memory snapshot may contain incidental sensitive
-data. Requests, breadcrumbs, and user fields other than the pseudonymous local
-profile ID are removed from JavaScript crash events. Default PII and performance
+data. Requests, breadcrumbs, and user fields other than the random
+user ID are removed from JavaScript crash events. Default PII and performance
 tracing remain disabled, but those controls do not make crash artifacts free of
 incidental sensitive data. Restrict Sentry project access to release/incident
 operators and configure retention in Sentry before public distribution.
 
-Packaged app launches also create Sentry Release Health sessions. DROIDEX loads
-the stable pseudonymous installation ID before Sentry starts, so Release Health
-can report app sessions, unique active local profiles, crash-free sessions, and
+Packaged app launches also create Sentry Release Health sessions. DROIDEX stores
+the user ID and PC ID before Sentry starts and puts them on each envelope as it
+leaves, so Release Health can report app sessions, unique active users, crash-free sessions, and
 observed version adoption without intentionally collecting account identity or
-product activity. A profile is one Electron user-data directory: it can survive
-an app update or reinstall, resets when that directory is removed, and is not a
-person or physical-device count. Treat the first release observed for a profile
-as its first observed version and a later release only as that same profile being
-active on a later version. Development sessions are isolated under the
+product activity. The user ID is shared by a user's linked
+PCs. Both IDs live in the Electron user-data directory: they can survive an app
+update or reinstall and reset when that directory is removed, so neither proves a
+person or a physical device. Development sessions are isolated under the
 `development` environment and must not be included in production usage counts.
 
 Automatic diagnostics are enabled by default in release builds and disclosed in
 the README and **Settings → Privacy & diagnostics**. Changing the preference
 restarts DROIDEX so the Electron SDK initializes exactly once before app
-readiness. Disabling closes the Sentry client and deletes the local profile ID.
-Explicit `/bug` and `/feedback`
+readiness. Disabling closes the Sentry client and deletes the stored IDs,
+unless counting is on and still uses them. Explicit `/bug` and `/feedback`
 submissions remain available because they are sent only after the user reviews
 the manual-report boundary and chooses Submit; while automatic diagnostics are
 disabled, each report uses a report-scoped ID that is not persisted locally.
@@ -254,7 +253,7 @@ HTTP request, so no analytics SDK ships in the app.
 
 | Event | When | Properties |
 | --- | --- | --- |
-| `app_active` | Once per installation on each local day a DROIDEX window gets focus | `app_version`, `platform`, `architecture`, `new_install` |
+| `app_active` | Once per PC on each local day a DROIDEX window gets focus | `app_version`, `platform`, `architecture`, `new_install`, `pc_id`, `linked_pcs` |
 
 The event is sent when a window gets focus, not at launch, so an app left open
 for a week counts on the days someone returns to it. A report that fails is
@@ -266,10 +265,19 @@ into a build that counts, or who turned counting off and on again.
 
 ### Identity and privacy
 
-The `distinct_id` is a random UUID in `<userData>/usage-analytics.json`. It
-survives restarts and updates, and is never derived from hardware, a username, an
-account or a network address. It stands for one installation, so one person with
-two Macs counts twice.
+`electron/anonymousIdentity.cjs` owns two random UUIDs in
+`<userData>/usage-analytics.json`. They survive restarts and updates, and are never
+derived from hardware, a username, an account or a network address.
+
+| ID | Stands for | PostHog | Sentry |
+| --- | --- | --- | --- |
+| User ID (`installationId` in the file, its name from older versions) | A person: linked PCs share it, so they count once | `distinct_id` | `user.id`, session `did` |
+| PC ID | One PC | `pc_id` | `pc_id` tag |
+
+A person whose PCs are not linked still counts once per PC. `linked_pcs` is how
+many other PCs this one is linked with. The user ID opens nothing and must never
+decide access. The same file keeps the last content of each kind that was sent, for
+Settings.
 
 Each event sets `$process_person_profile` to false, so PostHog keeps no profile,
 and `$geoip_disable` to true, so it looks up no location. PostHog still receives
@@ -278,8 +286,15 @@ Project > Privacy > Discard client IP data**.
 
 `Settings > Privacy & diagnostics > Anonymous usage analytics` is on by default
 and separate from the crash report switch. Turning it off stops a report that is
-on its way and deletes the stored ID. `DROIDEX_DISABLE_USAGE_ANALYTICS=1` does
-the same for one launch without deleting anything.
+on its way and deletes both IDs and what was recorded under them. `DROIDEX_DISABLE_USAGE_ANALYTICS=1` does
+stops counting for one launch without deleting anything.
+
+The two switches stay independent, under one rule: **turning counting off deletes
+the IDs, and crash reports, if they are on, go on with new ones.** So an ID that
+was counted is never sent again. Turning crash reports off deletes the IDs only
+when counting is off too, because counting a person anew for that would count them
+twice. Sentry gets the stored IDs only while crash reports are on; a report sent
+while they are off uses an ID made for that report and not stored.
 
 ### Release configuration
 

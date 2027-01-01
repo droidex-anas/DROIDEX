@@ -6,8 +6,10 @@ These runbooks cover local development and release triage for DROIDEX.
 
 1. Ask the user for the copyable `RPT-…` report ID shown after `/bug` or
    `/feedback` submission.
-2. Search the private Sentry project by `report_id`. Use `installation_id` only
-   when correlating multiple reports from the same pseudonymous installation.
+2. Search the private Sentry project by `report_id`. Use `user.id` only
+   when correlating multiple reports from the same pseudonymous user, and the
+   `pc_id` tag to tell their linked PCs apart. Reports from before these IDs carry
+   a `USR-…` ID in the `installation_id` tag instead.
 3. Create only a sanitized source-repository issue when public tracking is useful.
    Keep the report ID, description, and attachments in private Sentry.
 4. Keep report descriptions and crash attachments out of the public releases
@@ -19,11 +21,11 @@ These runbooks cover local development and release triage for DROIDEX.
    Health.
 2. Filter the environment to `production`. Development launches use the same
    project but a separate `development` environment.
-3. Use sessions for app-launch volume, unique users for pseudonymous active local
-   profiles, and crash-free sessions for reliability. These are not counts of
+3. Use sessions for app-launch volume, unique users for pseudonymous active
+   users, whose linked PCs count once, and crash-free sessions for reliability. These are not counts of
    named people, accounts, physical devices, or downloads.
 4. Group by `release` to compare observed adoption. The first release observed
-   for a `USR-…` profile is its first observed version; seeing the same profile
+   for a PC (`pc_id`) is its first observed version; seeing the same PC
    later proves only that it was active on a later version. It does not prove
    whether Sparkle or a manual reinstall produced that transition.
 5. Do not interpret Sentry as feature analytics. DROIDEX sends no product

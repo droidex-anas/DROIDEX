@@ -392,6 +392,32 @@ export interface FeedbackReportReceipt {
   eventId: string;
 }
 
+/** What was last sent, exactly. A picture or crash dump is named, not included. */
+export interface SentRecord {
+  at: string;
+  content: unknown;
+}
+
+/** Everything DROIDEX sends about itself, for Settings. */
+export interface AnonymousIdentity {
+  /** Shared by the user's linked PCs. Null while none is stored. */
+  userId: string | null;
+  pcId: string | null;
+  linkedPcs: { pcId: string; name: string }[];
+  /** Null when nothing was sent under the stored user ID. */
+  sent: {
+    /** The daily count, to PostHog. */
+    appActive: SentRecord | null;
+    /** App session health, to Sentry. */
+    appSession: SentRecord | null;
+    crash: SentRecord | null;
+    /** A `/bug` or `/feedback` report, to Sentry. */
+    feedback: SentRecord | null;
+  };
+  usageAnalytics: { enabled: boolean };
+  automaticDiagnostics: { enabled: boolean };
+}
+
 export interface NotifyOptions {
   /** When true, the OS notification plays without sound. */
   silent?: boolean;
@@ -680,6 +706,9 @@ export interface DroidexApi {
   submitFeedbackReport: (report: FeedbackReportRequest) => Promise<FeedbackReportReceipt>;
   getUsageAnalytics: () => Promise<{ enabled: boolean }>;
   setUsageAnalytics: (enabled: boolean) => Promise<{ enabled: boolean }>;
+  getAnonymousIdentity: () => Promise<AnonymousIdentity>;
+  /** Gives this PC a new user ID and PC ID. Does nothing while none is stored. */
+  renewAnonymousIdentity: () => Promise<AnonymousIdentity>;
   getHardwareAcceleration: () => Promise<{ enabled: boolean }>;
   setHardwareAcceleration: (enabled: boolean) => Promise<{ enabled: boolean }>;
   relaunchApp: () => Promise<void>;
