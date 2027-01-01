@@ -106,7 +106,7 @@ export class RemoteRuns {
     const calledAt = Date.now();
     const { folder, project, pc } = await this.target(appSessionId, request);
     if (!pc.online) throw new Error(`${pc.name} is off or can’t be reached right now.`);
-    if (request.always) await this.preferred.save(project, pc);
+    if (request.always) await this.preferred.save(project, pc).catch(onThisPc);
     signal?.throwIfAborted();
     const run: SavedRun = {
       runId: randomUUID(),
@@ -118,7 +118,7 @@ export class RemoteRuns {
       createdAt: Date.now(),
       isStopped: false,
     };
-    await this.save(run);
+    await this.save(run).catch(onThisPc);
     const job = this.launch(run, false);
     const stop = () => void this.stop(job);
     signal?.addEventListener('abort', stop);
@@ -216,9 +216,9 @@ export class RemoteRuns {
   /** Carries the run out, hands its result over and deletes its record. */
   private async work(job: Job, isResumed: boolean): Promise<void> {
     const { run } = job;
-    const report = await this.carryOut(job, isResumed).catch((error: unknown) =>
-      this.report(run, 'failed', { error: errMsg(error) }),
-    );
+    const report = await this.carryOut(job, isResumed)
+      .catch(onThisPc)
+      .catch((error: unknown) => this.report(run, 'failed', { error: errMsg(error) }));
     const isDelivered = await this.repeat(job, () => {
       this.deliver(job, report);
     }).then(
@@ -240,7 +240,8 @@ export class RemoteRuns {
       (await this.ask(job, RUN_CALLS.follow, { runId, offset: 0 })).status !== 'not found';
     if (!isThere) {
       // The other PC forgets a run after a day, so this could start it a second time.
-      if (Date.now() - createdAt > DAY_MS) throw new Error(`${pcName} did not answer for a day.`);
+      if (Date.now() - createdAt > DAY_MS)
+        throw new RunError(`${pcName} did not answer for a day.`);
       await this.send(job);
     }
     return this.follow(job);
@@ -261,7 +262,7 @@ export class RemoteRuns {
     const bundle = await createBundle({ ...snapshot, have, lastRun });
     try {
       if (bundle.bytes > MAX_BUNDLE_BYTES)
-        throw new Error('This project is too large to send: over 200 MB.');
+        throw new RunError('This project is too large to send: over 200 MB.');
       const start = {
         ...snapshot,
         runId,
@@ -296,9 +297,12 @@ export class RemoteRuns {
         await appendFile(path, Buffer.from(data, 'base64'));
         return answer;
       });
-      if (status === 'not found') throw new Error(`${run.pcName} no longer knows this run.`);
+      if (status === 'not found') throw new RunError(`${run.pcName} no longer knows this run.`);
       if (result && status !== 'queued' && status !== 'running')
-        return this.report(run, status, result);
+        return this.report(run, status, {
+          ...result,
+          error: result.error && `${run.pcName}: ${result.error}`,
+        });
       seen = status;
     }
   }
@@ -308,7 +312,13 @@ export class RemoteRuns {
     return this.repeat(job, async () => {
       const sent = parseRunCall(call.input, input);
       const limited = AbortSignal.any([signal, AbortSignal.timeout(ANSWER_MS)]);
-      return parseRunCall(call.answer, await this.pcs.call(run.pcId, call.method, sent, limited));
+      const answer = await this.pcs
+        .call(run.pcId, call.method, sent, limited)
+        .catch((error: unknown) => {
+          if (!(error instanceof RunError)) throw error;
+          throw new RunError(`${run.pcName}: ${error.message}`);
+        });
+      return parseRunCall(call.answer, answer);
     });
   }
 
@@ -321,7 +331,7 @@ export class RemoteRuns {
     for (let pauseMs = FIRST_PAUSE_MS; ; pauseMs = Math.min(pauseMs * 2, MAX_PAUSE_MS)) {
       signal.throwIfAborted();
       if (Date.now() - since > DAY_MS)
-        throw new RunError('INVALID_INPUT', `${run.pcName} did not answer for a day.`);
+        throw new RunError(`${run.pcName} did not answer for a day.`);
       try {
         return await step();
       } catch (error) {
@@ -352,5 +362,10 @@ export class RemoteRuns {
     }
   }
 }
+
+/** The system's own words, such as a full disk, don't say whose PC they are about. */
+const onThisPc = (error: unknown): never => {
+  throw error instanceof RunError ? error : new RunError(`This PC: ${errMsg(error)}`);
+};
 
 const namesIn = (dir: string): Promise<string[]> => readdir(dir).catch(() => []);

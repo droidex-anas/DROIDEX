@@ -3,15 +3,7 @@ import { copyFile, mkdtemp, rm, stat, utimes, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { repositoryRoot, resolveCommit } from '../gitWorktrees.js';
-import {
-  HEX_HASH,
-  RunError,
-  assertHash,
-  execGit,
-  filterExistingCommits,
-  isNoSpaceError,
-  noSpaceError,
-} from './git.js';
+import { HEX_HASH, RunError, assertHash, execGit, filterExistingCommits } from './git.js';
 import { PRIVATE_KEY, hasPrivateName, holdsPrivateKey, isJson, nameFiles } from './privateFiles.js';
 
 export interface ProjectSnapshot {
@@ -87,7 +79,6 @@ async function resetPrivateToHead(repoRoot: string, env: Record<string, string>)
   );
   if (unreadable) {
     throw new RunError(
-      'GIT_FAILED',
       `"${nameFiles([unreadable]) ?? ''}" may be private and has a name that can't be read. Rename it and try again.`,
     );
   }
@@ -123,7 +114,7 @@ async function assertAllSent(repoRoot: string, env: Record<string, string>): Pro
     execGit(repoRoot, ['ls-files', '-z'], { env }),
   ]);
   if (fromNulList(entries).some((entry) => entry.startsWith('160000 '))) {
-    throw new RunError('GIT_FAILED', 'Git submodules are not supported for remote runs yet.');
+    throw new RunError('Git submodules are not supported for remote runs yet.');
   }
   const attrs = await execGit(repoRoot, ['check-attr', '--cached', '-z', '--stdin', 'filter'], {
     env,
@@ -131,7 +122,7 @@ async function assertAllSent(repoRoot: string, env: Record<string, string>): Pro
   });
   // Each file gives its path, "filter" and the value.
   if (attrs.split('\0').some((value, i) => i % 3 === 2 && value === 'lfs')) {
-    throw new RunError('GIT_FAILED', 'Git LFS files are not supported for remote runs yet.');
+    throw new RunError('Git LFS files are not supported for remote runs yet.');
   }
 }
 
@@ -162,16 +153,12 @@ export async function createSnapshot(folder: string): Promise<ProjectSnapshot> {
   const repoRoot = await repositoryRoot(folder);
   if (!repoRoot) {
     throw new RunError(
-      'NOT_GIT_REPO',
       'This folder is not a Git project. Initialize a Git repository and make a commit first.',
     );
   }
   const head = await resolveCommit(repoRoot);
   if (!head) {
-    throw new RunError(
-      'NO_COMMIT',
-      'This Git project has no commits yet. Make a first commit, then try again.',
-    );
+    throw new RunError('This Git project has no commits yet. Make a first commit, then try again.');
   }
 
   const [roots, rawOrigin, upstreamRaw, indexRel] = await Promise.all([
@@ -293,7 +280,7 @@ export async function createBundle(options: {
   ]);
   const shallowPath = resolve(options.repoRoot, shallowRel);
   const isShallow = existsSync(shallowPath);
-  if (isShallow && known.length === 0) throw new RunError('SHALLOW_REPO', SHALLOW_MSG);
+  if (isShallow && known.length === 0) throw new RunError(SHALLOW_MSG);
 
   const tempBare = await mkdtemp(join(tmpdir(), 'droidex-bare-'));
   const bundleDir = await mkdtemp(join(tmpdir(), 'droidex-bundle-'));
@@ -317,8 +304,7 @@ export async function createBundle(options: {
     };
   } catch (err) {
     await rm(bundleDir, { recursive: true, force: true }).catch(() => undefined);
-    if (isNoSpaceError(err)) throw noSpaceError();
-    if (isShallow) throw new RunError('SHALLOW_REPO', SHALLOW_MSG);
+    if (isShallow) throw new RunError(SHALLOW_MSG);
     throw err;
   } finally {
     await rm(tempBare, { recursive: true, force: true }).catch(() => undefined);

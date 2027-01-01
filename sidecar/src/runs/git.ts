@@ -1,42 +1,18 @@
 import { spawn } from 'node:child_process';
 import { childEnv } from '../childEnv.js';
-import { errMsg } from '../errors.js';
 import { HOOKS_OFF } from '../gitWorktrees.js';
 
-export type RunErrorCode =
-  | 'NOT_GIT_REPO'
-  | 'NO_COMMIT'
-  | 'SHALLOW_REPO'
-  | 'NO_SPACE'
-  | 'INVALID_INPUT'
-  | 'GIT_FAILED';
-
-export class RunError extends Error {
-  readonly code: RunErrorCode;
-  constructor(code: RunErrorCode, message: string) {
-    super(message);
-    this.name = 'RunError';
-    this.code = code;
-  }
-}
+/** A failure in words for the user, which trying again does not change. */
+export class RunError extends Error {}
 
 export const HEX_HASH = /^[0-9a-f]{40,64}$/;
 const GIT_LIMIT_MS = 120_000;
 const GIT_KILL_GRACE_MS = 2_000;
 
 export function assertHash(value: string, label: string): string {
-  if (!HEX_HASH.test(value)) throw new RunError('INVALID_INPUT', `Invalid ${label}.`);
+  if (!HEX_HASH.test(value)) throw new RunError(`Invalid ${label}.`);
   return value;
 }
-
-export function isNoSpaceError(error: unknown): boolean {
-  if (error instanceof RunError && error.code === 'NO_SPACE') return true;
-  if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOSPC') return true;
-  return /no space left on device|ENOSPC/i.test(errMsg(error));
-}
-
-export const noSpaceError = () =>
-  new RunError('NO_SPACE', 'There is no disk space left on this PC. Free up space and try again.');
 
 export function execGit(
   cwd: string,
@@ -48,7 +24,7 @@ export function execGit(
   }: { env?: Record<string, string>; input?: Buffer | string; signal?: AbortSignal } = {},
 ): Promise<string> {
   if (signal?.aborted) {
-    return Promise.reject(new RunError('GIT_FAILED', 'The operation was aborted.'));
+    return Promise.reject(new Error('The operation was aborted.'));
   }
   return new Promise((resolve, reject) => {
     // Detached removes any controlling terminal so SSH cannot prompt on /dev/tty.
@@ -64,9 +40,7 @@ export function execGit(
       detached: true,
       windowsHide: true,
     });
-    child.on('error', (error) => {
-      reject(new RunError('GIT_FAILED', error.message));
-    });
+    child.on('error', reject);
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     let stopReason = '';
@@ -108,7 +82,7 @@ export function execGit(
         stopReason ||
         Buffer.concat(stderr).toString('utf8').trim() ||
         `git exited with ${String(code ?? 'a signal')}`;
-      reject(isNoSpaceError(detail) ? noSpaceError() : new RunError('GIT_FAILED', detail));
+      reject(new Error(detail));
     });
   });
 }

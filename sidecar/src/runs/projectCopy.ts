@@ -3,14 +3,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { readJson } from '../jsonFiles.js';
-import {
-  HEX_HASH,
-  RunError,
-  execGit,
-  filterExistingCommits,
-  isNoSpaceError,
-  noSpaceError,
-} from './git.js';
+import { HEX_HASH, RunError, execGit, filterExistingCommits } from './git.js';
 import { runCommand } from './runWorker.js';
 
 export interface FetchProjectBaseResult {
@@ -47,12 +40,10 @@ async function ensureCopyRepo(copiesDir: string, projectId: string): Promise<str
   const copyDir = join(copiesDir, projectId);
   await mkdir(copyDir, { recursive: true });
   try {
-    await execCopyGit(copyDir, ['init', '-q']);
     await execCopyGit(copyDir, ['rev-list', '-1', '--all']);
     await execCopyGit(copyDir, ['ls-files', '--', '.droidex-check']);
-  } catch (err) {
-    if (isNoSpaceError(err)) throw err;
-    // Keep ignored files like node_modules and any user .env; replace only the broken .git directory.
+  } catch {
+    // New or damaged. Only .git is made anew, which keeps node_modules and other ignored files.
     await rm(join(copyDir, '.git'), { recursive: true, force: true });
     await execCopyGit(copyDir, ['init', '-q']);
   }
@@ -76,7 +67,7 @@ async function fetchRemote(
       await execCopyGit(copyDir, [...fetch, upstream], signal).catch(() => undefined);
     }
   } catch (err) {
-    if (signal?.aborted || isNoSpaceError(err)) throw err;
+    if (signal?.aborted) throw err;
   }
 }
 
@@ -129,7 +120,6 @@ export async function applyProjectSnapshot(options: {
   }
   await execCopyGit(copyDir, ['rev-parse', '--verify', `${commit}^{commit}`]).catch(() => {
     throw new RunError(
-      'GIT_FAILED',
       'The project copy is missing the requested snapshot commit. Try running again.',
     );
   });
@@ -171,14 +161,13 @@ async function installLockfile(
     await writeFile(stampPath, `${JSON.stringify(stamps, null, 2)}\n`);
     return undefined;
   }
-  if (isNoSpaceError(result.tail)) throw noSpaceError();
   const label = relDir === '.' ? 'project root' : relDir;
   const detail = result.tail.trim().split('\n').slice(-6).join('\n');
   return {
     dir: relDir,
     error: result.stopped
-      ? `Installing packages in ${label} timed out. Check the network and package manager on this PC.`
-      : `Package install failed in ${label} (exited ${String(result.exitCode ?? 'unknown')}).${detail ? `\n${detail}` : ''}`,
+      ? `Installing packages in ${label} timed out. Check the network and package manager on that PC.`
+      : `Package install on that PC failed in ${label} (exited ${String(result.exitCode ?? 'unknown')}).${detail ? `\n${detail}` : ''}`,
   };
 }
 

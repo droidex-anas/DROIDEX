@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { z } from 'zod';
 import { errMsg } from '../errors.js';
-import { RunError, isNoSpaceError, noSpaceError } from './git.js';
+import { RunError } from './git.js';
 import {
   applyProjectSnapshot,
   fetchProjectBase,
@@ -37,8 +37,8 @@ const SLICE_BYTES = 96 * 1024;
 const MAX_INSTALL_ERRORS = 5;
 const MAX_ERROR_CHARS = 1_500;
 const RESTARTED =
-  'DROIDEX on that PC restarted before the run finished. Run the command again if you still need it.';
-const OVER_LIMIT = 'That PC ended the run because it reached the time limit of one hour.';
+  'DROIDEX restarted before the run finished. Run the command again if you still need it.';
+const OVER_LIMIT = 'The run was ended because it reached the time limit of one hour.';
 
 export interface RunHost {
   readonly handlers: RunHandlers;
@@ -116,7 +116,7 @@ export function createRunHost(
       );
       const cwd = join(copyDir, run.subpath);
       if (!existsSync(cwd))
-        throw new RunError('INVALID_INPUT', `There is no folder "${run.subpath}" in this project.`);
+        throw new RunError(`There is no folder "${run.subpath}" in this project.`);
       const done = await runCommand({
         cwd,
         command: run.command,
@@ -133,10 +133,7 @@ export function createRunHost(
       result = { ...done, installErrors: failedInstalls };
     } catch (error) {
       status = 'failed';
-      result = {
-        ...NO_RESULT,
-        error: clip(errMsg(isNoSpaceError(error) ? noSpaceError() : error)),
-      };
+      result = { ...NO_RESULT, error: clip(errMsg(error)) };
     } finally {
       clearTimeout(limit);
     }
@@ -189,11 +186,7 @@ export function createRunHost(
     async (raw, signal, callerId) => {
       const input = parseRunCall(call.input, raw);
       await recovered;
-      try {
-        return await answer(runKey(callerId, input.runId), input, signal);
-      } catch (error) {
-        throw isNoSpaceError(error) ? noSpaceError() : error;
-      }
+      return answer(runKey(callerId, input.runId), input, signal);
     };
 
   return {

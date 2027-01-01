@@ -27,6 +27,9 @@ Each side saves one record per run, and everything follows from it.
 - A stop is saved, and sent until it is confirmed. It is also remembered for a
   run the asked PC doesn't know yet, because its start may still be on the way.
 
+A failure names the PC it happened on, `This PC: …` or `Desktop: …`, and then uses the
+system's own words, for example for a full disk.
+
 One run at a time, for at most an hour each. Finished outputs go after a day. On the
 asking PC they stay for seven days.
 

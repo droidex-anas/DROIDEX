@@ -117,10 +117,7 @@ export type HostRun = z.infer<typeof hostRun>;
 export function parseRunCall<T>(schema: z.ZodType<T>, raw: unknown): T {
   const parsed = schema.safeParse(raw);
   if (parsed.success) return parsed.data;
-  throw new RunError(
-    'INVALID_INPUT',
-    'The two PCs did not understand each other. Update DROIDEX on both.',
-  );
+  throw new RunError('The two PCs did not understand each other. Update DROIDEX on both.');
 }
 
 /** The result of a command that gave none itself. */
