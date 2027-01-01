@@ -1,11 +1,12 @@
 // Starts the worker with the PC: a systemd user service on Linux, a LaunchAgent on a Mac.
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { nonEmptyEnv } from './droidexPaths.js';
+import { errMsg } from './errors.js';
 
 interface WorkerService {
   isOn: () => boolean;
@@ -21,12 +22,27 @@ const SERVICE_ENV = 'DROIDEX_WORKER_SERVICE';
 export const isService = process.env[SERVICE_ENV] === '1';
 
 const run = promisify(execFile);
-// The commands of a project need the user's own PATH.
-const environment = (): [string, string][] =>
-  ['PATH', 'DROIDEX_USER_DATA_DIR', 'DROIDEX_REMOTE_RELAY_URL']
-    .map((name): [string, string] => [name, process.env[name] ?? ''])
-    .filter(([, value]) => value)
-    .concat([[SERVICE_ENV, '1']]);
+const { PATH = '', DROIDEX_USER_DATA_DIR = '', DROIDEX_REMOTE_RELAY_URL = '' } = process.env;
+const environment = () =>
+  Object.entries({
+    // The commands of a project need the user's own PATH.
+    PATH,
+    // The service starts in another folder.
+    DROIDEX_USER_DATA_DIR: DROIDEX_USER_DATA_DIR.trim() && resolve(DROIDEX_USER_DATA_DIR),
+    DROIDEX_REMOTE_RELAY_URL,
+    [SERVICE_ENV]: '1',
+  }).filter(([, value]) => value);
+
+/**
+ * This Node as PATH names it, since Homebrew and others delete the versioned folder of
+ * `execPath` with the next update. fnm's folder on PATH is the one that doesn't last.
+ */
+const nodePath = () =>
+  PATH.split(delimiter)
+    .filter((folder) => !folder.includes('fnm_multishells'))
+    .map((folder) => resolve(folder, 'node'))
+    .find((file) => existsSync(file) && realpathSync(file) === process.execPath) ??
+  process.execPath;
 
 async function save(file: string, text: string): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
@@ -45,7 +61,7 @@ function systemd(): WorkerService {
   return {
     isOn: () => existsSync(file),
     async enable(workerFile) {
-      const command = [process.execPath, workerFile, 'serve']
+      const command = [nodePath(), workerFile, 'serve']
         .map((part) => quoted(part).replaceAll('$', '$$$$'))
         .join(' ');
       // `mixed` lets the worker end its commands itself and save how they ended.
@@ -79,10 +95,17 @@ WantedBy=default.target
     start: async () => void (await systemctl('restart', name)),
     async remove() {
       if (!existsSync(file)) return;
-      // Without systemd nothing runs, and its file still has to go.
-      await systemctl('disable', '--now', name).catch(() => undefined);
+      const problem = await systemctl('disable', '--now', name).then(
+        () => null,
+        (error: unknown) => errMsg(error),
+      );
       await rm(file);
       await systemctl('daemon-reload').catch(() => undefined);
+      // Without systemd nothing runs.
+      if (problem === null || problem === 'spawn systemctl ENOENT') return;
+      throw new Error(
+        `It no longer starts with this PC, but may still run and do what your computers ask. To stop it: systemctl --user stop ${name}, or restart this PC. Then repeat this command.\n${problem}`,
+      );
     },
   };
 }
@@ -106,7 +129,7 @@ function launchAgent(): WorkerService {
 <dict>
   <key>Label</key>${string(label)}
   <key>ProgramArguments</key>
-  <array>${[process.execPath, workerFile, 'serve'].map(string).join('')}</array>
+  <array>${[nodePath(), workerFile, 'serve'].map(string).join('')}</array>
   <key>EnvironmentVariables</key>
   <dict>${environment()
     .map(([key, value]) => `<key>${key}</key>${string(value)}`)

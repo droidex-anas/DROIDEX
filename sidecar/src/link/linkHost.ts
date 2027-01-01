@@ -7,7 +7,7 @@ import { RunError } from '../runs/git.js';
 import type { RunHost } from '../runs/runHost.js';
 import type { LinkedPc, LinkedPcs, RunMethod } from '../runs/runLink.js';
 import { Refused, Unreachable } from './dialPc.js';
-import type { linkFile } from './linkFile.js';
+import { isDamagedList, type linkFile } from './linkFile.js';
 import { sharedUserSchema, type LinkedUser, type UserLinks } from './linkedUser.js';
 import { MyPcs } from './myPcs.js';
 import { Declined } from './pcLink.js';
@@ -17,6 +17,11 @@ const ALONE_MS = 11 * 60_000;
 const ANSWER_MS = 10_000;
 
 const savedSchema = z.object({ added: z.array(z.unknown()) });
+
+const inPlainWords = (error: unknown) =>
+  isDamagedList(error)
+    ? new Error('The list of your PCs is damaged. Start over and link this PC again.')
+    : error;
 
 interface Options {
   name: string;
@@ -57,10 +62,7 @@ export class LinkHost implements LinkedPcs {
       if (saved && savedSchema.parse(JSON.parse(saved)).added.length > 0) await this.open();
       else await this.follow({ status: 'left', linkedPcs: 0 });
     } catch (error) {
-      const isDamaged = error instanceof SyntaxError || error instanceof z.ZodError;
-      this.problem = isDamaged
-        ? 'The list of your PCs is damaged. Start over and link this PC again.'
-        : errMsg(error);
+      this.problem = errMsg(inPlainWords(error));
       this.changed();
     }
   }
@@ -150,8 +152,9 @@ export class LinkHost implements LinkedPcs {
     try {
       return await this.linked.call(pcId, method, input);
     } catch (error) {
-      // A run that goes on while DROIDEX restarts here is asked about again afterwards.
-      const isGone = !this.stopped && !pcs?.list.get(pcId);
+      // A run that goes on while DROIDEX restarts here, or can't open the links yet, is
+      // asked about again afterwards.
+      const isGone = !this.stopped && !this.problem && !pcs?.list.get(pcId);
       const isFinal = isGone || error instanceof Declined || error instanceof Refused;
       throw isFinal ? new RunError('INVALID_INPUT', errMsg(error)) : error;
     }
@@ -254,7 +257,7 @@ export class LinkHost implements LinkedPcs {
       },
       (error: unknown) => {
         this.opening = undefined;
-        throw error;
+        throw inPlainWords(error);
       },
     );
     return this.opening;

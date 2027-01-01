@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { RunError } from '../runs/git.js';
 import { LinkHost } from './linkHost.js';
 
 test('a PC without links never touches the keychain, and one whose key is lost can start over', async () => {
@@ -36,6 +37,8 @@ test('a PC without links never touches the keychain, and one whose key is lost c
   list = JSON.stringify({ added: [{}] });
   await host.start();
   assert.match((await host.handle({ type: 'state' })).problem ?? '', /could not be read/);
+  // A run may still go on over there, so this is not its final no.
+  await assert.rejects(host.call('pc', 'run.follow', {}), (error) => !(error instanceof RunError));
   await host.handle({ type: 'leave' });
   assert.equal(asked.at(-1), 'delete');
   assert.equal((await host.handle({ type: 'state' })).problem, null);

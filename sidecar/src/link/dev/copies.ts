@@ -157,6 +157,8 @@ export function cutLines(folder: string): void {
 const workerFile = (folder: string) => join(folder, WORKER, 'worker.mjs');
 
 async function askWorker(folder: string, command: string, argument: string): Promise<string> {
+  if (command === 'autostart')
+    throw new Error('A copy can’t start with this PC: it would replace the real worker.');
   if (command === 'kill') {
     signal(folder, 'SIGKILL', workerFile(folder));
     return `${WORKER} was killed. To start it again: npm run link -- ${WORKER} serve`;

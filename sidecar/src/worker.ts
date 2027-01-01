@@ -6,10 +6,9 @@ import { copyFile, mkdir, realpath, rm, rmdir, writeFile } from 'node:fs/promise
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import type * as Sqlite from 'node:sqlite';
 import { nonEmptyEnv } from './droidexPaths.js';
 import { errMsg } from './errors.js';
-import { linkFile } from './link/linkFile.js';
+import { isDamagedList, linkFile } from './link/linkFile.js';
 import { MyPcs } from './link/myPcs.js';
 import { linkRelayUrl, thisPcName } from './link/thisPc.js';
 import { createWorkerLinkKeyStore } from './linkKeyStore.js';
@@ -18,7 +17,7 @@ import { isService, workerService } from './workerService.js';
 
 const folder = join(
   nonEmptyEnv(process.env.DROIDEX_USER_DATA_DIR, join(homedir(), '.droidex')),
-  'worker',
+  'droidex-worker',
 );
 /** The user does not want it to start with this PC. */
 const declined = join(folder, 'no-autostart');
@@ -45,7 +44,8 @@ const say = (text: string) => {
 async function lockFolder(waitMs = 0): Promise<() => void> {
   // Node prints a warning about SQLite, which means nothing to the user.
   process.removeAllListeners('warning');
-  const sqlite = process.getBuiltinModule('node:sqlite') as typeof Sqlite | undefined;
+  const { getBuiltinModule } = process as Partial<typeof process>;
+  const sqlite = getBuiltinModule?.('node:sqlite');
   if (!sqlite) throw new Stop('This needs Node 22.13 or newer. Install it and try again.');
   await mkdir(folder, { recursive: true, mode: 0o700 });
   const lock = new sqlite.DatabaseSync(join(folder, 'lock'));
@@ -81,11 +81,17 @@ async function serve(link?: string, wantsService = false): Promise<void> {
       relayUrl: linkRelayUrl(),
       runs: runHost,
       onChange: () => {
-        if (pcs.isRemoved && !isStopping) end(`${name} was removed on your computer. ${MAKE_LINK}`);
+        if (pcs.isRemoved && !isStopping)
+          void end(`${name} was removed on your computer. ${MAKE_LINK}`);
       },
     },
     { ...createWorkerLinkKeyStore(join(folder, 'key')), ...linkFile(join(folder, 'list.json')) },
-  );
+  ).catch((error: unknown) => {
+    if (!isDamagedList(error)) throw error;
+    throw new Stop(
+      `The list of your computers is damaged. Run leave, then link again. ${MAKE_LINK}`,
+    );
+  });
   const close = () => {
     isStopping = true;
     pcs.stop();
@@ -94,8 +100,14 @@ async function serve(link?: string, wantsService = false): Promise<void> {
   const stop = (exitCode: number) => {
     void close().finally(() => process.exit(exitCode));
   };
-  const end = (reason: string) => {
+  /** For when no computer may use this PC. */
+  const end = async (reason: string) => {
+    isStopping = true;
+    pcs.stop();
     say(reason);
+    await runHost.deleteCopies().catch((error: unknown) => {
+      say(`The copies of your projects could not be deleted: ${errMsg(error)}`);
+    });
     stop(NEEDS_USER);
   };
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
@@ -103,13 +115,15 @@ async function serve(link?: string, wantsService = false): Promise<void> {
       stop(0);
     });
   const isLinked = pcs.list.pcs.length > 0 && !pcs.isRemoved;
-  if (link && !isLinked) {
+  if (!isLinked) {
+    // The last process may have ended before it could do this.
+    await runHost.deleteCopies();
+    if (!link) throw new Stop(`${name} is not linked yet. ${MAKE_LINK}`);
     say('Linking…');
     await pcs.join(link, () => {
-      end('This link is for a computer. Make one for a worker and use that.');
+      void end('This link is for a computer. Make one for a worker and use that.');
     });
-  } else if (!isLinked) throw new Stop(`${name} is not linked yet. ${MAKE_LINK}`);
-  else if (link) say(`${name} is already linked, so this link was not used.`);
+  } else if (link) say(`${name} is already linked, so this link was not used.`);
   const computers = pcs.list.pcs.map((pc) => pc.name).join(', ');
   say(`${name} is ready for ${computers}. Keep this running. Ctrl+C stops it.`);
 
@@ -125,7 +139,14 @@ async function serve(link?: string, wantsService = false): Promise<void> {
   }
   await close();
   unlock();
-  await workerService.start();
+  try {
+    await workerService.start();
+  } catch (error) {
+    await workerService.remove();
+    throw new Stop(
+      `This PC can’t start it by itself. Run serve and keep it open. ${errMsg(error)}`,
+    );
+  }
   say('It runs in the background now and starts with this PC. To stop that: autostart off');
   process.exit();
 }

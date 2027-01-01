@@ -17,11 +17,12 @@ const askedSchema = z.object({
  */
 export function answerWindow(host: Pick<LinkHost, 'handle'>): void {
   const answer = async (request: unknown): Promise<YourPcsReply> => {
+    const asked = yourPcsRequestSchema.safeParse(request);
+    if (!asked.success) return { ok: false, error: 'This is not a valid request.' };
     try {
-      return { ok: true, value: await host.handle(yourPcsRequestSchema.parse(request)) };
+      return { ok: true, value: await host.handle(asked.data) };
     } catch (error) {
-      const isInvalid = error instanceof z.ZodError;
-      return { ok: false, error: isInvalid ? 'This is not a valid request.' : errMsg(error) };
+      return { ok: false, error: errMsg(error) };
     }
   };
   process.on('message', (message: unknown) => {

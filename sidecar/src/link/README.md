@@ -41,7 +41,7 @@ the old list no longer counts. The key is never part of an error, a log or the l
   or remove PCs: `window.droidex.yourPcs` goes over Electron's private line to the engine
   (`windowLine.ts`). The bridge, which a phone and agents reach, has no such command.
 - **The worker** is `sidecar/dist/worker.mjs`, one file that needs only Node 22.13 or newer:
-  `serve <link>`, `serve`, `autostart on` or `off`, and `leave`. It keeps everything in `~/.droidex/worker`, and two
+  `serve <link>`, `serve`, `autostart on` or `off`, and `leave`. It keeps everything in `~/.droidex/droidex-worker`, and two
   never share that folder.
 - **Starting with the PC** is up to the user, whom the worker asks once. `workerService.ts` then
   makes a systemd user service or a LaunchAgent, and `leave` removes it.

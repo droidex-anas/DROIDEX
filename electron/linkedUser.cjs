@@ -1,6 +1,6 @@
 // One user ID and one counting switch for all computers a user linked. The engine
 // says what this PC is linked with, and brings what the other computers have over the
-// sealed link. Each change counts a round up, and the later round wins everywhere.
+// sealed link. Each change gets a later round, and the latest round wins everywhere.
 
 const REQUEST = 'linkedUser.request';
 const RESULT = 'linkedUser.result';
@@ -94,7 +94,9 @@ function createLinkedUser({ identity, usageAnalytics, diagnostics }) {
     inTurn(async () => {
       const link = await identity.link();
       const isJoined = link?.status === 'joined';
-      if (isJoined) await identity.saveLink({ ...link, [round]: link[round] + 1 });
+      // By time, so two old changes here don't beat one newer change on another computer.
+      if (isJoined)
+        await identity.saveLink({ ...link, [round]: Math.max(link[round] + 1, Date.now()) });
       const result = await change();
       if (isJoined) tellEngine({ type: CHANGED });
       return result;

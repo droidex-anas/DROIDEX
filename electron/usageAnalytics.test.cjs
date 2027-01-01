@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { createAnonymousIdentity } = require('./anonymousIdentity.cjs');
 const { createDiagnostics } = require('./diagnostics.cjs');
+const { createLinkedUser } = require('./linkedUser.cjs');
 const { createUsageAnalytics } = require('./usageAnalytics.cjs');
 
 async function installation(t) {
@@ -200,4 +201,35 @@ test('an id that counting deleted never reaches Sentry and cannot be linked to t
   await assert.rejects(transport.send(queued()), /diagnostics are off/);
   assert.equal(delivered.length, 1);
   assert.equal(await identity.stored(), null);
+});
+
+test('counting stays off when a computer that was away brings older changes', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  const diagnostics = { automaticDiagnosticsPreference: async () => ({ enabled: false }) };
+  const computer = async () => {
+    const usageAnalytics = (await installation(t)).launch();
+    const { identity } = usageAnalytics;
+    const user = createLinkedUser({ identity, usageAnalytics, diagnostics });
+    await identity.saveLink({ status: 'joined', idRound: 0, switchRound: 0 });
+    const ask = (request) =>
+      new Promise((resolve) =>
+        user.answer({ type: 'linkedUser.request', request }, ({ result }) => {
+          // It also says that something changed.
+          if (result) resolve(result.user);
+        }),
+      );
+    return {
+      setCounting: (isOn) => user.changeHere('switchRound', () => usageAnalytics.setEnabled(isOn)),
+      sync: (theirs) => ask({ op: 'sync', theirs }),
+    };
+  };
+  const away = await computer();
+  const here = await computer();
+  await away.setCounting(false);
+  await away.setCounting(true);
+  t.mock.timers.tick(1000);
+  await here.setCounting(false);
+
+  assert.equal((await here.sync(await away.sync(null))).isCounting, false);
+  assert.equal((await away.sync(await here.sync(null))).isCounting, false);
 });
