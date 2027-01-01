@@ -33,6 +33,8 @@ import type {
 } from './projects/projectSessionTools.js';
 import type { HarnessLimits } from './providers/harnessLimits.js';
 import type { PrWatchService } from './pullRequests/PrWatchService.js';
+import type { RemoteRuns } from './runs/runClient.js';
+import { runGuideLine } from './runs/runTools.js';
 import { OutsideCards } from './secrets/outsideCards.js';
 import { SECRETS_GUIDANCE } from './secrets/secretsGuidance.js';
 import type { SecretToolsHost } from './secrets/secretTools.js';
@@ -69,6 +71,7 @@ export interface SessionToolServersDependencies {
   library: LibraryService | undefined;
   projectTools: ProjectSessionTools | undefined;
   prWatch: PrWatchService | undefined;
+  remoteRuns?: RemoteRuns;
   secretTools: SecretToolsHost;
   sidebarSessions: SidebarSessions;
   spawnedChats: SpawnedChats;
@@ -181,9 +184,17 @@ export class SessionToolServers {
         this.d.secretTools,
         this.d.prWatch,
         tasks,
+        this.d.remoteRuns,
+        (id) => this.d.projectFolder(id) ?? undefined,
       );
+    const savedPc = cwd ? this.d.remoteRuns?.preferredPc(cwd) : undefined;
     const guidance = managesChats
-      ? [SECRETS_GUIDANCE, tasks && TASK_GUIDANCE, !attended && SCHEDULED_GUIDANCE]
+      ? [
+          SECRETS_GUIDANCE,
+          tasks && TASK_GUIDANCE,
+          !attended && SCHEDULED_GUIDANCE,
+          savedPc && runGuideLine(savedPc.pcName),
+        ]
           .filter(Boolean)
           .join('\n\n')
       : undefined;

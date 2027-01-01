@@ -22,6 +22,8 @@ const TOOL_TITLES = new Map([
   ['secret_list', 'List saved secrets'],
   ['task_suggest', 'Suggest a task'],
   ['task_withdraw', 'Take back a suggested task'],
+  ['run_on', 'Run a command on another PC'],
+  ['pc_list', 'List linked PCs'],
 ]);
 
 const PR_WATCH_TITLES = new Map([
@@ -49,6 +51,7 @@ const ALWAYS_ALLOWED = new Set([
   'secret_list',
   'task_suggest',
   'task_withdraw',
+  'pc_list',
 ]);
 
 /** Human approval text for DROIDEX tools; task context stays out of the card. */
@@ -107,6 +110,17 @@ export function sessionsToolDisplay(
       title: existing ? `Change teammate "${existing}"` : `Add teammate "${firstLine('name')}"`,
       detail,
     };
+  }
+  if (name === 'run_on') {
+    const pc = firstLine('pc');
+    const detail = [
+      firstLine('command'),
+      firstLine('folder') && `Folder: ${firstLine('folder')}`,
+      input.always === true && "Save as this project's PC",
+    ]
+      .filter(Boolean)
+      .join('\n');
+    return { title: pc ? `Run on "${pc}"` : title, detail };
   }
   if (name === 'session_mark') {
     const verb = { pinned: 'Pin', unpinned: 'Unpin', archived: 'Archive', renamed: 'Rename' }[
@@ -204,6 +218,10 @@ export function sessionsGrantScope(
     // Each new set of instructions is one to agree to.
     case 'teammate_save':
       return '';
+    case 'run_on':
+      return typeof input.pc === 'string' && input.pc.trim()
+        ? input.pc.trim().toLowerCase()
+        : 'default';
     // Allowing a pin must not allow an archive.
     case 'session_mark':
       return typeof input.sessionId === 'string' && typeof input.mark === 'string'

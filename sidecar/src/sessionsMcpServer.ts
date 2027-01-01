@@ -5,6 +5,8 @@ import { PROVIDER_KINDS } from '@droidex/protocol';
 import { z } from 'zod';
 import { RawArgsMcpServer, sessionTool } from './mcpToolUtils.js';
 import type { HarnessLimits } from './providers/harnessLimits.js';
+import type { RemoteRuns } from './runs/runClient.js';
+import { runTools } from './runs/runTools.js';
 import { outsideRunInput } from './secrets/secretRunner.js';
 import {
   secretTools,
@@ -66,6 +68,8 @@ export function createSessionsMcpServer(
   watches?: PrWatchService,
   /** Absent when the user wants no suggested tasks here. */
   tasks?: TaskSuggester,
+  remoteRuns?: RemoteRuns,
+  folderFor?: (sessionId: string) => string | undefined,
 ) {
   const appSessionId = () => {
     const id = appSessionIdForTool();
@@ -81,6 +85,7 @@ export function createSessionsMcpServer(
     ...(watches ? prWatchTools(appSessionId, sidebar, watches) : []),
     ...secretTools(appSessionId, secrets),
     ...(tasks ? taskTools(appSessionId, tasks) : []),
+    ...(remoteRuns ? runTools(appSessionId, remoteRuns, folderFor ?? (() => undefined)) : []),
   ]);
 }
 
