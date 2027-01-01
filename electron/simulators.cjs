@@ -179,7 +179,10 @@ function createSimulators({
   function fail(link) {
     link.failures += 1;
     const isLost = link.failures > RECONNECTS;
-    if (isLost) stopEngine(link);
+    if (isLost) {
+      stopEngine(link);
+      if (link.uses === 0) restSoon(link);
+    }
     update(link, { phase: isLost ? 'lost' : 'reconnecting' });
     return isLost;
   }
@@ -212,10 +215,12 @@ function createSimulators({
 
   function rest(link) {
     void stopEngine(link);
-    if (!isCurrent(link) || link.phase === 'off') return;
+    const isOn = isCurrent(link) && link.phase !== 'off';
     // `setAgents` goes on from here.
-    link.isKeptAwake = isWorking(link.chat.appSessionId);
+    link.isKeptAwake = isOn && isWorking(link.chat.appSessionId);
     if (link.isKeptAwake) return;
+    letGo(link);
+    if (!isOn) return;
     endLater(link, UNUSED_MS);
     fallAsleep(link).catch((error) => {
       console.error('[simulator] An unused simulator did not go to sleep:', error);
@@ -225,7 +230,7 @@ function createSimulators({
   async function fallAsleep(link) {
     const { idle, device } = link;
     if (await isUsedElsewhere(device.udid)) return;
-    if (await devices.isFollowedElsewhere(device.udid)) return;
+    if (await devices.isHeldElsewhere(device.udid)) return;
     // It has been used or let go of meanwhile.
     if (link.idle !== idle) return;
     link.sleeping = devices.sleep(device.udid);
@@ -234,7 +239,17 @@ function createSimulators({
     await link.sleeping;
   }
 
+  function letGo(link) {
+    link.letGo?.();
+    link.letGo = undefined;
+  }
+
   function wakeUp(link) {
+    if (!link.letGo) {
+      link.letGo = devices.hold(link.device.udid);
+      // Another DROIDEX can have put it to sleep, or have ended while it slept.
+      link.sleeping ??= Promise.resolve();
+    }
     if (link.sleeping) {
       const { udid } = link.device;
       const awake = link.sleeping.catch(() => {}).then(() => devices.wake(udid));
@@ -315,11 +330,8 @@ function createSimulators({
 
   /** Shuts down what a shell or another tool has left on and no chat has used. */
   async function shutDownStrays() {
-    for (const udid of await devices.leftOn(STRAY_MINUTES)) {
-      // Another DROIDEX shuts down what its own chats used.
-      if (await devices.isFollowedElsewhere(udid)) continue;
+    for (const udid of await devices.leftOn(STRAY_MINUTES))
       if (!ours.has(udid) && !linkOf(udid)) await turnOff(udid, { isUnused: true });
-    }
   }
 
   /** Turns a device on if it is off, and waits until it has finished starting. */
@@ -366,8 +378,6 @@ function createSimulators({
     const { udid, state: found } = link.device;
     if (found !== 'off' && !ours.has(udid)) ours.set(udid, false);
     update(link, { phase: found === 'on' ? 'connecting' : 'starting' });
-    // A DROIDEX that ended without a chance to clean up can have left it asleep.
-    if (found === 'on') link.sleeping = Promise.resolve(before);
     link.started = (async () => {
       await before;
       // It may have been let go of or turned off by now.
@@ -388,6 +398,7 @@ function createSimulators({
 
   function turnedOff(link) {
     void stopEngine(link);
+    letGo(link);
     appsClosed(link);
     update(link, { device: { ...link.device, state: 'off' }, phase: 'off', screen: undefined });
   }
@@ -460,6 +471,7 @@ function createSimulators({
     stopWatchingUnused(udid);
     forgetApp(link);
     link.engineStopped = Promise.all([stopEngine(link), wakeUp(link)?.catch(() => {})]);
+    letGo(link);
     lastEngines.set(udid, link.engineStopped);
     return link.engineStopped;
   }
@@ -579,7 +591,12 @@ function createSimulators({
   async function openApp(link, app, { folder, code, signal }) {
     forgetApp(link);
     const opened = await openSimulatorApp({
-      launch: (env) => onDevice(link, (udid) => devices.launch(udid, app.bundleId, env)),
+      launch: (env) =>
+        onDevice(
+          link,
+          (udid) => devices.launch(udid, app.bundleId, env),
+          () => signal.throwIfAborted(),
+        ),
       folder,
       code,
       signal,
@@ -634,7 +651,11 @@ function createSimulators({
     let isKept = false;
     // A start that is under way would turn it on again.
     const shuttingDown = Promise.all(boots).then(async () => {
-      isKept = isUnused && ((!ours.get(udid) && (await isUsedElsewhere(udid))) || isNeeded(udid));
+      isKept =
+        isUnused &&
+        ((!ours.get(udid) && (await isUsedElsewhere(udid))) ||
+          (await devices.isHeldElsewhere(udid)) ||
+          isNeeded(udid));
       if (!isKept) await devices.shutDown(udid);
     });
     const settled = shuttingDown.catch(() => {});
@@ -896,8 +917,8 @@ function createSimulators({
           left.map(async ([udid, isStartedHere]) => {
             stopWatchingUnused(udid);
             const isKept =
-              !isStartedHere &&
-              ((await devices.areOpenInXcode()) || (await devices.isFollowedElsewhere(udid)));
+              (await devices.isHeldElsewhere(udid)) ||
+              (!isStartedHere && (await devices.areOpenInXcode()));
             if (!isKept) await devices.shutDown(udid);
           }),
         );

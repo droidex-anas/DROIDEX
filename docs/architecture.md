@@ -440,15 +440,15 @@ channel the browser uses (`desktopRequestChannel.ts`, answered by
   the Mac for ten minutes.
 - DROIDEX shuts down a chat's simulator, which gives its memory back, when the chat lets
   go of it or takes another, after it slept for 15 minutes, and when it quits. Starting
-  it again opens the app that ran on it. One that is used elsewhere never sleeps: Device
-  Hub or `xcodebuild` runs, another DROIDEX has it, or somebody else started it and an
-  app was opened on it in the last ten minutes. After ten minutes it is shut down if
-  DROIDEX started it or only another DROIDEX has it, and is otherwise looked at again
-  every ten minutes. Xcode builds give way to everything else on the Mac.
-- A simulator that no chat has used is shut down as well once it has been on for half an
+  it again tries to open the app that ran on it. One that is used elsewhere never
+  sleeps: Device Hub or `xcodebuild` runs, another DROIDEX uses it, or somebody else
+  started it and an app was opened on it in the last ten minutes. That is looked at
+  every ten minutes, and one that DROIDEX started is shut down then, unless another
+  DROIDEX uses it. Xcode builds give way to everything else on the Mac.
+- A simulator that no chat here has used is shut down as well once it has been on for half an
   hour in which no app was opened on it. It is looked for every ten minutes. It stays on
-  while Device Hub or `xcodebuild` runs, a process names it, or another DROIDEX has it,
-  which keeps the device's folder open to tell.
+  while Device Hub or `xcodebuild` runs, a process names it, or another DROIDEX uses it,
+  which keeps the device's folder open for that long to tell.
 - While the chat's simulator is on screen, what the user sends takes a picture of it
   along ([below](#what-a-prompt-carries)).
 

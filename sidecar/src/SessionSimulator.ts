@@ -30,6 +30,10 @@ const AGENT_EVENTS = new Set<ServerEvent['type']>([
   'session.child',
   'approval.requested',
   'question.requested',
+  'secret.requested',
+  'secret.run_requested',
+  'secret.connection_requested',
+  'secret.sign_in_requested',
   'interaction.cancelled',
 ]);
 // Not every end of an agent's work comes with an event: a sub-agent's last step can have none.

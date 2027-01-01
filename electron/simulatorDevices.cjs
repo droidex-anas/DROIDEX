@@ -86,8 +86,20 @@ async function hasNewApp(udid) {
 /** The device whose first process it is, if it is one's. */
 const deviceOf = ({ args }) => /^launchd_sim .*\/CoreSimulator\/Devices\/([^/]+)\//.exec(args)?.[1];
 
-/** Whether another DROIDEX follows the device, as each keeps the folder of those it does open. */
-async function isFollowedElsewhere(udid) {
+/** Tells another DROIDEX that this one uses the device, until it lets go or ends, however that is. */
+function hold(udid) {
+  let folder;
+  try {
+    folder = openSync(path.join(DEVICE_FOLDERS, udid));
+  } catch {
+    // It has just been deleted.
+    return () => {};
+  }
+  return () => closeSync(folder);
+}
+
+/** Whether another DROIDEX uses the device. */
+async function isHeldElsewhere(udid) {
   const folder = path.join(DEVICE_FOLDERS, udid);
   // One that is run from its code goes by the name of Electron.
   const args = ['-t', '-a', '-c', 'DROIDEX', '-c', 'Electron', '--', folder];
@@ -327,18 +339,14 @@ function createSimulatorDevices({
     }
 
     // CoreSimulator writes a device's state to this folder as it changes.
-    const folder = path.join(DEVICE_FOLDERS, udid);
-    const watcher = watchFolder(folder, () => {
+    const watcher = watchFolder(path.join(DEVICE_FOLDERS, udid), () => {
       isStale = true;
       void read();
     });
-    // Tells another DROIDEX that this one has it, until it stops, however that is.
-    const held = openSync(folder);
     void read();
     return () => {
       isClosed = true;
       watcher.close();
-      closeSync(held);
     };
   }
 
@@ -354,7 +362,8 @@ function createSimulatorDevices({
     shutDown,
     areOpenInXcode,
     hasNewApp,
-    isFollowedElsewhere,
+    hold,
+    isHeldElsewhere,
     leftOn,
     sleep: (udid) => signalApps(udid, 'SIGSTOP'),
     wake: (udid) => signalApps(udid, 'SIGCONT'),
