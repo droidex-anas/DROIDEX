@@ -2,116 +2,64 @@
 // folder. Only Electron's main process reaches the keychain; the sidecar asks
 // over its private process channel.
 
-const fs = require('node:fs/promises');
 const path = require('node:path');
-const { isKeychainAvailable, writeAtomicFile } = require('./secretsFile.cjs');
+const { lazySafeStorage } = require('./connectorVault.cjs');
+const { createSecretsFile, SecretsRefusal } = require('./secretsFile.cjs');
 
 const REQUEST = 'linkKey.request';
 const RESULT = 'linkKey.result';
+const UNREADABLE =
+  "This PC's link key could not be read. Delete link-key.bin in the DROIDEX data folder and link this PC again.";
 
-class LinkKeyError extends Error {}
-
-const lazySafeStorage = {
-  isEncryptionAvailable: () => require('electron').safeStorage.isEncryptionAvailable(),
-  getSelectedStorageBackend: () => require('electron').safeStorage.getSelectedStorageBackend?.(),
-  encryptString: (text) => require('electron').safeStorage.encryptString(text),
-  decryptString: (bytes) => require('electron').safeStorage.decryptString(bytes),
-};
-
-function keychainError(kind, platform) {
-  const [name, missing, locked] =
-    platform === 'darwin'
-      ? [
-          'the macOS Keychain',
-          'Unlock your login keychain in Keychain Access and restart DROIDEX.',
-          'Unlock your login keychain, allow DROIDEX in Keychain Access, and try again.',
-        ]
-      : platform === 'linux'
-        ? [
-            'the system keyring',
-            'Unlock GNOME Keyring or KWallet, or install a Secret Service keyring, and restart DROIDEX.',
-            'Unlock GNOME Keyring or KWallet and try again.',
-          ]
-        : ['the system keychain', 'Unlock it and restart DROIDEX.', 'Unlock it and try again.'];
-  if (kind === 'unavailable')
-    return `DROIDEX Link needs ${name} to protect this PC's key. ${missing}`;
-  const action = kind === 'load' ? "read this PC's link key from" : "save this PC's link key in";
-  return `Could not ${action} ${name}. ${locked}`;
-}
-
-function createLinkKeyStore({
-  userData,
-  safeStorage = lazySafeStorage,
-  platform = process.platform,
-}) {
-  let writes = Promise.resolve();
-  const filePath = () => path.join(userData(), 'link-key.bin');
-  const requireKeychain = () => {
-    if (!isKeychainAvailable(safeStorage))
-      throw new LinkKeyError(keychainError('unavailable', platform));
-  };
+function createLinkKeyStore({ userData, safeStorage = lazySafeStorage }) {
+  const file = createSecretsFile({
+    filePath: () => path.join(userData(), 'link-key.bin'),
+    safeStorage,
+    empty: () => ({ key: null }),
+    isValid: (doc) =>
+      doc !== null &&
+      typeof doc === 'object' &&
+      (doc.key === null || (typeof doc.key === 'string' && doc.key.length > 0)),
+    unreadable: UNREADABLE,
+  });
 
   async function loadKey() {
-    let bytes;
-    try {
-      bytes = await fs.readFile(filePath());
-    } catch (error) {
-      if (error.code === 'ENOENT') return null;
-      throw new LinkKeyError("Could not read this PC's link key file. Check folder permissions.");
-    }
-    requireKeychain();
-    try {
-      const secret = bytes.length ? safeStorage.decryptString(bytes) : '';
-      if (secret) return secret;
-    } catch {
-      // Never surface raw safeStorage errors.
-    }
-    throw new LinkKeyError(keychainError('load', platform));
+    return (await file.loaded()).key;
   }
 
-  function saveKey(secret) {
-    if (typeof secret !== 'string' || !secret)
-      return Promise.reject(new LinkKeyError('Cannot save an empty link key.'));
-    const run = writes.then(async () => {
-      requireKeychain();
-      let encrypted;
-      try {
-        encrypted = safeStorage.encryptString(secret);
-      } catch {
-        throw new LinkKeyError(keychainError('save', platform));
-      }
-      const target = filePath();
-      try {
-        await fs.mkdir(path.dirname(target), { recursive: true });
-        await writeAtomicFile(target, encrypted);
-      } catch {
-        throw new LinkKeyError(
-          "Could not write this PC's link key file. Check disk space and permissions.",
-        );
-      }
-    });
-    writes = run.catch(() => {});
-    return run;
+  async function saveKey(secret) {
+    if (typeof secret !== 'string' || !secret) {
+      throw new SecretsRefusal('Cannot save an empty link key.');
+    }
+    await file.update(() => ({ key: secret }));
+  }
+
+  async function run(request) {
+    if (request?.op === 'load') return loadKey();
+    if (request?.op === 'save') {
+      await saveKey(request.secret);
+      return null;
+    }
+    throw new SecretsRefusal('Unknown link key operation.');
   }
 
   function answer(message, reply) {
-    if (message?.type !== REQUEST) return false;
-    const { id, op } = message;
-    if (typeof id !== 'number') return true;
-    const pending =
-      op === 'load'
-        ? loadKey().then((key) => ({ type: RESULT, id, ok: true, key }))
-        : op === 'save'
-          ? saveKey(message.secret).then(() => ({ type: RESULT, id, ok: true }))
-          : Promise.reject(new LinkKeyError('Unknown link key operation.'));
-    pending.then(reply, (error) =>
-      reply({
-        type: RESULT,
-        id,
-        ok: false,
-        error:
-          error instanceof LinkKeyError ? error.message : "Could not access this PC's link key.",
-      }),
+    if (message?.type !== REQUEST || typeof message.id !== 'string') return false;
+    const { id, request } = message;
+    run(request).then(
+      (key) => reply({ type: RESULT, id, result: { ok: true, key } }),
+      (error) =>
+        reply({
+          type: RESULT,
+          id,
+          result: {
+            ok: false,
+            error:
+              error instanceof SecretsRefusal
+                ? error.message
+                : "This PC's link key could not be saved or read. Unlock the system keychain and check disk space.",
+          },
+        }),
     );
     return true;
   }

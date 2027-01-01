@@ -27,10 +27,7 @@ const FACTORY_API_KEY_READ_WARNING =
 function createSidecarSupervisor(options) {
   const canvasAssetSecret = crypto.randomBytes(32).toString('hex');
   const connectorVault = createConnectorVault({ userData: () => options.userData() });
-  const linkKeyStore = createLinkKeyStore({
-    userData: () => options.userData(),
-    safeStorage: options.safeStorage,
-  });
+  const linkKeyStore = createLinkKeyStore({ userData: () => options.userData() });
   const spawnProcess = options.spawnProcess || forkUtilitySidecar;
   const output = options.stdout || process.stdout;
   const errorOutput = options.stderr || process.stderr;
@@ -315,13 +312,7 @@ function createSidecarSupervisor(options) {
         }
         // A sidecar closing as the answer goes out simply never gets it.
         const send = (reply) => {
-          if (activeRun === run && nextChild.connected) {
-            try {
-              nextChild.send(reply, () => undefined);
-            } catch {
-              // The run is already closing; its replacement asks for itself.
-            }
-          }
+          if (nextChild.connected) nextChild.send(reply, () => undefined);
         };
         if (connectorVault.answer(message, send)) return;
         if (linkKeyStore.answer(message, send)) return;

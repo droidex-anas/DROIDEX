@@ -1,104 +1,65 @@
 import './utilityParent.js';
-import { randomBytes } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { chmod, lstat, mkdir, open, rename, unlink } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { chmod, lstat, mkdir, open } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import {
+  createDesktopRequestChannel,
+  type DesktopChannelProcess,
+} from './desktopRequestChannel.js';
 import { droidexUserDataDir } from './droidexPaths.js';
+import { writeFileAtomically } from './projects/atomicWrite.js';
 
 export interface LinkKeyStore {
   loadKey: () => Promise<string | null>;
   saveKey: (secret: string) => Promise<void>;
 }
 
-export type LinkKeyChannel = Pick<NodeJS.EventEmitter, 'on' | 'once' | 'off'> & {
-  connected?: boolean;
-  send?: (message: unknown, callback?: (error: Error | null) => void) => boolean;
-};
+type LinkKeyRequest = { op: 'load' } | { op: 'save'; secret: string };
+type LinkKeyResult = { ok: true; key: string | null } | { ok: false; error: string };
 
-const REQUEST = 'linkKey.request';
-const RESULT = 'linkKey.result';
-const ANSWER_TIMEOUT_MS = 10_000;
-let nextRequestId = 0;
+// A macOS or Linux keychain unlock prompt can stay open while the user is away;
+// timing out early would let main finish saving a key the engine thought failed.
+const KEYCHAIN_LIMIT_MS = 10 * 60_000;
 
-function parseResult(message: unknown, expectedId: number) {
-  if (!message || typeof message !== 'object') return null;
-  if (!('type' in message) || message.type !== RESULT) return null;
-  if (!('id' in message) || message.id !== expectedId) return null;
-  if (!('ok' in message) || typeof message.ok !== 'boolean') return null;
-  const key = 'key' in message ? message.key : undefined;
-  const error = 'error' in message && typeof message.error === 'string' ? message.error : undefined;
-  return { ok: message.ok, key, error };
+function isLinkKeyResult(result: object): result is LinkKeyResult {
+  if (!('ok' in result) || typeof result.ok !== 'boolean') return false;
+  if (result.ok) {
+    return (
+      'key' in result &&
+      (result.key === null || (typeof result.key === 'string' && result.key.length > 0))
+    );
+  }
+  return 'error' in result && typeof result.error === 'string';
 }
 
 /** Desktop key store: asks Electron's main process over the private IPC channel. */
-export function createDesktopLinkKeyStore(options?: {
-  channel?: LinkKeyChannel;
-  timeoutMs?: number;
-}): LinkKeyStore {
-  const channel = options?.channel ?? process;
-  const timeoutMs = options?.timeoutMs ?? ANSWER_TIMEOUT_MS;
-
-  function request(payload: { op: 'load' } | { op: 'save'; secret: string }) {
-    const send = channel.send?.bind(channel);
-    if (!send || channel.connected === false) {
-      return Promise.reject(
-        new Error('DROIDEX Link needs the DROIDEX desktop app to reach the system keychain.'),
-      );
-    }
-    const id = ++nextRequestId;
-    return new Promise<string | null>((resolve, reject) => {
-      let settled = false;
-      const finish = (value: string | null, err?: string) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        channel.off('message', onMessage);
-        channel.off('disconnect', onClosed);
-        channel.off('exit', onClosed);
-        if (err) reject(new Error(err));
-        else resolve(value);
-      };
-      const onClosed = () => {
-        finish(null, 'DROIDEX closed before answering the link key request.');
-      };
-      const onMessage = (message: unknown) => {
-        const parsed = parseResult(message, id);
-        if (!parsed) return;
-        const { ok, key, error } = parsed;
-        if (!ok) {
-          finish(null, error && error.length > 0 ? error : "Could not access this PC's link key.");
-        } else if (payload.op === 'save') {
-          finish(null);
-        } else if (key === null || (typeof key === 'string' && key.length > 0)) {
-          finish(key);
-        } else {
-          finish(null, 'DROIDEX returned an invalid link key response.');
-        }
-      };
-      const timer = setTimeout(() => {
-        finish(
-          null,
-          "Timed out waiting for DROIDEX to access this PC's link key in the system keychain.",
-        );
-      }, timeoutMs);
-      channel.on('message', onMessage);
-      channel.once('disconnect', onClosed);
-      channel.once('exit', onClosed);
-      try {
-        send({ type: REQUEST, id, ...payload }, (error) => {
-          if (error) finish(null, "Could not reach DROIDEX to access this PC's link key.");
-        });
-      } catch {
-        finish(null, "Could not reach DROIDEX to access this PC's link key.");
-      }
-    });
-  }
+export function createDesktopLinkKeyStore(channel?: DesktopChannelProcess): LinkKeyStore {
+  const ask = createDesktopRequestChannel<LinkKeyRequest, LinkKeyResult>(
+    {
+      requestType: 'linkKey.request',
+      resultType: 'linkKey.result',
+      isResult: isLinkKeyResult,
+      limitMs: () => KEYCHAIN_LIMIT_MS,
+      unavailableMessage:
+        'DROIDEX Link needs the DROIDEX desktop app to reach the system keychain.',
+      closedMessage: 'DROIDEX closed before answering the link key request.',
+      lateMessage: (_request, seconds) =>
+        `Timed out waiting ${String(seconds)} seconds for DROIDEX to access this PC's link key in the system keychain.`,
+    },
+    channel,
+  );
 
   return {
-    loadKey: () => request({ op: 'load' }),
-    saveKey: async (secret) => {
+    async loadKey() {
+      const result = await ask({ id: randomUUID(), request: { op: 'load' } });
+      if (!result.ok) throw new Error(result.error);
+      return result.key;
+    },
+    async saveKey(secret) {
       if (typeof secret !== 'string' || !secret) throw new Error('Cannot save an empty link key.');
-      await request({ op: 'save', secret });
+      const result = await ask({ id: randomUUID(), request: { op: 'save', secret } });
+      if (!result.ok) throw new Error(result.error);
     },
   };
 }
@@ -178,28 +139,7 @@ export function createWorkerLinkKeyStore(
         throw new Error(
           `Refusing to overwrite link key "${filePath}": must be a regular file owned by you.`,
         );
-      const tmp = join(
-        dir,
-        `.${basename(filePath)}.${String(process.pid)}.${randomBytes(6).toString('hex')}.tmp`,
-      );
-      const handle = await open(
-        tmp,
-        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-        0o600,
-      );
-      let renamed = false;
-      try {
-        try {
-          await handle.writeFile(secret, 'utf8');
-          await handle.sync();
-        } finally {
-          await handle.close();
-        }
-        await rename(tmp, filePath);
-        renamed = true;
-      } finally {
-        if (!renamed) await unlink(tmp).catch(() => undefined);
-      }
+      await writeFileAtomically(filePath, secret);
     });
     writes = run.catch(() => undefined);
     return run;
