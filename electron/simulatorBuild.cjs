@@ -36,7 +36,7 @@ function createSimulatorBuilds({ simulators, buildsFolder, xcodebuild = runXcode
   const turns = new Map(); // build folder -> its last build
 
   /** Answers once the app runs, or that it is still building after 45 seconds. */
-  function run(appSessionId, input, { byAgent = false, working } = {}) {
+  function run(appSessionId, input, { byAgent = false } = {}) {
     jobs.get(appSessionId)?.abort.abort();
     const abort = new AbortController();
     const startedAt = performance.now();
@@ -51,7 +51,7 @@ function createSimulatorBuilds({ simulators, buildsFolder, xcodebuild = runXcode
     const job = { abort, building, byAgent };
     jobs.set(appSessionId, job);
     if (byAgent) untold.set(appSessionId, job);
-    job.result = perform(appSessionId, job, input, { byAgent, working }).finally(() => {
+    job.result = perform(appSessionId, job, input).finally(() => {
       if (jobs.get(appSessionId) === job) jobs.delete(appSessionId);
     });
     // Whoever still waits for it hears of a failure.
@@ -82,8 +82,8 @@ function createSimulatorBuilds({ simulators, buildsFolder, xcodebuild = runXcode
     }
   }
 
-  async function perform(appSessionId, job, input, options) {
-    const target = await simulators.openForRun(appSessionId, options);
+  async function perform(appSessionId, job, input) {
+    const target = await simulators.openForRun(appSessionId, { byAgent: job.byAgent });
     const signal = AbortSignal.any([job.abort.signal, target.signal]);
     // The user is not kept waiting for Xcode to stop.
     const aborted = new Promise((_, reject) => {

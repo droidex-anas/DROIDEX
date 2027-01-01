@@ -40,6 +40,7 @@ import type {
   PersistenceRecovery,
   ProviderStatus,
   SessionSummary,
+  SimulatorNews,
   ModelInfo,
   ModelSwitch,
   ReasoningEffort,
@@ -281,6 +282,7 @@ export interface SessionManagerOptions extends CanvasHostOptions {
   requestBrowser?: RequestBrowser;
   /** The desktop app's simulator channel; without one no chat gets its tools. */
   requestSimulator?: RequestSimulator | undefined;
+  tellSimulators?: (news: SimulatorNews) => void;
   /** The desktop app's secrets channel; without one, secret tools fail. */
   secretsChannel?: SecretsChannel;
   agentDesktop?: AgentDesktopFiles | undefined;
@@ -769,6 +771,7 @@ export class SessionManager {
     this.emit = (event) => {
       publish(event);
       this.suggestions.observe(event);
+      this.simulator.observe(event);
       switch (event.type) {
         case 'session.updated':
           if (!event.session.streaming) {
@@ -993,6 +996,7 @@ export class SessionManager {
       },
       requestClosed: (appSessionId, requestId) => {
         this.sidebarSessions.needsYou.settled(appSessionId, requestId);
+        this.simulator.agentsChanged();
         // An open question holds its chat's runtime; the last one settling can free it.
         this.runtimeRetirement.arm();
       },
@@ -1521,11 +1525,21 @@ export class SessionManager {
         const mode = live.summary.interactionMode;
         return { folder: this.projectFolder(id), autonomy, mode };
       },
-      workingChats: () =>
-        this.registry
-          .liveSessionsSnapshot()
-          .map(({ summary }) => summary.appSessionId)
-          .filter((id) => this.isChatWorking(id)),
+      agents: () =>
+        Object.fromEntries(
+          this.registry
+            .liveSessionsSnapshot()
+            .map(({ summary }) => summary.appSessionId)
+            .filter((id) => this.isChatWorking(id))
+            .map((id) => {
+              // A request does not say which agent made it, so the others may go on working.
+              const isWaiting =
+                this.interactions.isAwaitingAnswer(id) &&
+                !this.childSessions.hasUnsettledChildren(id);
+              return [id, isWaiting ? 'waiting' : 'working'];
+            }),
+        ),
+      tell: (news) => options.tellSimulators?.(news),
     });
     this.toolServers = new SessionToolServers({
       emit,

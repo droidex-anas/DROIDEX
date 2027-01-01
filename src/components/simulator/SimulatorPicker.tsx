@@ -1,8 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import type { SimulatorState } from '@droidex/protocol';
+import type { ListedSimulator, SimulatorState } from '@droidex/protocol';
 import { ChevronDown, Phone, Plus, Tablet } from '@droidex/icons';
 import { useStoreSelector } from '../../hooks/useStore';
-import type { SimulatorApi } from '../../lib/desktopContract';
 import { ipcErrorMessage } from '../../lib/ipcError';
 import { simulatorApi } from '../../lib/simulator';
 import { toast } from '../../lib/toast';
@@ -10,8 +9,6 @@ import { Button } from '../ui/Button';
 import { Menu } from '../ui/Menu';
 
 const AddSimulator = lazy(() => import('./AddSimulator'));
-
-type ListedDevice = Awaited<ReturnType<SimulatorApi['devices']>>[number];
 
 /** Names the chat's simulator, and picks, adds or shuts one down. */
 export function SimulatorPicker({
@@ -63,7 +60,7 @@ export function SimulatorPicker({
         }}
         anchorRef={buttonRef}
         label="Simulators"
-        width={280}
+        width={320}
       >
         {problem && <Menu.Note role="alert">{problem}</Menu.Note>}
         {!devices && !problem && <Menu.Note>Looking for simulators…</Menu.Note>}
@@ -133,7 +130,7 @@ export function SimulatorPicker({
 // The Mac's simulators as they are each time the menu opens. The last list shows
 // until the new one is in.
 function useDevices(open: boolean) {
-  const [devices, setDevices] = useState<ListedDevice[] | null>(null);
+  const [devices, setDevices] = useState<ListedSimulator[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -156,13 +153,13 @@ function DeviceList({
   attached,
   onPick,
 }: {
-  devices: ListedDevice[];
+  devices: ListedSimulator[];
   appSessionId: string;
   attached: string | undefined;
-  onPick: (device: ListedDevice) => void;
+  onPick: (device: ListedSimulator) => void;
 }) {
   if (devices.length === 0) return <Menu.Note>No simulators yet.</Menu.Note>;
-  const groupOf = ({ state, runtime, usedBy }: ListedDevice) => {
+  const groupOf = ({ state, runtime, usedBy }: ListedSimulator) => {
     if (usedBy !== undefined && usedBy !== appSessionId) return 'Move here from another chat';
     return state === 'off' ? runtime : 'Running';
   };
@@ -192,12 +189,12 @@ function DeviceItem({
   checked,
   onSelect,
 }: {
-  device: ListedDevice;
+  device: ListedSimulator;
   here: string;
   checked: boolean;
   onSelect: () => void;
 }) {
-  const { usedBy } = device;
+  const { usedBy, isAsleep } = device;
   const usedElsewhere = usedBy !== undefined && usedBy !== here;
   const chat = useStoreSelector((state) =>
     usedElsewhere && usedBy in state.sessions ? state.sessions[usedBy].title : undefined,
@@ -211,6 +208,7 @@ function DeviceItem({
       <Menu.Text description={chat ?? (device.state === 'off' ? undefined : device.runtime)}>
         {device.name}
       </Menu.Text>
+      {isAsleep && <Menu.Meta>Asleep</Menu.Meta>}
     </Menu.Item>
   );
 }

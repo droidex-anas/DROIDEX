@@ -11,8 +11,8 @@ function createSimulatorRequests({ simulators, builds }) {
   const actions = {
     support: async () => ({ support: await simulators().support() }),
     devices: async () => ({ devices: await simulators().list() }),
-    attach: async ({ appSessionId, udid, working }) => {
-      await simulators().attachForAgent(appSessionId, udid, working);
+    attach: async ({ appSessionId, udid }) => {
+      await simulators().attachForAgent(appSessionId, udid);
     },
     detach: async ({ appSessionId }) => {
       await simulators().detach(appSessionId);
@@ -25,10 +25,10 @@ function createSimulatorRequests({ simulators, builds }) {
         throw new Error('Only the simulator attached to this chat can be shut down.');
       await simulators().shutDown(udid);
     },
-    run: async ({ appSessionId, folder, scheme, appPath, working }) =>
+    run: async ({ appSessionId, folder, scheme, appPath }) =>
       withScreen(
         appSessionId,
-        await builds().run(appSessionId, { folder, scheme, appPath }, { byAgent: true, working }),
+        await builds().run(appSessionId, { folder, scheme, appPath }, { byAgent: true }),
       ),
     // Without the screen: the build can be the user's own, which no agent was let see.
     wait: async ({ appSessionId }) => ({ run: await builds().wait(appSessionId) }),
