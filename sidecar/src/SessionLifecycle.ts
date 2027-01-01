@@ -1523,7 +1523,11 @@ export class SessionLifecycle {
       deliverScheduledMessage(
         {
           dependencies: this.dependencies,
-          canResume: () => !automatic || this.canStartAutomaticRuntime(),
+          // A resume under way already holds its slot, and the delivery joins it.
+          canResume: () =>
+            !automatic ||
+            this.resumeOperations.has(appSessionId) ||
+            this.canStartAutomaticRuntime(),
           makeRoom: (id) => this.dependencies.releaseRuntimeForCapacity(id),
           resume: (id) => this.resume(id, automatic),
           release: (id) => this.close(id, 'preserve-pending'),

@@ -357,13 +357,16 @@ export class BotChildLauncher {
     permitted: (login: BotLogin) => boolean,
   ): Promise<Partial<Record<DroidProfile, BotLoginAvailability>>> {
     const runs = droid === 'ready' || droid === 'unauthenticated';
+    const read = async (droidProfile: DroidProfile): Promise<BotLoginAvailability> => {
+      if (!runs) return { readiness: droid, models: [] };
+      const message = await this.host.homeRefusal('droid');
+      return message
+        ? { readiness: 'error', models: [], message }
+        : this.host.readAltLogin(droidProfile);
+    };
     const logins = await Promise.all(
       DROID_PROFILES.filter((droidProfile) => permitted({ provider: 'droid', droidProfile })).map(
-        async (droidProfile) =>
-          [
-            droidProfile,
-            runs ? await this.host.readAltLogin(droidProfile) : { readiness: droid, models: [] },
-          ] as const,
+        async (droidProfile) => [droidProfile, await read(droidProfile)] as const,
       ),
     );
     return Object.fromEntries(logins);
