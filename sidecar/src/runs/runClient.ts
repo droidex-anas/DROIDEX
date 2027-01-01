@@ -80,6 +80,8 @@ interface Job {
   watcher?: (report: RemoteRunReport) => void;
 }
 
+type RunningJob = Pick<Job, 'run' | 'signal'>;
+
 /**
  * The asking PC's runs. Each has one saved record and one worker, which goes on after a
  * lost line or a restart until the result is handed over.
@@ -234,21 +236,23 @@ export class RemoteRuns {
   }
 
   private async carryOut(job: Job, isResumed: boolean): Promise<RemoteRunReport> {
-    const { runId, createdAt, pcName } = job.run;
-    const isThere =
-      isResumed &&
-      (await this.ask(job, RUN_CALLS.follow, { runId, offset: 0 })).status !== 'not found';
-    if (!isThere) {
-      // The other PC forgets a run after a day, so this could start it a second time.
-      if (Date.now() - createdAt > DAY_MS)
-        throw new RunError(`${pcName} did not answer for a day.`);
-      await this.send(job);
-    }
+    let isThere = isResumed && (await this.isThere(job));
+    while (!isThere) isThere = await this.send(job);
     return this.follow(job);
   }
 
-  /** Packs the project as it is now, sends what the other PC lacks and starts the run. */
-  private async send(job: Job): Promise<void> {
+  /** Whether the other PC has the run. If not, it may be started there. */
+  private async isThere(job: Job): Promise<boolean> {
+    const { runId, createdAt, pcName } = job.run;
+    const { status } = await this.ask(job, RUN_CALLS.follow, { runId, offset: 0 });
+    // The other PC forgets a run after a day, so a start could then be its second.
+    if (status === 'not found' && Date.now() - createdAt > DAY_MS)
+      throw new RunError(`${pcName} doesn’t know this run, and it is too old to start now.`);
+    return status !== 'not found';
+  }
+
+  /** Packs the project as it is now, sends it and starts the run. False when parts got lost there. */
+  private async send(job: Job): Promise<boolean> {
     const { run } = job;
     const { runId, command } = run;
     const folder = await realpath(run.folder);
@@ -271,14 +275,17 @@ export class RemoteRuns {
         bundleBytes: bundle.bytes,
         subpath: relative(snapshot.repoRoot, folder).replaceAll('\\', '/'),
       };
-      let isStarted = false;
-      while (!isStarted) {
-        for (let offset = 0; bundle.needed && offset < bundle.bytes; ) {
-          const data = (await readPart(bundle.filePath, offset, CHUNK_BYTES)).toString('base64');
-          offset = (await this.ask(job, RUN_CALLS.chunk, { runId, offset, data })).received;
-        }
-        isStarted = (await this.ask(job, RUN_CALLS.start, start)).status !== 'not found';
+      for (let offset = 0; bundle.needed && offset < bundle.bytes; ) {
+        const data = (await readPart(bundle.filePath, offset, CHUNK_BYTES)).toString('base64');
+        offset = (await this.ask(job, RUN_CALLS.chunk, { runId, offset, data })).received;
       }
+      let isRepeated = false;
+      return await this.repeat(job, async () => {
+        // The start may have arrived, with only its answer lost.
+        if (isRepeated && (await this.isThere(job))) return true;
+        isRepeated = true;
+        return (await this.call(job, RUN_CALLS.start, start)).status !== 'not found';
+      });
     } finally {
       if (bundle.needed) await bundle.cleanup();
     }
@@ -307,35 +314,38 @@ export class RemoteRuns {
     }
   }
 
-  private ask<I, A>(job: Pick<Job, 'run' | 'signal'>, call: RunCall<I, A>, input: I): Promise<A> {
-    const { run, signal } = job;
-    return this.repeat(job, async () => {
-      const sent = parseRunCall(call.input, input);
-      const limited = AbortSignal.any([signal, AbortSignal.timeout(ANSWER_MS)]);
-      const answer = await this.pcs
-        .call(run.pcId, call.method, sent, limited)
-        .catch((error: unknown) => {
-          if (!(error instanceof RunError)) throw error;
-          throw new RunError(`${run.pcName}: ${error.message}`);
-        });
-      return parseRunCall(call.answer, answer);
-    });
+  private ask<I, A>(job: RunningJob, call: RunCall<I, A>, input: I): Promise<A> {
+    return this.repeat(job, () => this.call(job, call, input));
   }
 
-  /** Does a step again until it works, the other PC says no or a day is over. */
-  private async repeat<T>(
-    { run, signal }: Pick<Job, 'run' | 'signal'>,
-    step: () => T | Promise<T>,
-  ): Promise<T> {
-    const since = Date.now();
+  private async call<I, A>({ run, signal }: RunningJob, call: RunCall<I, A>, input: I): Promise<A> {
+    const sent = parseRunCall(call.input, input);
+    const limited = AbortSignal.any([signal, AbortSignal.timeout(ANSWER_MS)]);
+    const answer = await this.pcs
+      .call(run.pcId, call.method, sent, limited)
+      .catch((error: unknown) => {
+        if (!(error instanceof RunError)) throw error;
+        throw new RunError(`${run.pcName}: ${error.message}`);
+      });
+    return parseRunCall(call.answer, answer);
+  }
+
+  /** Does a step again until it works, the other PC says no or a day of trying is over. */
+  private async repeat<T>({ run, signal }: RunningJob, step: () => T | Promise<T>): Promise<T> {
+    let triedMs = 0;
     for (let pauseMs = FIRST_PAUSE_MS; ; pauseMs = Math.min(pauseMs * 2, MAX_PAUSE_MS)) {
       signal.throwIfAborted();
-      if (Date.now() - since > DAY_MS)
-        throw new RunError(`${run.pcName} did not answer for a day.`);
+      const startedAt = Date.now();
       try {
         return await step();
       } catch (error) {
         if (error instanceof RunError) throw error;
+        // No try takes longer than an answer may, so the rest is time this PC slept.
+        triedMs += pauseMs + Math.min(Date.now() - startedAt, ANSWER_MS);
+        if (triedMs > DAY_MS)
+          throw new RunError(
+            `Gave up on the run on ${run.pcName} after a day of trying: ${errMsg(error)}`,
+          );
       }
       await delay(pauseMs, undefined, { signal });
     }
