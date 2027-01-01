@@ -80,6 +80,7 @@ describe('sidecar/src/runs critical invariants', () => {
     const before = await repoState(repo);
 
     const snapshot = await createSnapshot(repo);
+    assert.equal(snapshot.skippedEnv, true);
     const bundle = await createBundle({
       repoRoot: snapshot.repoRoot,
       commit: snapshot.commit,
@@ -91,8 +92,8 @@ describe('sidecar/src/runs critical invariants', () => {
       const { copyDir } = await applyProjectSnapshot({
         copiesDir: copies,
         projectId: snapshot.projectId,
-        commit: snapshot.commit,
-        bundle: bundle.openStream(),
+        commit: bundle.commit,
+        bundlePath: bundle.filePath,
       });
 
       assert.equal(await readFile(join(copyDir, 'tracked.txt'), 'utf8'), 'edited locally\n');
@@ -107,31 +108,29 @@ describe('sidecar/src/runs critical invariants', () => {
 
     assert.deepEqual(await repoState(repo), before);
 
-    // Also verify a failed bundle write leaves refs and index untouched.
+    // Also verify a failed bundle call leaves refs and index untouched.
     await assert.rejects(
       createBundle({
         repoRoot: snapshot.repoRoot,
-        commit: snapshot.commit,
+        commit: '0'.repeat(40),
         have: [],
-        outputPath: join(repo, 'no-such-dir', 'nested', 'out.bundle'),
       }),
     );
     assert.deepEqual(await repoState(repo), before);
   });
 
-  it('stopping a run terminates the command and every child process it started', async () => {
+  it('stopping or finishing a run terminates the command and every child process it started', async () => {
     const work = await makeTempDir('droidex-runs-stop-');
-    const outputFile = join(work, 'run.log');
     const controller = new AbortController();
 
     let grandchildPid: number | undefined;
     let seen = '';
-    const cmd = `"${process.execPath}" -e "console.log('READY:' + process.pid); setInterval(() => {}, 60000)" & wait`;
+    const abortCmd = `"${process.execPath}" -e "console.log('READY:' + process.pid); setInterval(() => {}, 60000)" & wait`;
 
-    const result = await runCommand({
+    const stoppedResult = await runCommand({
       cwd: work,
-      command: cmd,
-      outputFile,
+      command: abortCmd,
+      outputFile: join(work, 'abort.log'),
       signal: controller.signal,
       onOutput: (chunk) => {
         seen += chunk;
@@ -143,12 +142,32 @@ describe('sidecar/src/runs critical invariants', () => {
       },
     });
 
-    assert.equal(result.stopped, true);
+    assert.equal(stoppedResult.stopped, true);
     assert.notEqual(grandchildPid, undefined);
-
     assert.throws(
       () => {
         if (grandchildPid !== undefined) process.kill(grandchildPid, 0);
+      },
+      { code: 'ESRCH' },
+    );
+
+    // A command that exits while leaving a background child behind must return
+    // promptly and leave no background process running.
+    const bgResult = await runCommand({
+      cwd: work,
+      command: `"${process.execPath}" -e "setInterval(() => {}, 60000)" & echo BG=$!; echo done`,
+      outputFile: join(work, 'bg.log'),
+    });
+
+    assert.equal(bgResult.exitCode, 0);
+    assert.equal(bgResult.stopped, false);
+    assert.match(bgResult.tail, /done/);
+    const bgMatch = /BG=(\d+)/.exec(bgResult.tail);
+    assert.ok(bgMatch);
+    const bgPid = Number(bgMatch[1]);
+    assert.throws(
+      () => {
+        process.kill(bgPid, 0);
       },
       { code: 'ESRCH' },
     );

@@ -1,67 +1,45 @@
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import type { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import { childEnv } from '../childEnv.js';
-import { HEX_HASH, RunError, assertHash, execGit, isNoSpaceError, noSpaceError } from './git.js';
+import {
+  HEX_HASH,
+  RunError,
+  SAFE_BRANCH_REF,
+  assertHash,
+  execGit,
+  filterExistingCommits,
+  isNoSpaceError,
+  noSpaceError,
+} from './git.js';
+import { runCommand } from './runWorker.js';
 import { sanitizeOriginUrl } from './snapshot.js';
-
-export interface FetchProjectBaseOptions {
-  copiesDir: string;
-  projectId: string;
-  originUrl?: string;
-  upstreamRef?: string;
-}
 
 export interface FetchProjectBaseResult {
   copyDir: string;
   have: string[];
-  fetchedFromRemote: boolean;
+  lastRun?: string;
   remoteWarning?: string;
-}
-
-export interface ApplyProjectSnapshotOptions {
-  copiesDir: string;
-  projectId: string;
-  commit: string;
-  bundle?: string | Readable;
-}
-
-export interface InstalledPackageDir {
-  dir: string;
-  durationMs: number;
 }
 
 export interface ApplyProjectSnapshotResult {
   copyDir: string;
-  installed: InstalledPackageDir[];
+  installed: { dir: string; durationMs: number }[];
+  installErrors: { dir: string; error: string }[];
 }
 
-interface PackageInstaller {
-  command: string;
-  args: readonly string[];
-}
-
-const LOCK_INSTALLERS: Record<string, PackageInstaller> = {
-  'package-lock.json': { command: 'npm', args: ['ci', '--no-audit', '--no-fund'] },
-  'pnpm-lock.yaml': { command: 'pnpm', args: ['install', '--frozen-lockfile'] },
-  'yarn.lock': { command: 'yarn', args: ['install', '--frozen-lockfile'] },
-  'bun.lock': { command: 'bun', args: ['install', '--frozen-lockfile'] },
-  'bun.lockb': { command: 'bun', args: ['install', '--frozen-lockfile'] },
+const LOCK_COMMANDS: Record<string, string> = {
+  'package-lock.json': 'npm ci --no-audit --no-fund',
+  'pnpm-lock.yaml': 'pnpm install --frozen-lockfile',
+  'yarn.lock': 'yarn install --frozen-lockfile',
+  'bun.lock': 'bun install --frozen-lockfile',
+  'bun.lockb': 'bun install --frozen-lockfile',
 };
-
-const SAFE_BRANCH_REF = /^refs\/heads\/[^\s~^:?*[\]\\]+$/;
+const FETCH_TIMEOUT_MS = 15 * 60 * 1000;
 const INSTALL_TIMEOUT_MS = 10 * 60 * 1000;
 
-function projectCopyDir(copiesDir: string, projectId: string): string {
-  return join(copiesDir, assertHash(projectId, 'project id'));
-}
-
 async function ensureCopyRepo(copiesDir: string, projectId: string): Promise<string> {
-  const copyDir = projectCopyDir(copiesDir, projectId);
+  const copyDir = join(copiesDir, assertHash(projectId, 'project id'));
   if (!existsSync(join(copyDir, '.git'))) {
     await mkdir(copyDir, { recursive: true });
     await execGit(copyDir, ['init', '-q']);
@@ -69,257 +47,178 @@ async function ensureCopyRepo(copiesDir: string, projectId: string): Promise<str
   return copyDir;
 }
 
-/**
- * Fetch what the Git remote already has into this PC's copy of the project,
- * then return every commit this copy already holds so the asking PC sends only
- * the missing objects.
- */
-export async function fetchProjectBase(
-  options: FetchProjectBaseOptions,
-): Promise<FetchProjectBaseResult> {
-  const copyDir = await ensureCopyRepo(options.copiesDir, options.projectId);
-  let fetchedFromRemote = false;
-  let remoteWarning: string | undefined;
-
-  const safeUrl = options.originUrl ? sanitizeOriginUrl(options.originUrl) : undefined;
-  if (safeUrl) {
-    try {
-      await execGit(copyDir, [
-        'fetch',
-        '-q',
-        '--no-tags',
-        '--',
-        safeUrl,
-        '+HEAD:refs/droidex/origin/HEAD',
-      ]);
-      fetchedFromRemote = true;
-      if (
-        options.upstreamRef &&
-        SAFE_BRANCH_REF.test(options.upstreamRef) &&
-        !options.upstreamRef.includes('..')
-      ) {
-        await execGit(copyDir, [
-          'fetch',
-          '-q',
-          '--no-tags',
-          '--',
-          safeUrl,
-          `+${options.upstreamRef}:refs/droidex/origin/upstream`,
-        ]).catch(() => undefined);
-      }
-    } catch (err) {
-      if (isNoSpaceError(err)) throw noSpaceError();
-      remoteWarning =
-        'Could not reach GitHub from this PC. Sending the full project directly instead.';
+async function fetchRemote(
+  copyDir: string,
+  originUrl?: string,
+  upstreamRef?: string,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  const safeUrl = originUrl ? sanitizeOriginUrl(originUrl) : undefined;
+  if (!safeUrl) return undefined;
+  try {
+    const opts = { timeoutMs: FETCH_TIMEOUT_MS, signal };
+    await execGit(
+      copyDir,
+      ['fetch', '-q', '--no-tags', '--', safeUrl, '+HEAD:refs/droidex/origin/HEAD'],
+      opts,
+    );
+    if (upstreamRef && SAFE_BRANCH_REF.test(upstreamRef) && !upstreamRef.includes('..')) {
+      await execGit(
+        copyDir,
+        ['fetch', '-q', '--no-tags', '--', safeUrl, `+${upstreamRef}:refs/droidex/origin/upstream`],
+        opts,
+      ).catch(() => undefined);
     }
+    return undefined;
+  } catch (err) {
+    if (signal?.aborted || (err instanceof RunError && err.code === 'NO_SPACE')) throw err;
+    return 'Could not reach GitHub from this PC. Sending the full project directly instead.';
   }
-
-  const rawRefs = await execGit(copyDir, [
-    'for-each-ref',
-    '--format=%(objectname)',
-    'refs/droidex',
-  ]);
-  const have = [
-    ...new Set(
-      rawRefs
-        .split('\n')
-        .map((s) => s.trim())
-        .filter((s) => HEX_HASH.test(s)),
-    ),
-  ];
-  return { copyDir, have, fetchedFromRemote, remoteWarning };
 }
 
 /**
- * Unpack an optional Git bundle (from a file path or stream), switch the
- * project copy to `commit`, clean untracked non-ignored leftovers, and install
- * packages only where a lock file changed.
+ * Fetch what the Git remote already has into this PC's project copy, then
+ * return which of the asking PC's offered commits this copy already holds.
  */
-export async function applyProjectSnapshot(
-  options: ApplyProjectSnapshotOptions,
-): Promise<ApplyProjectSnapshotResult> {
+export async function fetchProjectBase(options: {
+  copiesDir: string;
+  projectId: string;
+  originUrl?: string;
+  upstreamRef?: string;
+  offer?: readonly string[];
+  signal?: AbortSignal;
+}): Promise<FetchProjectBaseResult> {
+  const copyDir = await ensureCopyRepo(options.copiesDir, options.projectId);
+  const remoteWarning = await fetchRemote(
+    copyDir,
+    options.originUrl,
+    options.upstreamRef,
+    options.signal,
+  );
+  const [lastRunRaw, offerHave] = await Promise.all([
+    execGit(copyDir, ['rev-parse', '--verify', 'refs/droidex/run^{commit}']).then(
+      (s) => s.trim(),
+      () => '',
+    ),
+    options.offer?.length ? filterExistingCommits(copyDir, options.offer) : Promise.resolve([]),
+  ]);
+  const lastRun = HEX_HASH.test(lastRunRaw) ? lastRunRaw : undefined;
+  const have = lastRun ? [...new Set([...offerHave, lastRun])] : offerHave;
+  return { copyDir, have, lastRun, remoteWarning };
+}
+
+/**
+ * Unpack an optional Git bundle file, switch the project copy to `commit`,
+ * clean non-ignored leftovers, and install packages where lock files changed.
+ * Install failures are returned rather than thrown so recovery commands can run.
+ */
+export async function applyProjectSnapshot(options: {
+  copiesDir: string;
+  projectId: string;
+  commit: string;
+  bundlePath?: string;
+  signal?: AbortSignal;
+}): Promise<ApplyProjectSnapshotResult> {
   const commit = assertHash(options.commit, 'snapshot commit');
   const copyDir = await ensureCopyRepo(options.copiesDir, options.projectId);
-
-  if (options.bundle !== undefined) {
-    await fetchBundle(copyDir, options.copiesDir, options.projectId, options.bundle);
+  if (options.bundlePath) {
+    await execGit(
+      copyDir,
+      ['fetch', '-q', '--no-tags', '--', options.bundlePath, '+refs/droidex/run:refs/droidex/run'],
+      { signal: options.signal },
+    );
   }
-
-  try {
-    await execGit(copyDir, ['rev-parse', '--verify', `${commit}^{commit}`]);
-  } catch {
+  await execGit(copyDir, ['rev-parse', '--verify', `${commit}^{commit}`]).catch(() => {
     throw new RunError(
       'GIT_FAILED',
       'The project copy is missing the requested snapshot commit. Try running again.',
     );
-  }
+  });
 
+  await rm(join(copyDir, '.git', 'index.lock'), { force: true });
   await execGit(copyDir, ['update-ref', 'refs/droidex/run', commit]);
   await execGit(copyDir, ['checkout', '-q', '-f', '--detach', commit]);
   await execGit(copyDir, ['clean', '-fdq']);
-
-  const installed = await syncPackages(copyDir);
-  return { copyDir, installed };
+  return { copyDir, ...(await syncPackages(copyDir, options.signal)) };
 }
 
-async function fetchBundle(
+async function installLockfile(
   copyDir: string,
-  copiesDir: string,
-  projectId: string,
-  bundle: string | Readable,
-): Promise<void> {
-  if (typeof bundle === 'string') {
-    await execGit(copyDir, [
-      'fetch',
-      '-q',
-      '--no-tags',
-      '--',
-      bundle,
-      '+refs/droidex/run:refs/droidex/run',
-    ]);
-    return;
-  }
+  relLock: string,
+  stamps: Record<string, string>,
+  stampPath: string,
+  signal?: AbortSignal,
+) {
+  const relDir = dirname(relLock);
+  const hash = createHash('sha256')
+    .update(await readFile(join(copyDir, relLock)))
+    .digest('hex');
+  if (stamps[relLock] === hash) return {};
 
-  const tempFile = join(
-    copiesDir,
-    `.incoming-${projectId}-${String(process.pid)}-${String(Date.now())}.bundle`,
-  );
-  try {
-    await pipeline(bundle, createWriteStream(tempFile));
-    await execGit(copyDir, [
-      'fetch',
-      '-q',
-      '--no-tags',
-      '--',
-      tempFile,
-      '+refs/droidex/run:refs/droidex/run',
-    ]);
-  } catch (err) {
-    if (isNoSpaceError(err)) throw noSpaceError();
-    throw err;
-  } finally {
-    await rm(tempFile, { force: true }).catch(() => undefined);
+  // Forget the old stamp before starting so a half-done install is never treated as finished.
+  if (relLock in stamps) {
+    stamps[relLock] = '';
+    await writeFile(stampPath, `${JSON.stringify(stamps, null, 2)}\n`);
   }
+  const result = await runCommand({
+    cwd: relDir === '.' ? copyDir : join(copyDir, relDir),
+    command: LOCK_COMMANDS[basename(relLock)],
+    outputFile: join(copyDir, '.git', 'droidex-install.log'),
+    timeoutMs: INSTALL_TIMEOUT_MS,
+    signal,
+  });
+  if (result.stopped && signal?.aborted) return {};
+  if (result.exitCode === 0) {
+    stamps[relLock] = hash;
+    await writeFile(stampPath, `${JSON.stringify(stamps, null, 2)}\n`);
+    return { installed: { dir: relDir, durationMs: result.durationMs } };
+  }
+  if (isNoSpaceError(result.tail)) throw noSpaceError();
+  const label = relDir === '.' ? 'project root' : relDir;
+  const detail = result.tail.trim().split('\n').slice(-6).join('\n');
+  return {
+    error: {
+      dir: relDir,
+      error: result.stopped
+        ? `Installing packages in ${label} timed out. Check the network and package manager on this PC.`
+        : `Package install failed in ${label} (exited ${String(result.exitCode ?? 'unknown')}).${detail ? `\n${detail}` : ''}`,
+    },
+  };
 }
 
-async function readStamps(stampPath: string): Promise<Record<string, string>> {
+async function syncPackages(copyDir: string, signal?: AbortSignal) {
+  const lockPaths = (await execGit(copyDir, ['ls-files', '-z']))
+    .split('\0')
+    .filter(
+      (rel) =>
+        rel &&
+        !rel.split('/').includes('node_modules') &&
+        Object.hasOwn(LOCK_COMMANDS, basename(rel)),
+    )
+    .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
+
+  const installed: { dir: string; durationMs: number }[] = [];
+  const installErrors: { dir: string; error: string }[] = [];
+  if (lockPaths.length === 0) return { installed, installErrors };
+
+  const stampPath = join(copyDir, '.git', 'droidex-locks.json');
+  let stamps: Record<string, string> = {};
   try {
     const parsed: unknown = JSON.parse(await readFile(stampPath, 'utf8'));
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      const result: Record<string, string> = {};
-      for (const [key, value] of Object.entries(parsed)) {
-        if (typeof value === 'string') result[key] = value;
-      }
-      return result;
+      stamps = Object.fromEntries(
+        Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === 'string'),
+      );
     }
   } catch {
-    // Missing or unreadable stamp file simply triggers a fresh install check.
+    // Missing or corrupt stamp file triggers a fresh install check.
   }
-  return {};
-}
-
-async function syncPackages(copyDir: string): Promise<InstalledPackageDir[]> {
-  const trackedRaw = await execGit(copyDir, ['ls-files', '-z']);
-  const lockPaths = trackedRaw
-    .split('\0')
-    .filter((rel) => {
-      if (!rel || rel.split('/').includes('node_modules')) return false;
-      return Object.prototype.hasOwnProperty.call(LOCK_INSTALLERS, basename(rel));
-    })
-    .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
-
-  if (lockPaths.length === 0) return [];
-
-  const stampPath = join(copyDir, '.git', 'droidex-locks.json');
-  const stamps = await readStamps(stampPath);
-  const installed: InstalledPackageDir[] = [];
 
   for (const relLock of lockPaths) {
-    const installer = LOCK_INSTALLERS[basename(relLock)];
-    const relDir = dirname(relLock);
-    const pkgDir = relDir === '.' ? copyDir : join(copyDir, relDir);
-    const hash = createHash('sha256')
-      .update(await readFile(join(copyDir, relLock)))
-      .digest('hex');
-
-    if (stamps[relLock] === hash) {
-      continue;
-    }
-
-    const startedAt = performance.now();
-    await runInstall(pkgDir, relDir === '.' ? 'project root' : relDir, installer);
-    stamps[relLock] = hash;
-    await writeFile(stampPath, `${JSON.stringify(stamps, null, 2)}\n`, 'utf8');
-    installed.push({ dir: relDir, durationMs: Math.round(performance.now() - startedAt) });
+    if (signal?.aborted) break;
+    const outcome = await installLockfile(copyDir, relLock, stamps, stampPath, signal);
+    if (outcome.installed) installed.push(outcome.installed);
+    if (outcome.error) installErrors.push(outcome.error);
   }
-
-  return installed;
-}
-
-function runInstall(cwd: string, label: string, installer: PackageInstaller): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(installer.command, [...installer.args], {
-      cwd,
-      env: { ...childEnv(), CI: '1' },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    });
-    let tail = '';
-    let settled = false;
-
-    const finish = (err?: Error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (err) reject(err);
-      else resolve();
-    };
-
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      finish(
-        new RunError(
-          'INSTALL_FAILED',
-          `Installing packages in ${label} timed out. Check the network and package manager on this PC.`,
-        ),
-      );
-    }, INSTALL_TIMEOUT_MS);
-
-    const onChunk = (chunk: Buffer) => {
-      tail = (tail + chunk.toString('utf8')).slice(-2000);
-    };
-    child.stdout.on('data', onChunk);
-    child.stderr.on('data', onChunk);
-
-    child.on('error', (err) => {
-      if (isNoSpaceError(err)) {
-        finish(noSpaceError());
-        return;
-      }
-      finish(
-        new RunError(
-          'INSTALL_FAILED',
-          `Could not run ${installer.command} in ${label}: ${err.message}. Make sure ${installer.command} is installed on this PC.`,
-        ),
-      );
-    });
-
-    child.on('close', (code) => {
-      if (code === 0) {
-        finish();
-        return;
-      }
-      if (isNoSpaceError(tail)) {
-        finish(noSpaceError());
-        return;
-      }
-      const detail = tail.trim().split('\n').slice(-6).join('\n');
-      finish(
-        new RunError(
-          'INSTALL_FAILED',
-          `Package install failed in ${label} (${installer.command} exited ${String(code ?? 'unknown')}). Check the lock file and runtime version on this PC.${detail ? `\n${detail}` : ''}`,
-        ),
-      );
-    });
-  });
+  return { installed, installErrors };
 }

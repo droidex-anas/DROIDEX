@@ -14,11 +14,11 @@ chats, harnesses, or the link transport.
 
 ## Order of operations
 
-1. `createSnapshot(folder)` (`snapshot.ts`) builds one temporary commit of all non-ignored files (excluding untracked `.env*`) and returns `{ projectId, commit, originUrl, upstreamRef }`.
-2. `fetchProjectBase({ copiesDir, projectId, originUrl, upstreamRef })` (`projectCopy.ts`) fetches what the remote already has into the other PC's copy and returns the `have` commit list.
-3. `createBundle({ repoRoot, commit, have })` (`snapshot.ts`) writes only the missing commits to a Git bundle file (or returns `{ needed: false }` when nothing is missing).
-4. `applyProjectSnapshot({ copiesDir, projectId, commit, bundle })` (`projectCopy.ts`) unpacks the bundle file/stream, checks out `commit`, cleans non-ignored leftovers, and installs packages only where a lock file changed.
-5. `runCommand({ cwd, command, outputFile, signal })` (`runWorker.ts`) runs the command in a dedicated process group, caps `outputFile`, returns exit code + tail (+ missing `.env` hint), and stops the whole process tree on abort.
+1. `createSnapshot(folder)` (`snapshot.ts`) builds one temporary commit of all non-ignored files (excluding untracked `.env*`) and returns `{ projectId, commit, offer, skippedEnv, originUrl, upstreamRef }`.
+2. `fetchProjectBase({ copiesDir, projectId, originUrl, upstreamRef, offer, signal })` (`projectCopy.ts`) fetches from the remote and returns which offered commits the copy already holds (`have`) plus its previous `lastRun` commit.
+3. `createBundle({ repoRoot, commit, have, lastRun })` (`snapshot.ts`) writes only missing commits to a Git bundle file, chaining onto `lastRun` so unchanged unsaved files are not re-sent.
+4. `applyProjectSnapshot({ copiesDir, projectId, commit, bundlePath, signal })` (`projectCopy.ts`) unpacks the bundle file, clears stale `index.lock`, checks out `commit`, cleans non-ignored leftovers, and installs changed lock files (returning install errors without blocking the run).
+5. `runCommand({ cwd, command, outputFile, skippedEnv, timeoutMs, signal })` (`runWorker.ts`) runs the command in a dedicated process group, caps `outputFile`, stops any left-over background processes on exit or abort, and returns exit code, tail, and `.env` hint.
 
 ## Run alone
 
