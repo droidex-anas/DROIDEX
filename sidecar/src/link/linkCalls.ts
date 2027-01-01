@@ -25,10 +25,10 @@ interface LinkCallEntry<I extends z.ZodTypeAny, O extends z.ZodTypeAny> {
   run: (pc: Answering, input: z.output<I>, callerId: string) => Promise<z.input<O>>;
 }
 const entry = <I extends z.ZodTypeAny, O extends z.ZodTypeAny>(v: LinkCallEntry<I, O>) => v;
-const runEntry = (method: RunMethod) =>
+const runEntry = (method: RunMethod, needsControl: boolean) =>
   entry({
     from: ['computer'],
-    needsControl: true,
+    needsControl,
     input: z.unknown(),
     output: z.unknown(),
     run: ({ runs, stopped }, input, callerId) => {
@@ -72,11 +72,12 @@ export const LINK_CALLS = {
       return user.sync(input);
     },
   }),
-  'run.probe': runEntry('run.probe'),
-  'run.chunk': runEntry('run.chunk'),
-  'run.start': runEntry('run.start'),
-  'run.follow': runEntry('run.follow'),
-  'run.stop': runEntry('run.stop'),
+  'run.probe': runEntry('run.probe', true),
+  'run.chunk': runEntry('run.chunk', true),
+  'run.start': runEntry('run.start', true),
+  // What was accepted finishes after control is turned off. Both reach only the caller's own runs.
+  'run.follow': runEntry('run.follow', false),
+  'run.stop': runEntry('run.stop', false),
 };
 export type LinkMethod = keyof typeof LINK_CALLS;
 export type LinkInput<M extends LinkMethod> = z.input<(typeof LINK_CALLS)[M]['input']>;

@@ -47,7 +47,7 @@ export class MyPcs {
   private readonly joinSecrets = new Map<string, { kind: wire.PcKind; until: number }>();
   private readonly asking = new Map<string, Asking>();
   private readonly stopping = new AbortController();
-  private mayRun: string[];
+  private listed: string[];
   private constructor(
     private readonly relayUrl: string,
     readonly name: string,
@@ -59,10 +59,10 @@ export class MyPcs {
     this.list = new PcList(store);
     this.list.onChange = () => {
       this.dropUnlisted();
-      this.endRefusedRuns();
+      this.endRunsOfRemoved();
       this.onChange();
     };
-    this.mayRun = this.whoMayRun();
+    this.listed = this.list.pcs.map(({ id }) => id);
     const stopped = this.stopping.signal;
     this.desk = new calls.CallDesk({ user, list: this.list, runs: runs?.handlers, stopped }, name);
     this.incoming = new IncomingLinks(store, {
@@ -319,18 +319,14 @@ export class MyPcs {
       void link.closeWith({ type: 'refused', reason, removal: this.list.removal(link.pcId) });
     }
   }
-  /** Ends what a PC still runs here when it was removed or may no longer control this one. */
-  private endRefusedRuns(): void {
-    const before = this.mayRun;
-    this.mayRun = this.whoMayRun();
+  private endRunsOfRemoved(): void {
+    const before = this.listed;
+    this.listed = this.list.pcs.map(({ id }) => id);
     for (const id of before)
-      if (!this.mayRun.includes(id))
+      if (!this.listed.includes(id))
         this.runs?.endRunsOf(id).catch((error: unknown) => {
           console.error('The runs of a PC could not be ended:', errMsg(error));
         });
-  }
-  private whoMayRun(): string[] {
-    return this.list.pcs.map(({ id }) => id).filter((id) => this.list.mayControl(id));
   }
   private dial(to: { id: string; name: string }, join?: string, onWaiting?: () => void) {
     const { privateKey, publicKey: key } = this.store.identity;

@@ -24,8 +24,7 @@ Each side saves one record per run, and everything follows from it.
   starts twice, even when its start arrives again. What a restart interrupts becomes
   failed, not run again. The record also names the command's process, so the next start
   ends what a crash left running before it answers any call.
-- `endRunsOf(callerId)` ends all runs of a PC that was removed or may no longer run
-  commands here.
+- `endRunsOf(callerId)` ends all runs of a PC that was removed.
 - A stop is saved, and sent until it is confirmed. It is also remembered for a
   run the asked PC doesn't know yet, because its start may still be on the way.
 

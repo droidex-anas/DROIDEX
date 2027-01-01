@@ -127,15 +127,20 @@ async function goThrough(
   );
   steps.report('and with its output', failing.includes('failed on vm'), failing);
 
-  const endsOnMac = await startLongRun(folder, project, 'mac');
+  const [begun, goOn] = [join(folder, 'begun'), join(folder, 'go-on')];
+  const command = `touch ${begun}; until [ -e ${goOn} ]; do sleep 0.1; done; echo it finished`;
+  const accepted = ask(folder, 'linux', 'run', `mac ${project} ${command}`);
+  await soon(() => existsSync(begun));
   await works('mac turns linux’s control off', ['mac', 'control', 'linux off']);
-  steps.report('which ends what linux still ran on mac', await endsOnMac());
   await refused('linux can’t control mac now', ['linux', 'ping', 'mac'], 'may not control');
   await works(
     'nor run a command there, and hears why',
     ['linux', 'run', `mac ${project} true`],
     'may not control',
   );
+  writeFileSync(goOn, '');
+  const { text } = await accepted;
+  steps.report('what linux already ran there finishes', text.includes('"tail":"it fin'), text);
   await works('mac still controls linux', ['mac', 'ping', 'linux'], 'answered');
   await works('mac turns it on again', ['mac', 'control', 'linux on']);
   await works('linux controls mac again', ['linux', 'ping', 'mac'], 'answered');
@@ -151,7 +156,7 @@ async function goThrough(
   await works('started again without a link, vm goes on', ['vm', 'serve'], 'vm is ready for');
   await soonSays('mac reaches it', ['mac', 'ping', 'vm'], answers);
 
-  const endsOnVm = await startLongRun(folder, project, 'vm');
+  const endsOnVm = await startLongRun(folder, project);
   await works('mac removes linux', ['mac', 'remove', 'linux'], 'is removed');
   steps.report('which ends what linux still ran on vm', await endsOnVm());
   await refused('linux can’t reach mac any more', ['linux', 'ping', 'mac'], 'removed');
@@ -341,16 +346,12 @@ async function dialAs(
 }
 
 /** Lets linux run something on a PC that goes on for long, and returns whether it ends. */
-async function startLongRun(
-  folder: string,
-  project: string,
-  pc: string,
-): Promise<() => Promise<boolean>> {
-  const ticks = join(folder, `${pc}.ticks`);
+async function startLongRun(folder: string, project: string): Promise<() => Promise<boolean>> {
+  const ticks = join(folder, 'vm.ticks');
   const command = `while true; do echo >> ${ticks}; sleep 0.1; done`;
-  void ask(folder, 'linux', 'run', `${pc} ${project} ${command}`);
+  void ask(folder, 'linux', 'run', `vm ${project} ${command}`);
   const count = () => (existsSync(ticks) ? statSync(ticks).size : 0);
-  if (!(await soon(() => count() > 0))) throw new Error(`The long run did not start on ${pc}.`);
+  if (!(await soon(() => count() > 0))) throw new Error('The long run did not start on vm.');
   return () =>
     soon(async () => {
       const before = count();

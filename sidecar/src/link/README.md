@@ -16,6 +16,8 @@ relay that Remote uses, which can't read it. No PC is in the middle.
    by a computer on the list. A removal always wins, and a removed key never returns:
    to join again, a PC makes a new key.
 4. Each call is checked when it arrives, against the list and the table `LINK_CALLS`.
+   Turning control off refuses new work, while what was already accepted finishes and
+   delivers its result. Removing a PC ends everything it runs.
 5. When the line drops, the caller dials again and sends the call with the same id. It
    gets the first answer. If the other PC restarted meanwhile, the call is refused, and
    `mayRetry` tells callers whose work may safely be asked for twice, as a run's may.

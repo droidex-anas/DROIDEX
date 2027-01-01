@@ -67,6 +67,12 @@ test('only a listed computer may use a call, and nothing outside the table exist
     assert.equal(await ask(worker, method, input), false, `a worker may not use ${method}`);
     assert.equal(await ask(removed, method, input), false, `a removed PC may not use ${method}`);
   }
+  await list.setMayControl(computer, false);
+  const allowed = [];
+  for (const [method, input] of Object.entries(INPUTS))
+    if (await ask(computer, method, input)) allowed.push(method);
+  // It may still see to what was accepted before, but start nothing new.
+  assert.deepEqual(allowed, ['list.sync', 'user.sync', 'run.follow', 'run.stop']);
   for (const method of [...REMOTE_DESKTOP_METHODS, 'constructor', '__proto__'])
     for (const from of [computer, worker, removed])
       assert.equal(await ask(from, method, null), false, `${method} is not a call between PCs`);

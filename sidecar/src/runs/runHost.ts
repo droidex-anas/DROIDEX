@@ -35,7 +35,7 @@ const OVER_LIMIT = 'The run was ended because it reached the time limit of one h
 
 export interface RunHost {
   readonly handlers: RunHandlers;
-  /** Ends every run of a PC that was removed or may no longer run commands here. Refuse its calls first. */
+  /** Ends every run of a PC that was removed. Refuse its calls first. */
   endRunsOf(callerId: string): Promise<void>;
   /** For when no PC is linked any more: ends every run, then deletes the project copies. */
   deleteCopies(): Promise<void>;

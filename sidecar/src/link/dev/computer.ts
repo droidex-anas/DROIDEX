@@ -125,16 +125,16 @@ const commands: Partial<Record<string, (argument: string) => Promise<string>>> =
 async function runOn(words: string): Promise<string> {
   const [, pc, cwd, command] = /^(\S+) (\S+) (.+)$/s.exec(words) ?? [];
   if (!command || !engine) throw new Error(`Say: ${run(`${name} run vm <folder> <command>`)}`);
+  const id = crypto.randomUUID();
   const ran = new Promise<unknown>((resolve) => {
     const listen = (message: unknown) => {
-      const { type } = message as { type?: string };
-      if (type !== 'copy.ran') return;
+      if ((message as { id?: string }).id !== id) return;
       engine?.off('message', listen);
       resolve(message);
     };
     engine?.on('message', listen);
   });
-  engine.send({ type: 'copy.run', pc, folder: cwd, command });
+  engine.send({ type: 'copy.run', id, pc, folder: cwd, command });
   const { ok, text } = ranSchema.parse(await ran);
   if (!ok) throw new Error(text);
   return text;
