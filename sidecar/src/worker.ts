@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A PC without a window: it joins as a worker and does what the user's computers ask.
 // Built as one file that needs only Node, so nothing here may depend on where it lies.
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type * as Sqlite from 'node:sqlite';
@@ -22,7 +22,7 @@ const HELP = `Lets your computers use this PC through DROIDEX.
 
   serve <link>   link this PC with your computer and stay ready
   serve          go on with the computers it is linked with
-  leave          forget them and delete this PC’s key
+  leave          forget them and delete this PC’s key and its copies of your projects
 
 ${MAKE_LINK}`;
 
@@ -50,13 +50,13 @@ async function lockFolder(): Promise<void> {
   setInterval(() => lock.isOpen, 2 ** 30);
 }
 
+const openRunHost = () =>
+  createRunHost({ copiesDir: join(folder, 'copies'), runsDir: join(folder, 'runs') });
+
 async function serve(link: string | undefined): Promise<void> {
   await lockFolder();
   const name = thisPcName();
-  const runHost = createRunHost({
-    copiesDir: join(folder, 'copies'),
-    runsDir: join(folder, 'runs'),
-  });
+  const runHost = openRunHost();
   let isStopping = false;
   const pcs = await MyPcs.open(
     {
@@ -96,8 +96,16 @@ async function serve(link: string | undefined): Promise<void> {
 
 async function leave(): Promise<void> {
   await lockFolder();
-  await rm(folder, { recursive: true });
-  say('This PC forgot your computers and its key is deleted. Remove it on your computers too.');
+  await rm(join(folder, 'key'), { force: true });
+  // Also ends a command that a crash left running in them.
+  await openRunHost().deleteCopies();
+  for (const name of ['list.json', 'runs', 'lock'])
+    await rm(join(folder, name), { recursive: true, force: true });
+  // Stays when the user put something else in it.
+  await rmdir(folder).catch(() => undefined);
+  say(
+    'This PC forgot your computers. Its key is deleted, and so are its copies of your projects. Remove it on your computers too.',
+  );
 }
 
 async function main([command, link]: string[]): Promise<void> {

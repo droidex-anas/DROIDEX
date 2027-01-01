@@ -1,6 +1,6 @@
 import { EventEmitter, once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { appendFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { errMsg } from '../errors.js';
@@ -8,6 +8,7 @@ import { RunError, isNoSpaceError, noSpaceError } from './git.js';
 import {
   applyProjectSnapshot,
   fetchProjectBase,
+  listProjectCopies,
   type FetchProjectBaseResult,
 } from './projectCopy.js';
 import { RunFolders, isOver, runKey } from './runHostStore.js';
@@ -47,6 +48,8 @@ export interface RunHost {
   readonly handlers: RunHandlers;
   /** Ends every run of a PC that was removed or may no longer run commands here. Refuse its calls first. */
   endRunsOf(callerId: string): Promise<void>;
+  /** For when no PC is linked any more: ends every run, then deletes the project copies. */
+  deleteCopies(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -218,6 +221,13 @@ export function createRunHost({
       return before.status === 'not found' ? before : stateOf(key);
     });
 
+  const endRuns = async (keyStart: string) => {
+    await recovered;
+    // A run that is still being sent has only its base here. Its stop refuses a late start.
+    const keys = new Set([...folders.open().map(([key]) => key), ...bases.keys()]);
+    await Promise.all([...keys].filter((key) => key.startsWith(keyStart)).map(stop));
+  };
+
   const answers: Answers = {
     async probe(key, input) {
       const base = bases.get(key) ?? inOrder(input.projectId, () => fetchBase(input));
@@ -297,12 +307,17 @@ export function createRunHost({
       [RUN_METHODS.follow]: handler('follow', answers.follow),
       [RUN_METHODS.stop]: handler('stop', answers.stop),
     },
-    async endRunsOf(callerId) {
-      await recovered;
-      // A run that is still being sent has only its base here. Its stop refuses a late start.
-      const keys = new Set([...folders.open().map(([key]) => key), ...bases.keys()]);
-      const own = [...keys].filter((key) => key.startsWith(runKey(callerId, '')));
-      await Promise.all(own.map(stop));
+    endRunsOf: (callerId) => endRuns(runKey(callerId, '')),
+    async deleteCopies() {
+      await endRuns('');
+      const projectIds = await listProjectCopies(copiesDir);
+      await Promise.all(
+        projectIds.map((id) =>
+          inOrder(id, () => rm(join(copiesDir, id), { recursive: true, force: true })),
+        ),
+      );
+      // Stays when something else is in it.
+      await rmdir(copiesDir).catch(() => undefined);
     },
     async close() {
       closing.abort();

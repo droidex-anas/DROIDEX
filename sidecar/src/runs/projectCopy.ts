@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import {
   HEX_HASH,
@@ -68,6 +68,19 @@ async function ensureCopyRepo(copiesDir: string, projectId: string): Promise<str
     await execCopyGit(copyDir, ['init', '-q']);
   }
   return copyDir;
+}
+
+/** Only the folders made here: nothing a user put beside them or that a link leads to. */
+export async function listProjectCopies(copiesDir: string): Promise<string[]> {
+  const isFolder = await lstat(copiesDir).then(
+    (found) => found.isDirectory(),
+    () => false,
+  );
+  if (!isFolder) return [];
+  const entries = await readdir(copiesDir, { withFileTypes: true });
+  return entries
+    .filter((found) => found.isDirectory() && HEX_HASH.test(found.name))
+    .map(({ name }) => name);
 }
 
 async function fetchRemote(

@@ -199,6 +199,10 @@ export class LinkHost implements LinkedPcs {
 
   /** What fails is repeated with the next change, and when DROIDEX starts. */
   private follow(links: UserLinks): Promise<void> {
+    if (links.linkedPcs === 0 && links.status !== 'joining')
+      this.options.runs?.deleteCopies().catch((error: unknown) => {
+        console.error('The project copies could not be deleted:', errMsg(error));
+      });
     return this.options.user.follow(links).catch((error: unknown) => {
       console.error('The user ID does not follow the links:', errMsg(error));
     });

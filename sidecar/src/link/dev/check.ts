@@ -163,10 +163,19 @@ async function goThrough(
   await works('mac turns linux away', ['mac', 'remove', 'linux'], 'turned away');
   await refused('so linux can’t be allowed later', ['mac', 'allow', 'linux'], 'no PC called');
 
+  const copies = (data: string) => globSync(join(folder, data, 'copies/*')).length;
+  const hadCopies = copies('vm/data/worker') > 0 && copies('mac/data/link') > 0;
   await works('mac removes vm', ['mac', 'remove', 'vm'], 'is removed');
   await soonSays('vm says so and ends', ['vm', 'serve'], (text) => text.includes('not linked'));
-  await works('vm leaves', ['vm', 'leave'], 'its key is deleted');
-  steps.report('and nothing of its links is left', !existsSync(join(folder, 'vm/data/worker')));
+  await works('vm leaves', ['vm', 'leave'], 'Its key is deleted');
+  steps.report(
+    'and nothing of its links is left, nor a project copy',
+    hadCopies && !existsSync(join(folder, 'vm/data/worker')),
+  );
+  steps.report(
+    'mac, now without a linked PC, deletes its project copies too',
+    await soon(() => !existsSync(join(folder, 'mac/data/link/copies'))),
+  );
 
   const link = await works('mac makes a link for a modified computer', [
     'mac',
