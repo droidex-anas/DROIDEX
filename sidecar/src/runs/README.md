@@ -26,8 +26,8 @@ Each side saves one record per run, and everything follows from it.
 - A stop is saved first, then sent until it is confirmed. It is also remembered for a
   run the asked PC doesn't know yet, because its start may still be on the way.
 
-One run at a time, for at most an hour each. Finished outputs go after a day, or the
-oldest first past 200 MB. On the asking PC they stay for seven days.
+One run at a time, for at most an hour each. Finished outputs go after a day. On the
+asking PC they stay for seven days.
 
 ## What it never does
 

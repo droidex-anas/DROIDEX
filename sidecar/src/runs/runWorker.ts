@@ -16,7 +16,7 @@ import {
 import { isNoSpaceError, noSpaceError } from './git.js';
 
 const MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
-export const TAIL_BYTES = 8 * 1024;
+const TAIL_BYTES = 8 * 1024;
 const STREAM_CLOSE_GRACE_MS = 200;
 
 export interface RunCommandOptions {

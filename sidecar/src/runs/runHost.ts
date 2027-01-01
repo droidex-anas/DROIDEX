@@ -13,7 +13,6 @@ import {
 } from './projectCopy.js';
 import { RunFolders, isOver, runKey } from './runHostStore.js';
 import {
-  MAX_BUNDLE_BYTES,
   NO_RESULT,
   RUN_CALLS,
   fileSize,
@@ -27,7 +26,7 @@ import {
   type RunResult,
   type RunState,
 } from './runLink.js';
-import { TAIL_BYTES, endLeftover, runCommand } from './runWorker.js';
+import { endLeftover, runCommand } from './runWorker.js';
 
 const RUN_LIMIT_MS = 60 * 60_000;
 const FETCH_LIMIT_MS = 2 * 60_000;
@@ -69,12 +68,6 @@ export function createRunHost(
 
   const stateOf = (key: string): RunState => ({ status: folders.get(key)?.status ?? 'not found' });
 
-  const tidy = () => {
-    folders.prune().catch((error: unknown) => {
-      console.error('Old runs could not be deleted:', errMsg(error));
-    });
-  };
-
   /** Ends the commands that a crash of DROIDEX left running, since they use the project copies. */
   const recover = async () => {
     for (const [key, { process }] of folders.open()) {
@@ -82,13 +75,9 @@ export function createRunHost(
         await endLeftover(process).catch((error: unknown) => {
           console.error('A command left by a crash could not be ended:', errMsg(error));
         });
-      const output = folders.file(key, 'output.log');
-      const from = Math.max(0, (await fileSize(output)) - TAIL_BYTES);
-      const tail = (await readPart(output, from, TAIL_BYTES)).toString('utf8');
-      const result = { ...NO_RESULT, tail, error: RESTARTED };
+      const result = { ...NO_RESULT, error: RESTARTED };
       await folders.keep(key, { status: 'failed', savedAt: Date.now(), result });
     }
-    tidy();
   };
   /** No call is answered before this, so nothing starts next to a command of the last time. */
   const recovered = recover();
@@ -221,8 +210,6 @@ export function createRunHost(
           const bytes = Buffer.from(data, 'base64');
           const received = offset + bytes.length;
           if (folders.get(key)) return { received };
-          if (received > MAX_BUNDLE_BYTES)
-            throw new RunError('INVALID_INPUT', 'The project is too large to send.');
           const path = folders.file(key, 'bundle');
           const size = offset === 0 ? 0 : await fileSize(path);
           if (offset !== size) return { received: size };
@@ -240,7 +227,9 @@ export function createRunHost(
             bases.delete(key);
             queue.push({ ...input, key });
             startNext();
-            tidy();
+            folders.prune().catch((error: unknown) => {
+              console.error('Old runs could not be deleted:', errMsg(error));
+            });
           }
           return stateOf(key);
         }),

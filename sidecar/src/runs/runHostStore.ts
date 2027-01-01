@@ -1,13 +1,11 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { readdir, rm, stat } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { errMsg } from '../errors.js';
 import { readJson } from '../jsonFiles.js';
 import { writeFileAtomically } from '../projects/atomicWrite.js';
-import { DAY_MS, fileSize, hostRun, keyedQueue, type HostRun } from './runLink.js';
-
-const MAX_KEPT_OUTPUT_BYTES = 200 * 1024 * 1024;
+import { DAY_MS, hostRun, keyedQueue, type HostRun } from './runLink.js';
 
 /** The run's folder name starts with the PC that asked, so no other PC finds the run. */
 export const runKey = (callerId: string, runId: string): string =>
@@ -60,28 +58,12 @@ export class RunFolders {
     });
   }
 
-  /**
-   * Deletes what is a day old, and the oldest outputs past 200 MB together. The
-   * record stays for the whole day, because it keeps the run from starting twice.
-   */
+  /** Deletes what is a day old. Until then the record keeps the run from starting twice. */
   async prune(): Promise<void> {
-    const age = (key: string) => this.runs.get(key)?.savedAt ?? Infinity;
-    let kept = 0;
-    for (const key of (await readdir(this.dir)).sort((a, b) => age(b) - age(a))) {
-      const run = this.runs.get(key);
-      if (run && !isOver(run)) continue;
-      const { mtimeMs } = await stat(join(this.dir, key));
-      if (Date.now() - (run?.savedAt ?? mtimeMs) > DAY_MS) {
-        this.runs.delete(key);
-        await rm(join(this.dir, key), { recursive: true, force: true });
-        continue;
-      }
-      const output = this.file(key, 'output.log');
-      const size = await fileSize(output);
-      kept += size;
-      if (size === 0 || kept <= MAX_KEPT_OUTPUT_BYTES || !run?.result) continue;
-      await rm(output, { force: true });
-      await this.save(key, { ...run, result: { ...run.result, outputTruncated: true } });
+    for (const [key, run] of this.runs) {
+      if (!isOver(run) || Date.now() - run.savedAt <= DAY_MS) continue;
+      this.runs.delete(key);
+      await rm(join(this.dir, key), { recursive: true, force: true });
     }
   }
 }
