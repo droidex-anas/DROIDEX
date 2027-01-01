@@ -130,6 +130,8 @@ export interface PermissionRequest {
   access?: { reason: string };
   /** The project folder whose app agents could use in the simulator from now on. */
   simulatorFolder?: string;
+  /** What Always allow covers, for a request whose grant DROIDEX keeps itself. */
+  alwaysMeans?: string;
   diff?: string;
   plan?: string; // full plan/spec body (exit_spec_mode)
   options?: string[]; // custom option names offered by the tool

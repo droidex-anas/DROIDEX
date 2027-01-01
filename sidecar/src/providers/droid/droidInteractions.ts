@@ -14,6 +14,7 @@ import {
   splitNamespacedTool,
 } from '../../automations/permissionPolicy.js';
 import { MCP_SERVER_DESCRIPTIONS } from '../../deferredTools.js';
+import { isRunOnTool } from '../../sessionsMcpPolicy.js';
 import {
   classifyPermission,
   confirmationType,
@@ -119,6 +120,9 @@ async function requestApproval(
     confirmationType: confirmationType(asked),
     ...(signature ? { signature } : {}),
     mcpTools: mcpPermissionTargets(asked),
+    pcRuns: effectivePermissionToolUses(asked)
+      .flatMap((use) => mcpPermissionTargets({ toolUses: [use] }))
+      .filter(isRunOnTool),
   });
 }
 

@@ -22,6 +22,8 @@ const TOOL_TITLES = new Map([
   ['secret_list', 'List saved secrets'],
   ['task_suggest', 'Suggest a task'],
   ['task_withdraw', 'Take back a suggested task'],
+  ['run_on', 'Run a command on another PC'],
+  ['pc_list', 'List linked PCs'],
 ]);
 
 const PR_WATCH_TITLES = new Map([
@@ -49,6 +51,7 @@ const ALWAYS_ALLOWED = new Set([
   'secret_list',
   'task_suggest',
   'task_withdraw',
+  'pc_list',
 ]);
 
 /** Human approval text for DROIDEX tools; task context stays out of the card. */
@@ -213,6 +216,9 @@ export function sessionsGrantScope(
       return undefined;
   }
 }
+
+export const isRunOnTool = (tool: { serverName: string; toolName: string }): boolean =>
+  sessionsTool(tool.serverName, tool.toolName) === 'run_on';
 
 /** The bare tool name when this is one of DROIDEX's session tools, or an empty string. */
 function sessionsTool(serverName: string, toolName: string): string {

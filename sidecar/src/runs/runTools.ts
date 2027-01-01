@@ -1,0 +1,92 @@
+import { join } from 'node:path';
+import { z } from 'zod';
+import { droidexUserDataDir } from '../droidexPaths.js';
+import { sessionTool } from '../mcpToolUtils.js';
+import { RUN_ASK_ID, type ReportBack } from '../sidebar/reportBack.js';
+import { RemoteRuns, type RemoteRunReport } from './runClient.js';
+import { MAX_COMMAND_CHARS, type LinkedPcs } from './runLink.js';
+
+const RUN_ON_DESCRIPTION =
+  "Run one command on another of the user's PCs, in a copy of this project as it is now, unsaved work included. Use it for tests, builds, installs, and other heavy work. Send the plain command itself without local shell wrappers or prefixes from this machine, since they may not exist on the other PC. Private files that Git doesn't track (.env, keys, sign-ins) are never sent and are named in the result, so run it on the project as it is, without making a copy that leaves them out; only a command that needs one of them may fail there.";
+
+const PC_LIST_DESCRIPTION =
+  "List the user's linked PCs, whether each one answers and its kind. Call this before run_on when you need to choose a PC.";
+
+export const runOnInput = z.object({
+  command: z
+    .string()
+    .min(1)
+    .max(MAX_COMMAND_CHARS)
+    .describe(
+      'The plain command to run on the other PC, without local machine wrappers or command prefixes.',
+    ),
+  pc: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("A PC name from pc_list. Default: this project's saved PC, or the only linked PC."),
+  folder: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Project folder to snapshot. Default: this chat's folder."),
+  always: z
+    .boolean()
+    .optional()
+    .describe('True when the user wants this project to run on this PC from now on.'),
+});
+
+/** Guidance line added when this project has a saved PC for remote runs. */
+export const runGuideLine = (pcName: string): string =>
+  `This project's tests run on the user's ${pcName}. Run tests, builds and other heavy commands with run_on, not in the shell here.`;
+
+function resultText(report: RemoteRunReport): string {
+  const { pc, command, exitCode, error, notSent, installErrors = [], tail } = report;
+  const how = {
+    finished: `exited ${String(exitCode ?? 'without a code')}`,
+    failed: 'failed',
+    stopped: 'was stopped',
+  }[report.status];
+  return [
+    `Command on ${pc} ${how} after ${(report.durationMs / 1000).toFixed(1)}s: ${command}`,
+    error && `Error: ${error}`,
+    notSent && `Kept on this PC, not sent: ${notSent}`,
+    ...installErrors.map(({ dir, error }) => `Install warning (${dir}): ${error}`),
+    `Full output${report.outputTruncated ? ', cut short' : ''}: ${report.outputFile}`,
+    tail && `Output tail:\n${tail}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** The engine's runs on linked PCs. A result no tool call waits for wakes its chat. */
+export function createRemoteRuns(
+  pcs: LinkedPcs | undefined,
+  reports: ReportBack,
+  folderOf: (appSessionId: string) => string | null,
+): RemoteRuns | undefined {
+  if (!pcs) return undefined;
+  return new RemoteRuns({
+    pcs,
+    dataDir: join(droidexUserDataDir(), 'remote-runs'),
+    folderOf,
+    hasResult: (appSessionId, runId) =>
+      reports.isWaiting({ ask: `${RUN_ASK_ID}${runId}` }, appSessionId),
+    onResult: (appSessionId, report) =>
+      reports.answered(appSessionId, {
+        source: `${RUN_ASK_ID}${report.pc}`,
+        ask: `${RUN_ASK_ID}${report.runId}`,
+        outcome: report.status,
+        text: resultText(report),
+      }),
+  });
+}
+
+export const runTools = (appSessionId: () => string, runs: RemoteRuns) => [
+  sessionTool('run_on', RUN_ON_DESCRIPTION, runOnInput, (input, signal) =>
+    runs.start(appSessionId(), input, signal),
+  ),
+  sessionTool('pc_list', PC_LIST_DESCRIPTION, z.object({}), async () => ({
+    pcs: await runs.pcs.list(),
+  })),
+];
