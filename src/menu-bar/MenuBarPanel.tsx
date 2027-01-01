@@ -12,6 +12,7 @@ import BotHost from '../components/bots/BotHost';
 import { BotAvatar } from '../components/bots/BotAvatar';
 import { BOT_CHAT, closeBotChat, openBotChat } from '../components/bots/botChatOpen';
 import { useBotStatus } from '../components/bots/botStatus';
+import type LoadedBotChat from '../components/bots/chat/BotChat';
 import {
   closePanel,
   closeReading,
@@ -38,8 +39,6 @@ import { GrabHandle } from './GrabHandle';
 import { onThemeSavedElsewhere } from './savedTheme';
 import { StoreActionTaker } from './StoreActionTaker';
 
-type BotChatView = typeof import('../components/bots/chat/BotChat').default;
-
 /** Half-way between the panel's two heights, 340 and 720. */
 const TALL_FROM_PX = 530;
 
@@ -63,15 +62,22 @@ function Shell({ api }: { api: MenuBarApi }) {
   const { loaded, met } = useBotStatus();
   const isVisible = useDocumentVisible();
   const hasMessages = useBot((state) => state.homeLoaded || state.status === 'error');
+  const content = useRef<HTMLDivElement>(null);
   const ready = useCallback(() => {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => void panel.ready());
-    });
+    const show = async () => {
+      // The bot's face only draws once its pictures have loaded.
+      const pictures = content.current?.querySelectorAll('image') ?? [];
+      await Promise.allSettled([...pictures].map((picture) => picture.decode()));
+      // A picture can reach the screen a frame after the page around it.
+      for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+      await panel.ready();
+    };
+    void show();
   }, [panel]);
   const isHandover = window.location.hash === '#handover';
   const needsChat = !isHandover || isVisible || view !== 'hidden';
   // Not a lazy component: React holds what follows a drawn fallback back for 300 ms.
-  const [BotChat, setBotChat] = useState<BotChatView | null>(null);
+  const [BotChat, setBotChat] = useState<typeof LoadedBotChat | null>(null);
   useEffect(() => {
     if (!needsChat) return;
     import('../components/bots/chat/BotChat').then(
@@ -90,7 +96,6 @@ function Shell({ api }: { api: MenuBarApi }) {
     if (loaded && !met) ready();
   }, [loaded, met, ready]);
   const { panel: details } = useBotUi();
-  const content = useRef<HTMLDivElement>(null);
 
   // Its chat first opens when you, or its news, first need it: opening it starts its agent.
   const [wasShown, setWasShown] = useState(false);
