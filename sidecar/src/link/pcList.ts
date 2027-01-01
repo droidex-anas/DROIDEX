@@ -102,15 +102,24 @@ export class PcList {
     return removalOf(this.store.state, id);
   }
   mayControl(id: string): boolean {
-    return this.get(id)?.kind === 'computer' && !this.store.state.mayNotControl.includes(id);
+    const state = this.store.state;
+    const pc = this.get(id);
+    if (pc?.kind !== 'computer' || state.mayNotControl.includes(id)) return false;
+    if (state.mayControlAllowed?.includes(id)) return true;
+    return !lineage(state, pc).some((ancestor) => state.mayNotControl.includes(ancestor));
   }
 
   async setMayControl(id: string, allowed: boolean): Promise<void> {
     await this.store.change((draft) => {
-      if (draft.added.find((pc) => pc.id === id)?.kind !== 'computer')
+      const pc = draft.added.find((item) => item.id === id);
+      if (pc?.kind !== 'computer')
         throw new Error('Only a computer on the list can control this one. A worker never can.');
       draft.mayNotControl = draft.mayNotControl.filter((item) => item !== id);
+      const overrides = (draft.mayControlAllowed ?? []).filter((item) => item !== id);
       if (!allowed) draft.mayNotControl.push(id);
+      else if (lineage(draft, pc).some((ancestor) => draft.mayNotControl.includes(ancestor)))
+        overrides.push(id);
+      draft.mayControlAllowed = overrides.length > 0 ? overrides : undefined;
     });
   }
 
@@ -224,7 +233,19 @@ export class PcList {
       if (draft.removed.length >= MAX_LIST_REMOVED) draft.removed.shift();
       draft.removed.push(entry);
     }
+    if (
+      remover &&
+      draft.mayNotControl.includes(entry.id) &&
+      removerVia.includes(entry.id) &&
+      !draft.mayControlAllowed?.includes(remover.id) &&
+      !draft.mayNotControl.includes(remover.id)
+    )
+      draft.mayNotControl.push(remover.id);
     draft.mayNotControl = draft.mayNotControl.filter((id) => id !== entry.id);
+    if (draft.mayControlAllowed) {
+      const next = draft.mayControlAllowed.filter((id) => id !== entry.id);
+      draft.mayControlAllowed = next.length > 0 ? next : undefined;
+    }
     draft.added = draft.added.filter((pc) => pc.id !== entry.id);
     for (let count = -1; count !== draft.added.length; ) {
       count = draft.added.length;

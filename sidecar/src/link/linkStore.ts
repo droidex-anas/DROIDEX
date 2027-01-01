@@ -42,6 +42,8 @@ const stateSchema = z.object({
   ownEntry: addedPcSchema.optional(),
   /** Computers that may not control this one. */
   mayNotControl: z.array(pcIdSchema).max(MAX_LIST_ADDED),
+  /** Computers explicitly turned on here even though an ancestor is off. */
+  mayControlAllowed: z.array(pcIdSchema).max(MAX_LIST_ADDED).optional(),
 });
 export type LinkState = z.infer<typeof stateSchema>;
 
