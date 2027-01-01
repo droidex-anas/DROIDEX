@@ -59,7 +59,7 @@ async function ensureCopyRepo(copiesDir: string, projectId: string): Promise<str
   await mkdir(copyDir, { recursive: true });
   try {
     await execCopyGit(copyDir, ['init', '-q']);
-    await execCopyGit(copyDir, ['rev-parse', '--git-dir']);
+    await execCopyGit(copyDir, ['rev-list', '-1', '--all']);
     await execCopyGit(copyDir, ['ls-files', '--', '.droidex-check']);
   } catch (err) {
     if (isNoSpaceError(err)) throw err;
