@@ -4,6 +4,7 @@ import { mergeModelCatalog } from '../modelCatalog.js';
 import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import type { SessionManager } from '../SessionManager.js';
+import { deferred } from '../testing/deferred.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import { DROID_CORE_POOL } from './BotService.js';
 import { BotStore, type BotRecord } from './botStore.js';
@@ -551,6 +552,73 @@ test('a session whose runtime exited or is closing does not count as live', () =
   assert.equal(liveness({ isClosed: false }, { closeMode: 'discard-pending' }), false);
 });
 
+test('a closing Home waits for its close to finish before keeping or replacing its conversation', async (t) => {
+  // Healthy close: a message waits for indexing, then resumes the same Home without an unavailable hold.
+  {
+    const { runtime, service, host, turns, live } = await home(t);
+    await runtime.send('Remember the release date');
+    await until(() => turns.length === 1 && wasHeard(service));
+    turns[0]?.end();
+    await until(() => !service.readRecord().home.busy);
+
+    live.delete(OLD_HOME);
+    const closing = deferred();
+    let indexed = false;
+    const { deliver } = host;
+    host.isResumable = (id) => (id === OLD_HOME ? indexed : true);
+    host.waitForPendingClose = (id) => (id === OLD_HOME && !indexed ? closing.promise : undefined);
+    host.deliver = (...args) =>
+      args[0] === OLD_HOME && !indexed
+        ? Promise.resolve({
+            status: 'unavailable',
+            error: 'The scheduled target session is unavailable.',
+          })
+        : deliver(...args);
+
+    await runtime.send('Still there?');
+    await service.updateProfile(0, { name: 'Scout' });
+    assert.equal(turns.length, 1);
+    assert.equal(service.readRecord().home.activeAppSessionId, OLD_HOME);
+    assert.equal(heldUntil(service.readRecord(), 'all'), 0);
+
+    indexed = true;
+    closing.resolve();
+    await until(() => turns.length === 2);
+    assert.equal(turns[1]?.segment, OLD_HOME);
+    assert.equal(heldUntil(service.readRecord(), 'all'), 0);
+  }
+
+  // Cut-short close: a model change waits for close, then renews Home instead of rejecting.
+  {
+    const { runtime, service, host, turns, live, update, settled } = await home(t);
+    await runtime.send('Remember the release date');
+    await until(() => turns.length === 1 && wasHeard(service));
+    turns[0]?.end();
+    await until(() => !service.readRecord().home.busy);
+
+    live.delete(OLD_HOME);
+    const closing = deferred();
+    let stillClosing = true;
+    host.isResumable = (id) => id !== OLD_HOME;
+    host.waitForPendingClose = (id) =>
+      id === OLD_HOME && stillClosing ? closing.promise : undefined;
+    host.resume = async () => {
+      await closing.promise;
+    };
+
+    await update({ modelId: 'haiku' });
+    await service.updateProfile(0, { name: 'Scout' });
+    assert.equal(service.readRecord().home.activeAppSessionId, OLD_HOME);
+    stillClosing = false;
+    closing.resolve();
+    await settled();
+    const { home: after } = service.readRecord();
+    assert.equal(after.settings?.modelId, 'haiku');
+    assert.equal(after.request?.fields.modelId?.state, 'applied');
+    assert.notEqual(after.activeAppSessionId, OLD_HOME);
+  }
+});
+
 test('a candidate that hangs while starting gives way to the old Home', async (t) => {
   const { service, host, calls, created, update } = await home(t);
   const starting = t.mock.method(host, 'updateSettings', () => {
@@ -695,6 +763,26 @@ test('a new Home closed before its first turn is replaced by one that still hear
     segments.map(({ appSessionId }) => appSessionId),
     [OLD_HOME, after.activeAppSessionId],
   );
+});
+
+test('a Home whose only turn was cut short before any answer still takes messages and a new model', async (t) => {
+  const { runtime, service, host, turns, live, update, settled } = await home(t);
+  await runtime.send('Remember the release date');
+  await until(() => turns.length === 1 && wasHeard(service));
+  turns[0]?.end();
+  await until(() => !service.readRecord().home.busy);
+  // Its row is kept, but there is no conversation to go on with.
+  live.delete(OLD_HOME);
+  host.isResumable = (id) => id !== OLD_HOME;
+  host.resume = () => Promise.resolve();
+
+  await update({ modelId: 'haiku' });
+  await settled();
+  assert.equal(service.readRecord().home.settings?.modelId, 'haiku');
+  await runtime.send('When is it?');
+  await until(() => turns.length === 2);
+  assert.notEqual(turns[1]?.segment, OLD_HOME);
+  assert.match(turns[1]?.prompt ?? '', /Remember the release date[\s\S]*When is it\?$/);
 });
 
 test('a first Home closed before it ever took a turn gives way to a fresh one', async (t) => {
