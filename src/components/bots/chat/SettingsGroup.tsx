@@ -38,7 +38,12 @@ export function FoldedList({
       list.scrollIntoView({ block: 'nearest' });
     });
     follow.observe(list);
+    // Once it is open, a later resize leaves you where you scrolled to.
+    const opened = setTimeout(() => {
+      follow.disconnect();
+    }, 300);
     return () => {
+      clearTimeout(opened);
       follow.disconnect();
     };
   }, [open]);

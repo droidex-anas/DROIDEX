@@ -66,8 +66,8 @@ starts, so the task keeps none of its own. In a teammate's own chat, "do this
 every morning" does the same. A run can tell [Bot](session-tools.md#teammates) what it
 found, and otherwise stays quiet.
 
-Removing a teammate keeps its tasks but stops them until you choose who does
-them. Bot can pause such a task, but only you can start, change or turn it on.
+Removing a teammate deletes its tasks and their runs. Bot can pause a task that
+a teammate does, but only you can start, change or turn it on.
 
 ## How runs take turns
 

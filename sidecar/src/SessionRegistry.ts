@@ -117,7 +117,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     // workspace scoping and the renderer can compare cwd strings directly.
     const canonicalSummary = canonicalSessionCwd(liveSession.summary);
     const previous = this.sessions.get(liveSession.summary.appSessionId);
-    await this.persistStrict(canonicalSummary);
+    await this.serializeStoredSummaryMutation(() => this.persistStrict(canonicalSummary));
     assertCurrent?.();
     if (this.sessions.get(liveSession.summary.appSessionId) !== previous) {
       throw new Error('Session changed while registration was awaiting history durability.');

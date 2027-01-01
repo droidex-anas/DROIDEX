@@ -1,4 +1,10 @@
-import { LISTED_HARNESSES, type ModelInfo, type ProviderKind } from '@droidex/protocol';
+import {
+  LISTED_HARNESSES,
+  type DroidProfile,
+  type ModelInfo,
+  type ProviderKind,
+} from '@droidex/protocol';
+import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow, HarnessLimits } from '../providers/harnessLimits.js';
 import type { ChatCatalogs } from './chatSettings.js';
 import { modelAnswersTo } from './modelNames.js';
@@ -18,27 +24,40 @@ export async function firstOffered(
     return harnesses.filter((row) => row.signed_in && row.state !== 'over');
   };
   const ready = (await catalogs.catalog())
-    .filter(({ readiness }) => readiness === 'ready')
+    // An Alt login of Droid's works without the Main one.
+    .filter(
+      ({ provider, readiness }) =>
+        readiness === 'ready' || (provider === 'droid' && readiness === 'unauthenticated'),
+    )
     .sort(
       (one, other) =>
         LISTED_HARNESSES.indexOf(one.provider) - LISTED_HARNESSES.indexOf(other.provider),
     );
   /** An Alt login can offer other models than the Main one its harness lists. */
-  const modelsOf = async ({ profile }: HarnessLimitRow, models: readonly ModelInfo[]) => {
+  const altModels = new Map<DroidProfile, Promise<readonly ModelInfo[]>>();
+  const modelsOf = ({ profile }: HarnessLimitRow, models: readonly ModelInfo[]) => {
     if (!profile || profile === 'main') return models;
-    const login = await catalogs.altCatalog(profile).catch(() => undefined);
-    return login?.models ?? [];
+    const read =
+      altModels.get(profile) ??
+      catalogs.altCatalog(profile).then(
+        (login) => login.models,
+        () => [],
+      );
+    altModels.set(profile, read);
+    return read;
   };
   for (const name of names) {
     const logins: { row: HarnessLimitRow; models: readonly ModelInfo[] }[] = [];
     for (const { provider, models } of ready)
-      if (models.some((model) => modelAnswersTo(model, name)))
+      if (provider === 'droid' || models.some((model) => modelAnswersTo(model, name)))
         for (const row of await loginsOf(provider)) logins.push({ row, models });
     logins.sort((one, other) => fullness(one.row) - fullness(other.row));
     for (const { row, models } of logins) {
-      const model = (await modelsOf(row, models)).find(
+      const offered = (await modelsOf(row, models)).filter(
         (one) => !one.unavailableReason && modelAnswersTo(one, name),
       );
+      // A custom model and its hosted twin answer to one name, so the exact id goes first.
+      const model = offered.find(({ id }) => id === name) ?? offered.at(0);
       if (!model || model.id === exceptModelId) continue;
       return {
         harness: row.harness,
@@ -51,5 +70,8 @@ export async function firstOffered(
 }
 
 /** One whose use is not known, or nearly gone, comes after every one with room. */
-const fullness = (row: HarnessLimitRow) =>
-  row.state === 'room' ? Math.max(row.five_hour_used_pct ?? 0, row.weekly_used_pct ?? 0) : 100;
+const fullness = ({ state, windows }: HarnessLimitRow) => {
+  if (state !== 'room') return 100;
+  const general = windows.filter(({ pool }) => pool === null || pool === STANDARD_POOL);
+  return Math.max(0, ...general.map(({ used_pct }) => used_pct));
+};

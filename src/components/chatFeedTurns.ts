@@ -445,7 +445,7 @@ function staysTopLevel(
   project: ProjectSteps | undefined,
 ): boolean {
   // A steer is the user speaking into the turn, never a step of it.
-  if (isSteer(it)) return true;
+  if (isSteer(it) || isPullRequestAsk(it)) return true;
   // A failed tool/result must stay visible after the turn completes instead of
   // being buried in a collapsed "Worked for …" group (classifier intent).
   if (it.type === 'error') return true;

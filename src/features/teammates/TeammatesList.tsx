@@ -82,6 +82,7 @@ export function TeammatesList({ onNavigate }: { onNavigate?: () => void }) {
             onClick={() => {
               dispatch({ type: 'CLOSE_TEAMMATES' });
               if (fromBot) openBotChat();
+              onNavigate?.();
             }}
           />
           {/* With nobody yet, the page beside it is the choice itself. */}

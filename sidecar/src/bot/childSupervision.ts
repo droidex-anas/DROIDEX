@@ -270,7 +270,7 @@ function describeWait(
   const hours = `${String(Math.round(waitMs(standstill) / SILENCE_MS))} h`;
   if (child && teammate)
     return {
-      text: `Child ${child.appSessionId} (${child.title}) has waited for an answer from teammate ${teammate} for at least ${hours}. Leave it if ${teammate} is still on it. Otherwise have it go on without that answer, with chat_message.`,
+      text: `Child ${child.appSessionId} (${child.title}) has waited for an answer from teammate ${teammate} for at least ${hours}. Leave it if ${teammate} is still on it. Otherwise stop it with chat_stop, since it cannot report done before that answer, and start another that goes on without it (a writer: from its branch, with continue).`,
       shown: `No answer from ${teammate} for ${hours}.`,
     };
   if (child)

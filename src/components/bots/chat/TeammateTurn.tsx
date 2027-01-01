@@ -45,14 +45,17 @@ export function SpeakerFace({ speaker, atWork }: { speaker: Speaker; atWork: boo
 
 /** Over what a teammate says, as in a group chat. While it works, also what it runs on. */
 export function SpeakerName({ speaker, atWork }: { speaker: Speaker; atWork: boolean }) {
-  const { id, name } = useSpeaker(speaker);
+  const shown = useSpeaker(speaker);
+  const { id, name } = shown;
+  const isGone = shown === speaker;
   const chat = useItsChat(id);
   return (
     <button
       type="button"
-      title={`Open ${name}`}
+      disabled={isGone}
+      title={isGone ? undefined : `Open ${name}`}
       onClick={useOpenTeammate(id)}
-      className="flex max-w-full items-center gap-2 self-start pb-1 pl-3.5 text-caption text-muted transition-colors duration-quick ease-out hover:text-primary"
+      className="flex max-w-full items-center gap-2 self-start pb-1 pl-3.5 text-caption text-muted transition-colors duration-quick ease-out enabled:hover:text-primary disabled:cursor-default"
     >
       <span className="truncate font-medium">{name}</span>
       {atWork && chat && <RunsOn chat={chat} />}

@@ -13,7 +13,7 @@ Models, with the usual effort:
 - Opus 5.6, medium: the best builder for its price, nearly as good at low. High for design and important reviews.
 - Sonnet 5.6, medium: cheaper everyday work and writing. High for reviews, where it is the best value.
 - Haiku 5.5, medium: small quick jobs. Weak at hard code and bugs.
-- Fable 5.2, medium: builds well, but Opus 5.6 does the same for a fifth of the price.
+- Fable 5.2, medium: Opus 5.6 builds better for about half the price.
 - GPT-6.3 Astra, medium: precise. High for bug hunts and hard debugging. Weak at low.
 - GPT-6.2 Sol, medium: cheap building. High for reviews. Xhigh adds little to the price.
 - GPT-6.1 Terra, medium: very cheap small tasks and checking web apps.
