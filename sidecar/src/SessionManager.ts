@@ -94,6 +94,8 @@ import type { LibraryService } from './library/LibraryService.js';
 import { captureTurnFiles, SessionFiles } from './library/libraryCapture.js';
 import { resolveTurnAttachments } from './library/libraryTurnAttachments.js';
 import { promptWithoutWaitingReports } from './sidebar/reportBack.js';
+import type { LinkedPcs } from './runs/runLink.js';
+import { createSessionRemoteRuns, type RemoteRuns } from './runs/runTools.js';
 import { stripLeadingTeammateTags } from './teammates/teammateTags.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 import {
@@ -252,6 +254,8 @@ export interface SessionManagerOptions extends CanvasHostOptions {
   /** Finds a session's Project role; without it every session opens as an ordinary chat. */
   projectTools?: ProjectSessionTools;
   prWatch?: PrWatchService;
+  /** Linked PCs transport; without one, no chat gets remote run tools. */
+  linkedPcs?: LinkedPcs;
   /** Whether a window is connected, so a chat can be on screen; without it one always is. */
   windowOpen?: () => boolean;
 }
@@ -635,6 +639,7 @@ export class SessionManager {
   private readonly canvasTurns: CanvasTurns;
   private readonly projectExports = new ProjectExports();
   private readonly prWatch?: PrWatchService;
+  readonly remoteRuns?: RemoteRuns;
   private readonly projectTools: ProjectSessionTools | undefined;
   private readonly browsers: SessionBrowsers;
   private readonly designReferences: DesignReferences;
@@ -792,6 +797,9 @@ export class SessionManager {
     this.projectForSession = options.projectForSession;
     this.projectTools = options.projectTools;
     this.prWatch = options.prWatch;
+    this.remoteRuns = createSessionRemoteRuns(options.linkedPcs, droidexUserDataDir(), (id, a) => {
+      this.sidebarSessions.reports.answered(id, a);
+    });
     const canvasHost = resolveCanvasHost(options);
     this.canvasTurns = canvasHost.canvasTurns;
     const deps = options.dependencies;
@@ -1283,6 +1291,7 @@ export class SessionManager {
         this.interactions.cancelSecrets(appSessionId);
         this.toolServers.cancelBotSecrets(appSessionId);
         this.simulator.stopRun(appSessionId);
+        if (!this.shutdownStarted) void this.remoteRuns?.stopForSession(appSessionId);
       },
       cancelPending: this.interactions.cancelPending.bind(this.interactions),
       forgetEventFlow: (appSessionId) => {
@@ -1516,6 +1525,7 @@ export class SessionManager {
       teammateChats: this.teammateChats,
       projectTools: this.projectTools,
       prWatch: this.prWatch,
+      remoteRuns: this.remoteRuns,
       secretTools: this.secretTools,
       sidebarSessions: this.sidebarSessions,
       spawnedChats: this.spawnedChats,
@@ -1581,7 +1591,10 @@ export class SessionManager {
   /** Delivers the chat reports the last run left undelivered, once every chat is known. */
   async resumeReports(): Promise<void> {
     await this.whenSessionsKnown();
-    if (!this.shutdownStarted) this.sidebarSessions.reports.start();
+    if (!this.shutdownStarted) {
+      this.sidebarSessions.reports.start();
+      this.remoteRuns?.resumePending();
+    }
   }
 
   appSessionIds(): string[] {
@@ -2010,6 +2023,7 @@ export class SessionManager {
         await Promise.all([
           this.sidebarSessions.stopped(cmd.appSessionId),
           this.chatLaunches.onWorkerStop?.(cmd.appSessionId),
+          this.remoteRuns?.stopForSession(cmd.appSessionId),
           this.lifecycle.interrupt(cmd.appSessionId),
         ]);
       },
@@ -2372,6 +2386,7 @@ export class SessionManager {
     await Promise.all([
       this.sidebarSessions.stopped(appSessionId, true),
       this.chatLaunches.onWorkerStop?.(appSessionId),
+      this.remoteRuns?.stopForSession(appSessionId),
       this.lifecycle.close(appSessionId),
     ]);
   }
@@ -3401,6 +3416,7 @@ export class SessionManager {
 
   private async performShutdown(): Promise<void> {
     this.spawnedChats.userStopped();
+    this.remoteRuns?.close();
     const closingReports = this.sidebarSessions.close();
     this.suggestions.close();
     this.startupCatalogDeferral.cancel();
