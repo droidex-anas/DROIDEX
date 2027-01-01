@@ -97,25 +97,26 @@ describe('sidecar/src/runs remote run orchestration', () => {
     const client = new RemoteRuns({
       pcs,
       dataDir: await makeTempDir('droidex-runlink-client-'),
+      folderOf: () => repo,
       hasResult: () => false,
       onResult: () => assert.fail('The tool call was still waiting.'),
     });
     const command = node(`require("fs").appendFileSync(${JSON.stringify(countFile)}, "x")`);
-    const result = await client.start('sess-1', { command }, repo);
+    const result = await client.start('sess-1', { command });
     assert.equal(result.status, 'finished');
 
     await host.close();
     host = open();
     const signal = new AbortController().signal;
     const again = await host.handlers[RUN_METHODS.start](sent, signal, 'pc-laptop');
-    assert.deepEqual(again, { status: 'finished', position: 0 });
+    assert.deepEqual(again, { status: 'finished' });
     // Another PC that knows the run's id learns nothing about it.
     const stranger = await host.handlers[RUN_METHODS.follow](
       { runId: result.runId, offset: 0 },
       signal,
       'pc-other',
     );
-    assert.deepEqual(stranger, { status: 'not found', position: 0, data: '' });
+    assert.deepEqual(stranger, { status: 'not found', data: '' });
     assert.equal(await readFile(countFile, 'utf8'), 'x');
     client.close();
   });
@@ -138,6 +139,7 @@ describe('sidecar/src/runs remote run orchestration', () => {
       pcs,
       dataDir,
       waitMs: 500,
+      folderOf: () => repo,
       hasResult: () => false,
       onResult: () => assert.fail('A stopped run has no result.'),
     });
@@ -148,9 +150,9 @@ describe('sidecar/src/runs remote run orchestration', () => {
     const started = (async () => {
       for await (const { filename } of watch(dir)) if (filename === 'pids.json') return;
     })();
-    assert.equal((await client.start('sess-1', { command: long }, repo)).status, 'running');
+    assert.equal((await client.start('sess-1', { command: long })).status, 'running');
     await started;
-    assert.equal((await client.start('sess-1', { command: queued }, repo)).status, 'running');
+    assert.equal((await client.start('sess-1', { command: queued })).status, 'running');
 
     const confirmed = on(stops, 'confirmed');
     await client.stopForSession('sess-1');

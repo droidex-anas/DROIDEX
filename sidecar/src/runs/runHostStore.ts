@@ -52,10 +52,10 @@ export class RunFolders {
     });
   }
 
-  /** Keeps a result at least in memory, for example on a full disk. The asking PC still gets it. */
-  async end(key: string, run: HostRun): Promise<void> {
+  /** Saves it, or on a full disk keeps it in memory, so the asking PC still gets the result. */
+  async keep(key: string, run: HostRun): Promise<void> {
     await this.save(key, run).catch((error: unknown) => {
-      console.error('A run’s result could not be saved:', errMsg(error));
+      console.error('The state of a run could not be saved:', errMsg(error));
       this.runs.set(key, run);
     });
   }

@@ -69,7 +69,6 @@ export function createSessionsMcpServer(
   /** Absent when the user wants no suggested tasks here. */
   tasks?: TaskSuggester,
   remoteRuns?: RemoteRuns,
-  folderFor?: (sessionId: string) => string | undefined,
 ) {
   const appSessionId = () => {
     const id = appSessionIdForTool();
@@ -85,7 +84,7 @@ export function createSessionsMcpServer(
     ...(watches ? prWatchTools(appSessionId, sidebar, watches) : []),
     ...secretTools(appSessionId, secrets),
     ...(tasks ? taskTools(appSessionId, tasks) : []),
-    ...(remoteRuns ? runTools(appSessionId, remoteRuns, folderFor ?? (() => undefined)) : []),
+    ...(remoteRuns ? runTools(appSessionId, remoteRuns) : []),
   ]);
 }
 

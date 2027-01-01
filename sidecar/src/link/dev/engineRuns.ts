@@ -18,7 +18,7 @@ RemoteRuns.prototype.resumePending = function (this: RemoteRuns) {
     const asked = askedSchema.safeParse(message);
     if (!asked.success) return;
     const { pc, folder, command } = asked.data;
-    this.start('copy', { pc, command }, folder).then(
+    this.start('copy', { pc, command, folder }).then(
       (result) => process.send?.({ type: 'copy.ran', ok: true, text: JSON.stringify(result) }),
       (error: unknown) => process.send?.({ type: 'copy.ran', ok: false, text: messageOf(error) }),
     );

@@ -95,7 +95,7 @@ import { captureTurnFiles, SessionFiles } from './library/libraryCapture.js';
 import { resolveTurnAttachments } from './library/libraryTurnAttachments.js';
 import { promptWithoutWaitingReports } from './sidebar/reportBack.js';
 import type { LinkedPcs } from './runs/runLink.js';
-import { createSessionRemoteRuns } from './runs/runTools.js';
+import { createRemoteRuns } from './runs/runTools.js';
 import { stripLeadingTeammateTags } from './teammates/teammateTags.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 import {
@@ -254,7 +254,6 @@ export interface SessionManagerOptions extends CanvasHostOptions {
   /** Finds a session's Project role; without it every session opens as an ordinary chat. */
   projectTools?: ProjectSessionTools;
   prWatch?: PrWatchService;
-  /** Linked PCs transport; without one, no chat gets remote run tools. */
   linkedPcs?: LinkedPcs;
   /** Whether a window is connected, so a chat can be on screen; without it one always is. */
   windowOpen?: () => boolean;
@@ -639,7 +638,7 @@ export class SessionManager {
   private readonly canvasTurns: CanvasTurns;
   private readonly projectExports = new ProjectExports();
   private readonly prWatch?: PrWatchService;
-  private readonly remoteRuns: ReturnType<typeof createSessionRemoteRuns>;
+  private readonly remoteRuns: ReturnType<typeof createRemoteRuns>;
   private readonly projectTools: ProjectSessionTools | undefined;
   private readonly browsers: SessionBrowsers;
   private readonly designReferences: DesignReferences;
@@ -800,7 +799,9 @@ export class SessionManager {
     this.projectForSession = options.projectForSession;
     this.projectTools = options.projectTools;
     this.prWatch = options.prWatch;
-    this.remoteRuns = createSessionRemoteRuns(options.linkedPcs, this.sidebarSessions.reports);
+    this.remoteRuns = createRemoteRuns(options.linkedPcs, this.sidebarSessions.reports, (id) =>
+      this.projectFolder(id),
+    );
     const canvasHost = resolveCanvasHost(options);
     this.canvasTurns = canvasHost.canvasTurns;
     const deps = options.dependencies;
@@ -1593,10 +1594,9 @@ export class SessionManager {
   /** Delivers the chat reports the last run left undelivered, once every chat is known. */
   async resumeReports(): Promise<void> {
     await this.whenSessionsKnown();
-    if (!this.shutdownStarted) {
-      await this.remoteRuns?.resumePending();
-      this.sidebarSessions.reports.start();
-    }
+    if (this.shutdownStarted) return;
+    await this.remoteRuns?.resumePending();
+    this.sidebarSessions.reports.start();
   }
 
   appSessionIds(): string[] {

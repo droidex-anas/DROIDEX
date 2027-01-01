@@ -37,7 +37,7 @@ export class PreferredPcs {
   }
 
   /** Where a request really runs: its folder, that folder's project and the PC. */
-  async target(request: { pc?: string; folder?: string }, chatFolder: string | undefined) {
+  async target(request: { pc?: string; folder?: string }, chatFolder: string | null) {
     const named = request.folder?.trim();
     if (!named && !chatFolder) throw new Error('This chat has no folder. Pass folder to run_on.');
     const folder = resolve(chatFolder ?? '', named ?? '');

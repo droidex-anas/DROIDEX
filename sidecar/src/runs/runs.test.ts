@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, unlink, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, unlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { promisify } from 'node:util';
 import { applyProjectSnapshot } from './projectCopy.js';
@@ -33,6 +33,16 @@ async function git(cwd: string, args: string[]): Promise<string> {
   return stdout;
 }
 
+const KEY_JSON = '{"private_key": "-----BEGIN PRIVATE KEY-----do-not-send"}\n';
+const PRIVATE_FILES = [
+  ...['.env.local', 'prod.env', '.envrc', 'server.PEM', 'a.key', 'a.p8', 'a.p12', 'a.pfx'],
+  ...['a.ppk', 'a.jks', 'a.keystore', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519_work'],
+  ...['.npmrc', '.netrc', '_netrc', '.pypirc', '.pgpass', '.git-credentials'],
+  ...['credentials', 'credentials.json', 'application_default_credentials.json', 'kubeconfig'],
+  ...['.aws/config', '.azure/a', '.gcloud/a', '.kube/a/b', '.ssh/a', '.gnupg/a', 'account.json'],
+  'line\nbreak\t.pem',
+];
+
 async function repoState(repo: string) {
   const [branch, refs, status, cachedDiff, indexBytes] = await Promise.all([
     git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']),
@@ -58,19 +68,21 @@ afterEach(async () => {
 });
 
 describe('sidecar/src/runs critical invariants', () => {
-  it('leaves the user index, branch, refs, and unsaved work untouched while keeping every .env* path at HEAD', async () => {
+  it('leaves the user index, branch, refs, and unsaved work untouched while private files stay at HEAD', async () => {
     const repo = await makeTempDir('droidex-runs-repo-');
     const copies = await makeTempDir('droidex-runs-copies-');
 
     await git(repo, ['init', '-q', '-b', 'feature/keep-me']);
     await writeFile(join(repo, '.gitignore'), 'ignored.txt\n');
     await writeFile(join(repo, '.env'), 'TEMPLATE=from-head\n');
+    await writeFile(join(repo, 'tracked.json'), '"PRIVATE KEY-----"\n');
+    await writeFile(join(repo, 'was-file.pem'), 'from head\n');
     await writeFile(join(repo, 'tracked.txt'), 'original\n');
     await writeFile(join(repo, 'to-delete.txt'), 'gone soon\n');
     await git(repo, ['add', '-A']);
     await git(repo, ['commit', '-q', '-m', 'initial']);
 
-    // Create staged, racy same-second same-size edit, force-staged ignored, deleted, literal pathspec, and .env* cases.
+    // Create staged, racy same-second same-size edit, force-staged ignored, deleted, literal pathspec, and private cases.
     await writeFile(join(repo, 'staged.txt'), 'staged content\n');
     await git(repo, ['add', 'staged.txt']);
     await writeFile(join(repo, 'ignored.txt'), 'force staged\n');
@@ -80,9 +92,17 @@ describe('sidecar/src/runs critical invariants', () => {
     await writeFile(join(repo, '*'), 'literal star\n');
     await writeFile(join(repo, ':colon'), 'literal colon\n');
     await writeFile(join(repo, '.env'), 'SECRET=do-not-send\n');
-    await writeFile(join(repo, '.env.staged'), 'STAGED_SECRET=do-not-send\n');
-    await git(repo, ['add', '.env.staged']);
-    await writeFile(join(repo, '.env.local'), 'TOKEN=also-do-not-send\n');
+    await writeFile(join(repo, 'tracked.json'), '"PRIVATE KEY-----"\n"do-not-send"\n');
+    for (const file of PRIVATE_FILES) {
+      for (const path of [`untracked/${file}`, `staged/${file}`, file]) {
+        await mkdir(dirname(join(repo, path)), { recursive: true });
+        await writeFile(join(repo, path), file === 'account.json' ? KEY_JSON : 'do-not-send\n');
+      }
+    }
+    await git(repo, ['add', 'staged']);
+    await unlink(join(repo, 'was-file.pem'));
+    await mkdir(join(repo, 'was-file.pem'));
+    await writeFile(join(repo, 'was-file.pem', 'inside.txt'), 'now a folder\n');
     const racyTime = Math.floor(Date.now() / 1000) - 5;
     await writeFile(join(repo, 'tracked.txt'), 'staged-v1\n');
     await utimes(join(repo, 'tracked.txt'), racyTime, racyTime);
@@ -94,7 +114,7 @@ describe('sidecar/src/runs critical invariants', () => {
     const before = await repoState(repo);
 
     const snapshot = await createSnapshot(repo);
-    assert.equal(snapshot.skippedEnv, true);
+    assert.match(snapshot.notSent ?? '', /\.env \(committed version sent\).* and \d+ more$/);
     const bundle = await createBundle({
       repoRoot: snapshot.repoRoot,
       commit: snapshot.commit,
@@ -118,8 +138,15 @@ describe('sidecar/src/runs critical invariants', () => {
       assert.equal(await readFile(join(copyDir, ':colon'), 'utf8'), 'literal colon\n');
       assert.equal(existsSync(join(copyDir, 'to-delete.txt')), false);
       assert.equal(await readFile(join(copyDir, '.env'), 'utf8'), 'TEMPLATE=from-head\n');
-      assert.equal(existsSync(join(copyDir, '.env.staged')), false);
-      assert.equal(existsSync(join(copyDir, '.env.local')), false);
+      assert.equal(await readFile(join(copyDir, 'tracked.json'), 'utf8'), '"PRIVATE KEY-----"\n');
+      assert.deepEqual((await git(copyDir, ['ls-files', '-z'])).split('\0').filter(Boolean), [
+        ...['*', '.env', '.gitignore', ':colon', 'ignored.txt', 'staged.txt', 'tracked.json'],
+        ...['tracked.txt', 'unsaved.txt', 'was-file.pem/inside.txt'],
+      ]);
+      // The copy's Git objects are all that the bundle brought.
+      const sent = await git(copyDir, ['cat-file', '--batch-all-objects', '--batch']);
+      assert.match(sent, /edited-v2/);
+      assert.doesNotMatch(sent, /do-not-send/);
     } finally {
       await bundle.cleanup();
     }
@@ -127,8 +154,6 @@ describe('sidecar/src/runs critical invariants', () => {
     assert.deepEqual(await repoState(repo), before);
 
     // Also verify skip-worktree on a locally edited tracked .env still sends HEAD.
-    await unlink(join(repo, '.env.local'));
-    await git(repo, ['rm', '-q', '-f', '.env.staged']);
     await git(repo, ['update-index', '--skip-worktree', '.env']);
     const beforeSkip = await repoState(repo);
     const skipSnap = await createSnapshot(repo);

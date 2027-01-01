@@ -14,16 +14,14 @@ import {
   MAX_BUNDLE_BYTES,
   NO_RESULT,
   RUN_CALLS,
-  RUN_METHODS,
   fileSize,
   keyedQueue,
   parseRunCall,
   readPart,
   type LinkedPcs,
-  type RunAnswer,
   type RunCall,
-  type RunInput,
   type RunResult,
+  type RunState,
 } from './runLink.js';
 import { PreferredPcs } from './preferredPcs.js';
 import type { runOnInput } from './runTools.js';
@@ -44,34 +42,34 @@ const savedRun = z.object({
   folder: z.string(),
   createdAt: z.number(),
   /** The project as it was. Unset until it is packed. */
-  snapshot: z
-    .object({
-      projectId: z.string(),
-      repoRoot: z.string(),
-      commit: z.string(),
-      offer: z.array(z.string()),
-      skippedEnv: z.boolean(),
-      originUrl: z.string().optional(),
-      upstreamRef: z.string().optional(),
-    })
+  snapshot: RUN_CALLS.probe.input
+    .omit({ runId: true })
+    .extend({ repoRoot: z.string(), commit: z.string(), notSent: z.string().optional() })
     .optional(),
   /** The other PC has the run. */
   isStarted: z.boolean(),
   isStopped: z.boolean(),
 });
 type SavedRun = z.infer<typeof savedRun>;
+type RunRequest = z.infer<typeof runOnInput>;
+
+type Ended = 'finished' | 'failed' | 'stopped';
 
 export interface RemoteRunReport extends RunResult {
   runId: string;
   pc: string;
   command: string;
   outputFile: string;
-  status: 'finished' | 'failed' | 'stopped';
+  status: Ended;
+  /** The private files that stayed on this PC. */
+  notSent?: string;
 }
 
 interface RemoteRunsOptions {
   pcs: LinkedPcs;
   dataDir: string;
+  /** The chat's own folder. */
+  folderOf: (appSessionId: string) => string | null;
   /** Takes a result no tool call waits for. Returns false when it could not be kept. */
   onResult: (appSessionId: string, report: RemoteRunReport) => boolean;
   /** Whether the chat was already given this result, just before DROIDEX ended. */
@@ -90,7 +88,7 @@ interface Job {
   sentBytes: number;
   /** The start may have arrived: ask before sending it again. */
   mayHaveStarted: boolean;
-  seen: { status?: RunAnswer<'follow'>['status']; position?: number };
+  seen?: RunState['status'];
   /** The tool call that still waits for the result. */
   watcher?: (report: RemoteRunReport) => void;
 }
@@ -100,6 +98,7 @@ interface Job {
  * the record after a lost line or a restart until the result is handed over.
  */
 export class RemoteRuns {
+  readonly pcs: LinkedPcs;
   readonly preferred: PreferredPcs;
   private readonly jobs = new Map<string, Job>();
   private readonly stoppedAt = new Map<string, number>();
@@ -107,26 +106,18 @@ export class RemoteRuns {
   private closed = false;
 
   constructor(private readonly options: RemoteRunsOptions) {
+    this.pcs = options.pcs;
     this.preferred = new PreferredPcs(options.pcs, join(options.dataDir, 'project-run-pcs.json'));
   }
 
-  hasPcs(): boolean {
-    return this.options.pcs.hasPcs();
+  /** Where the chat's request really runs. */
+  target(appSessionId: string, request: RunRequest) {
+    return this.preferred.target(request, this.options.folderOf(appSessionId));
   }
 
-  async listPcs() {
-    const pcs = await this.options.pcs.list();
-    return pcs.length > 0 ? { pcs } : { pcs, note: 'No other PC is linked yet.' };
-  }
-
-  async start(
-    appSessionId: string,
-    request: z.infer<typeof runOnInput>,
-    chatFolder?: string,
-    signal?: AbortSignal,
-  ) {
+  async start(appSessionId: string, request: RunRequest, signal?: AbortSignal) {
     const calledAt = Date.now();
-    const { folder, project, pc } = await this.preferred.target(request, chatFolder);
+    const { folder, project, pc } = await this.target(appSessionId, request);
     if (!pc.online) throw new Error(`${pc.name} is off or can’t be reached right now.`);
     if (request.always) await this.preferred.save(project, pc);
     signal?.throwIfAborted();
@@ -148,25 +139,25 @@ export class RemoteRuns {
     // The chat may have been stopped while its PC was looked up.
     if (signal?.aborted || (this.stoppedAt.get(appSessionId) ?? 0) >= calledAt) stop();
     const waitMs = (this.options.waitMs ?? TOOL_WAIT_MS) - (Date.now() - calledAt);
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const report = await new Promise<RemoteRunReport | undefined>((done) => {
-      job.watcher = done;
-      timer = setTimeout(() => {
+      const timer = setTimeout(() => {
         job.watcher = undefined;
         done(undefined);
       }, waitMs);
+      job.watcher = (result) => {
+        clearTimeout(timer);
+        done(result);
+      };
     });
-    clearTimeout(timer);
     signal?.removeEventListener('abort', stop);
     const saved = request.always ? { savedAsDefault: true } : {};
     if (report) return { ...report, ...saved };
-    const place = job.seen.position ? `, at place ${String(job.seen.position)} in its queue` : '';
     return {
       status: 'running' as const,
       runId: run.runId,
       pc: pc.name,
       ...saved,
-      note: `Still running on ${pc.name}${place}. Its result will wake this chat when it finishes. Do not wait or poll.`,
+      note: `Still running on ${pc.name}. Its result will wake this chat when it finishes. Do not wait or poll.`,
     };
   }
 
@@ -224,10 +215,9 @@ export class RemoteRuns {
       lastAnswerAt: Date.now(),
       sentBytes: 0,
       mayHaveStarted: run.snapshot !== undefined,
-      seen: {},
     };
     this.jobs.set(run.runId, job);
-    this.carryOut(job).catch((error: unknown) => {
+    this.work(job).catch((error: unknown) => {
       console.error('A finished run could not be cleaned up:', errMsg(error));
     });
     return job;
@@ -245,136 +235,117 @@ export class RemoteRuns {
     job.watcher?.(this.report(job.run, 'stopped'));
   }
 
-  private async carryOut(job: Job): Promise<void> {
-    try {
-      await this.work(job);
-    } finally {
-      if (job.bundle?.needed) await job.bundle.cleanup();
-    }
-    await this.deleteOldOutputs();
-  }
-
   /** Takes one repeatable step after another until the run's record is no longer needed. */
   private async work(job: Job): Promise<void> {
     const { run } = job;
     let pauseMs = FIRST_PAUSE_MS;
-    for (;;) {
-      if (this.closed) return;
+    let isDone = false;
+    while (!isDone && !this.closed) {
       const { signal } = job.abort;
       const isStopping = run.isStopped;
       try {
-        if (isStopping) {
-          await this.ask(job, 'stop', { runId: run.runId });
-          break;
-        }
-        const report = await this.step(job);
-        if (report && this.deliver(job, report)) break;
-        if (!report) {
-          pauseMs = FIRST_PAUSE_MS;
-          continue;
-        }
+        isDone = await this.step(job);
+        pauseMs = FIRST_PAUSE_MS;
       } catch (error) {
         const isSilent = Date.now() - job.lastAnswerAt > DAY_MS;
         if (isSilent || error instanceof RunError) {
           const reason = isSilent ? `${run.pcName} did not answer for a day.` : errMsg(error);
-          if (isStopping || this.deliver(job, this.report(run, 'failed', { error: reason }))) break;
+          isDone = isStopping || this.deliver(job, 'failed', { error: reason });
         }
+        if (isDone) break;
+        await delay(pauseMs, undefined, { signal }).catch(() => undefined);
+        pauseMs = Math.min(pauseMs * 2, MAX_PAUSE_MS);
       }
-      await delay(pauseMs, undefined, { signal }).catch(() => undefined);
-      pauseMs = Math.min(pauseMs * 2, MAX_PAUSE_MS);
     }
-    await this.forget(run);
+    if (job.bundle?.needed) await job.bundle.cleanup();
+    if (isDone) await this.forget(run);
+    await this.deleteOldOutputs();
   }
 
-  /** Does the next thing this run needs. Every step may be repeated. */
-  private async step(job: Job): Promise<RemoteRunReport | undefined> {
+  /** Does the next thing this run needs, and may be repeated. True once nothing is left to do. */
+  private async step(job: Job): Promise<boolean> {
     const { run, bundle } = job;
     const { runId, snapshot } = run;
+    if (run.isStopped) {
+      await this.ask(job, RUN_CALLS.stop, { runId });
+      return true;
+    }
     if (run.isStarted) return this.follow(job);
     // The other PC forgets a run after a day, so a later start could be a second one.
     if (Date.now() - run.createdAt > DAY_MS)
       throw new RunError('INVALID_INPUT', `${run.pcName} did not answer for a day.`);
     if (job.mayHaveStarted) {
-      const { status } = await this.ask(job, 'follow', { runId, offset: 0 });
+      const { status } = await this.ask(job, RUN_CALLS.follow, { runId, offset: 0 });
       job.mayHaveStarted = false;
       run.isStarted = status !== 'not found';
     } else if (!snapshot) {
       run.snapshot = await createSnapshot(run.folder);
     } else if (!bundle) {
-      const { projectId, originUrl, upstreamRef, offer, repoRoot, commit } = snapshot;
-      const project = { projectId, originUrl, upstreamRef, offer };
-      const { have, lastRun } = await this.ask(job, 'probe', { runId, ...project });
-      if (!have) return undefined;
+      const { repoRoot, commit } = snapshot;
+      const { have, lastRun } = await this.ask(job, RUN_CALLS.probe, { runId, ...snapshot });
+      if (!have) return false;
       job.bundle = await createBundle({ repoRoot, commit, have, lastRun });
       if (job.bundle.bytes > MAX_BUNDLE_BYTES)
         throw new RunError('INVALID_INPUT', 'This project is too large to send: over 200 MB.');
     } else if (bundle.needed && job.sentBytes < bundle.bytes) {
       const offset = job.sentBytes;
       const data = (await readPart(bundle.filePath, offset, CHUNK_BYTES)).toString('base64');
-      job.sentBytes = (await this.ask(job, 'chunk', { runId, offset, data })).received;
+      job.sentBytes = (await this.ask(job, RUN_CALLS.chunk, { runId, offset, data })).received;
     } else {
       job.mayHaveStarted = true;
-      job.seen = await this.ask(job, 'start', {
+      const { status } = await this.ask(job, RUN_CALLS.start, {
         runId,
-        projectId: snapshot.projectId,
+        ...snapshot,
         commit: bundle.commit,
         command: run.command,
         bundleBytes: bundle.bytes,
         subpath: relative(snapshot.repoRoot, realpathSync(run.folder)).replaceAll('\\', '/'),
-        skippedEnv: snapshot.skippedEnv,
       });
       job.mayHaveStarted = false;
-      run.isStarted = job.seen.status !== 'not found';
+      run.isStarted = status !== 'not found';
       if (!run.isStarted) job.sentBytes = 0;
     }
     if (run.isStarted || !snapshot) await this.save(run);
-    return undefined;
+    return false;
   }
 
-  private async follow(job: Job): Promise<RemoteRunReport | undefined> {
+  private async follow(job: Job): Promise<boolean> {
     const { run } = job;
     const path = this.outputFile(run);
     const offset = await fileSize(path);
-    const { status, position, data, result } = await this.ask(job, 'follow', {
-      runId: run.runId,
-      offset,
-      ...job.seen,
-    });
+    const sent = { runId: run.runId, offset, status: job.seen };
+    const { status, data, result } = await this.ask(job, RUN_CALLS.follow, sent);
     if (status === 'not found')
       throw new RunError('INVALID_INPUT', `${run.pcName} no longer knows this run.`);
     await mkdir(dirname(path), { recursive: true });
     await appendFile(path, Buffer.from(data, 'base64'));
-    job.seen = { status, position };
-    if (!result || status === 'queued' || status === 'running') return undefined;
-    return this.report(run, status, result);
+    job.seen = status;
+    if (!result || status === 'queued' || status === 'running') return false;
+    if (this.deliver(job, status, result)) return true;
+    throw new Error('The chat did not take the result yet.');
   }
 
-  private async ask<C extends RunCall>(
-    job: Job,
-    call: C,
-    input: RunInput<C>,
-  ): Promise<RunAnswer<C>> {
+  private async ask<I, A>(job: Job, call: RunCall<I, A>, input: I): Promise<A> {
     const signal = AbortSignal.any([job.abort.signal, AbortSignal.timeout(ANSWER_MS)]);
-    const answer = await this.options.pcs.call(job.run.pcId, RUN_METHODS[call], input, signal);
+    const sent = parseRunCall(call.input, input);
+    const answer = await this.pcs.call(job.run.pcId, call.method, sent, signal);
     job.lastAnswerAt = Date.now();
-    return parseRunCall(RUN_CALLS[call].answer, answer);
+    return parseRunCall(call.answer, answer);
   }
 
   /** Hands the result over, unless a stop or a quit came first. False when it could not be kept. */
-  private deliver({ run, watcher }: Job, report: RemoteRunReport): boolean {
+  private deliver({ run, watcher }: Job, status: Ended, result: Partial<RunResult>): boolean {
     if (run.isStopped || this.closed) return false;
+    const report = this.report(run, status, result);
     if (!watcher) return this.options.onResult(run.appSessionId, report);
     watcher(report);
     return true;
   }
 
-  private report(
-    run: SavedRun,
-    status: RemoteRunReport['status'],
-    result: Partial<RunResult> = {},
-  ): RemoteRunReport {
-    const { runId, pcName: pc, command } = run;
-    const own = { runId, pc, command, status, outputFile: this.outputFile(run) };
+  private report(run: SavedRun, status: Ended, result: Partial<RunResult> = {}): RemoteRunReport {
+    const { runId, pcName: pc, command, snapshot } = run;
+    const notSent = snapshot?.notSent;
+    const own = { runId, pc, command, status, notSent, outputFile: this.outputFile(run) };
     return { ...own, ...NO_RESULT, durationMs: Date.now() - run.createdAt, ...result };
   }
 

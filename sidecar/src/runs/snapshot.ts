@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { copyFile, mkdtemp, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   HEX_HASH,
   RunError,
@@ -12,13 +12,15 @@ import {
   isNoSpaceError,
   noSpaceError,
 } from './git.js';
+import { PRIVATE_KEY, hasPrivateName, holdsPrivateKey, isJson, nameFiles } from './privateFiles.js';
 
 export interface ProjectSnapshot {
   projectId: string;
   repoRoot: string;
   commit: string;
   offer: string[];
-  skippedEnv: boolean;
+  /** Names the private files that stay on this PC. Never sent. */
+  notSent?: string;
   originUrl?: string;
   upstreamRef?: string;
 }
@@ -59,53 +61,64 @@ export function sanitizeOriginUrl(rawUrl: string): string | undefined {
   }
 }
 
-const isEnvName = (p: string) =>
-  basename(p).toLowerCase() === '.env' || basename(p).toLowerCase().startsWith('.env.');
 const gitOpt = (cwd: string, args: readonly string[]) =>
   execGit(cwd, args).then(
     (s) => s.trim(),
     () => '',
   );
 const nulList = (items: readonly string[]) => Buffer.from(`${items.join('\0')}\0`, 'utf8');
+const fromNulList = (raw: string) => raw.split('\0').filter(Boolean);
 
 function parseTreeEntries(raw: string): { mode: string; oid: string; path: string }[] {
-  return raw
-    .split('\0')
-    .filter(Boolean)
-    .flatMap((entry) => {
-      const tab = entry.indexOf('\t');
-      if (tab === -1) return [];
-      const [mode, , oid] = entry.slice(0, tab).split(' ');
-      return mode && oid ? [{ mode, oid, path: entry.slice(tab + 1) }] : [];
-    });
+  return fromNulList(raw).flatMap((entry) => {
+    const tab = entry.indexOf('\t');
+    if (tab === -1) return [];
+    const [mode, , oid] = entry.slice(0, tab).split(' ');
+    return mode && oid ? [{ mode, oid, path: entry.slice(tab + 1) }] : [];
+  });
 }
 
 /**
- * Drop every .env / .env.* entry from the temp index and put HEAD's back so
- * every .env* path in the snapshot matches HEAD exactly. Returns whether HEAD
- * itself has a root .env file.
+ * Puts HEAD's version of every private file back into the temp index, and removes those
+ * HEAD doesn't have. A deletion holds nothing private, so it goes along like any other.
  */
-async function resetEnvToHead(repoRoot: string, env: Record<string, string>): Promise<boolean> {
-  const [headRaw, indexRaw] = await Promise.all([
-    execGit(repoRoot, ['ls-tree', '-r', '-z', 'HEAD']),
-    execGit(repoRoot, ['ls-files', '-z'], { env }),
-  ]);
-  const indexEnv = [...new Set(indexRaw.split('\0').filter((p) => Boolean(p) && isEnvName(p)))];
-  const headEnv = parseTreeEntries(headRaw).filter((e) => isEnvName(e.path));
-
-  if (indexEnv.length > 0) {
-    await execGit(repoRoot, ['update-index', '--force-remove', '-z', '--stdin'], {
-      env,
-      input: nulList(indexEnv),
-    });
+async function resetPrivateToHead(repoRoot: string, env: Record<string, string>) {
+  const diff = ['diff-index', '--cached', '-z'];
+  const raw = (await execGit(repoRoot, [...diff, 'HEAD'], { env })).split('\0');
+  const changed: { oldMode: string; oldHash: string; path: string }[] = [];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const [oldMode, newMode, oldHash] = raw[i].slice(1).split(' ');
+    if (newMode !== '000000') changed.push({ oldMode, oldHash, path: raw[i + 1] });
   }
-  if (headEnv.length > 0) {
+  // Read as UTF-8, a name with invalid bytes (Linux allows them) can't be handed back to Git.
+  const unreadable = changed.find(
+    ({ path }) => path.includes('\uFFFD') && (hasPrivateName(path) || isJson(path)),
+  );
+  if (unreadable) {
+    throw new RunError(
+      'GIT_FAILED',
+      `"${nameFiles([unreadable]) ?? ''}" may be private and has a name that can't be read. Rename it and try again.`,
+    );
+  }
+  const json = changed.map(({ path }) => path).filter(isJson);
+  const withKey = new Set<string>();
+  if (json.length > 0) {
+    // Against an empty tree, every line counts as new. As text, so .gitattributes hides no file.
+    const empty = await execGit(repoRoot, ['hash-object', '-t', 'tree', '--stdin'], { input: '' });
+    const search = ['--text', '--no-textconv', '--name-only', `-G${PRIVATE_KEY}`, empty.trim()];
+    const found = await execGit(repoRoot, [...diff, ...search, '--', ...json], { env });
+    for (const path of fromNulList(found)) withKey.add(path);
+  }
+  const reset = changed.filter(({ path }) => hasPrivateName(path) || withKey.has(path));
+  if (reset.length > 0) {
     await execGit(repoRoot, ['update-index', '-z', '--index-info'], {
       env,
-      input: Buffer.from(headEnv.map((e) => `${e.mode} ${e.oid}\t${e.path}\0`).join(''), 'utf8'),
+      input: nulList(reset.map((e) => `${e.oldMode} ${e.oldHash}\t${e.path}`)),
     });
   }
-  return headEnv.some((e) => e.path === '.env');
+  return reset.map(({ oldMode, path }) =>
+    oldMode === '000000' ? { path } : { path, note: 'committed version sent' },
+  );
 }
 
 async function assertSupportedTree(
@@ -157,8 +170,8 @@ async function commitTree(
 
 /**
  * Snapshot everything Git does not ignore into one temporary commit without
- * touching the user's index, branch, working files, or refs. Every .env / .env.*
- * path matches HEAD exactly (or is absent if HEAD has none).
+ * touching the user's index, branch, working files, or refs. A private file goes
+ * along only as it was last committed.
  */
 export async function createSnapshot(folder: string): Promise<ProjectSnapshot> {
   const repoRoot = await execGit(folder, ['rev-parse', '--show-toplevel']).then(
@@ -214,13 +227,21 @@ export async function createSnapshot(folder: string): Promise<ProjectSnapshot> {
     }
     await execGit(repoRoot, ['add', '-u'], { env });
 
-    const others = (
-      await execGit(repoRoot, ['ls-files', '--others', '--exclude-standard', '-z'], { env })
-    )
-      .split('\0')
-      .filter((p) => Boolean(p) && !p.endsWith('/'));
-    const untracked = others.filter((p) => !isEnvName(p));
-    let skippedEnv = untracked.length < others.length;
+    const listOthers = ['ls-files', '--others', '--exclude-standard', '-z'];
+    const [others, ignored] = await Promise.all([
+      execGit(repoRoot, listOthers, { env }).then(fromNulList),
+      execGit(repoRoot, [...listOthers, '--ignored', '--directory'], { env }).then(fromNulList),
+    ]);
+    const isPrivate = async (path: string) =>
+      hasPrivateName(path) || (isJson(path) && (await holdsPrivateKey(join(repoRoot, path))));
+    const kept: { path: string; note?: string }[] = [];
+    const untracked: string[] = [];
+    for (const path of others) {
+      if (await isPrivate(path)) kept.push({ path });
+      else if (!path.endsWith('/')) untracked.push(path);
+    }
+    for (const path of ignored) if (await isPrivate(path)) kept.push({ path });
+    kept.push(...(await resetPrivateToHead(repoRoot, env)));
     if (untracked.length > 0) {
       await execGit(
         repoRoot,
@@ -228,8 +249,6 @@ export async function createSnapshot(folder: string): Promise<ProjectSnapshot> {
         { env, input: nulList(untracked) },
       );
     }
-    const headHasEnv = await resetEnvToHead(repoRoot, env);
-    if (!skippedEnv && existsSync(join(repoRoot, '.env')) && !headHasEnv) skippedEnv = true;
 
     const [tree, headTree, recent, upstreamTip, originHead] = await Promise.all([
       execGit(repoRoot, ['write-tree'], { env }).then((s) => s.trim()),
@@ -246,7 +265,8 @@ export async function createSnapshot(folder: string): Promise<ProjectSnapshot> {
         [commit, upstreamTip, originHead, ...recent.split('\n')].filter((id) => HEX_HASH.test(id)),
       ),
     ];
-    return { projectId, repoRoot, commit, offer, skippedEnv, originUrl, upstreamRef };
+    const notSent = nameFiles(kept);
+    return { projectId, repoRoot, commit, offer, notSent, originUrl, upstreamRef };
   } finally {
     await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
   }

@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
-import { createWriteStream, existsSync, type WriteStream } from 'node:fs';
+import { createWriteStream, type WriteStream } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import type { Readable } from 'node:stream';
 import { childEnv } from '../childEnv.js';
 import { killProcessTree } from '../processes/processTermination.js';
@@ -25,7 +25,6 @@ export interface RunCommandOptions {
   outputFile: string;
   maxOutputBytes?: number;
   timeoutMs?: number;
-  skippedEnv?: boolean;
   signal?: AbortSignal;
   onOutput?: (chunk: string) => void;
   onStart?: (pid: number) => void;
@@ -38,7 +37,6 @@ export interface RunCommandResult {
   outputFile: string;
   outputTruncated: boolean;
   durationMs: number;
-  hint?: string;
 }
 
 function groupAlive(pid: number): boolean {
@@ -249,13 +247,6 @@ export async function runCommand(options: RunCommandOptions): Promise<RunCommand
   const { tail, outputTruncated } = await sink.finish();
   if (outcome.error && !state.stopped) throw outcome.error;
 
-  const hint =
-    !state.stopped &&
-    outcome.exitCode !== 0 &&
-    options.skippedEnv &&
-    !existsSync(join(options.cwd, '.env'))
-      ? 'This copy does not include .env files. Add a .env file to this project copy on this PC if the command needs one.'
-      : undefined;
   return {
     exitCode: outcome.exitCode,
     stopped: state.stopped,
@@ -263,6 +254,5 @@ export async function runCommand(options: RunCommandOptions): Promise<RunCommand
     outputFile: options.outputFile,
     outputTruncated,
     durationMs: Math.round(performance.now() - startedAt),
-    hint,
   };
 }

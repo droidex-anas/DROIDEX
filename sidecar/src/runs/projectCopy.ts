@@ -93,15 +93,13 @@ async function fetchRemote(
   if (!safeUrl) return undefined;
   try {
     const opts = { timeoutMs: FETCH_TIMEOUT_MS, signal };
-    await execCopyGit(
-      copyDir,
-      ['fetch', '-q', '--no-tags', '--', safeUrl, '+HEAD:refs/droidex/origin/HEAD'],
-      opts,
-    );
+    // As one pack, so a fetch that is ended midway leaves no half commit behind.
+    const fetch = ['-c', 'fetch.unpackLimit=1', 'fetch', '-q', '--no-tags', '--', safeUrl];
+    await execCopyGit(copyDir, [...fetch, '+HEAD:refs/droidex/origin/HEAD'], opts);
     if (upstreamRef && SAFE_BRANCH_REF.test(upstreamRef) && !upstreamRef.includes('..')) {
       await execCopyGit(
         copyDir,
-        ['fetch', '-q', '--no-tags', '--', safeUrl, `+${upstreamRef}:refs/droidex/origin/upstream`],
+        [...fetch, `+${upstreamRef}:refs/droidex/origin/upstream`],
         opts,
       ).catch(() => undefined);
     }
