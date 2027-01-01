@@ -9,7 +9,7 @@ import { afterEach, describe, it } from 'node:test';
 import { promisify } from 'node:util';
 import { RemoteRuns } from './runClient.js';
 import { createRunHost, type RunHost } from './runHost.js';
-import type { LinkedPcs, RunMethod } from './runLink.js';
+import type { LinkedPcs, RunMethod, RunState } from './runLink.js';
 
 const execFileAsync = promisify(execFile);
 const tempDirs: string[] = [];
@@ -118,6 +118,15 @@ describe('sidecar/src/runs remote run orchestration', () => {
     assert.deepEqual(stranger, { status: 'not found', data: '' });
     assert.equal(await readFile(countFile, 'utf8'), 'x');
     client.close();
+
+    // A PC that is removed while its start is still being saved leaves nothing running.
+    const runId = 'removed-meanwhile';
+    const late = { ...(sent as object), runId, bundleBytes: 0 };
+    const starting = host.handlers['run.start'](late, signal, 'pc-laptop');
+    await host.endRunsOf('pc-laptop');
+    await starting;
+    const left = await host.handlers['run.follow']({ runId, offset: 0 }, signal, 'pc-laptop');
+    assert.equal((left as RunState).status, 'stopped');
   });
 
   it('ends the command with its children, and a queued one, when the chat stops', async () => {

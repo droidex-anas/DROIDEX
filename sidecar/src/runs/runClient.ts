@@ -10,6 +10,7 @@ import { RunError } from './git.js';
 import {
   CHUNK_BYTES,
   DAY_MS,
+  KEEP_MS,
   MAX_BUNDLE_BYTES,
   NO_RESULT,
   RUN_CALLS,
@@ -30,7 +31,6 @@ const TOOL_WAIT_MS = 45_000;
 const ANSWER_MS = 45_000;
 const FIRST_PAUSE_MS = 500;
 const MAX_PAUSE_MS = 30_000;
-const KEEP_OUTPUT_MS = 7 * DAY_MS;
 
 const savedRun = z.object({
   runId: z.string(),
@@ -250,7 +250,7 @@ export class RemoteRuns {
   private async isThere(job: Job): Promise<boolean> {
     const { runId, createdAt, pcName } = job.run;
     const { status } = await this.ask(job, RUN_CALLS.follow, { runId, offset: 0 });
-    // The other PC forgets a run after a day, so a start could then be its second.
+    // The other PC forgets old runs, so a late start could be the second.
     if (status === 'not found' && Date.now() - createdAt > DAY_MS)
       throw new RunError(`${pcName} doesn’t know this run, and it is too old to start now.`);
     return status !== 'not found';
@@ -376,7 +376,7 @@ export class RemoteRuns {
     for (const name of await namesIn(dir)) {
       const path = join(dir, name);
       const { mtimeMs } = await stat(path);
-      if (Date.now() - mtimeMs > KEEP_OUTPUT_MS) await rm(path, { force: true });
+      if (Date.now() - mtimeMs > KEEP_MS) await rm(path, { force: true });
     }
   }
 }

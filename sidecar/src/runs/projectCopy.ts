@@ -61,6 +61,9 @@ export async function applyProjectSnapshot(options: {
     await mkdir(copyDir, { recursive: true });
     await execCopyGit(copyDir, ['init', '-q']);
   }
+  // A hard kill leaves these behind.
+  for (const lock of ['index.lock', `${RUN_REF}.lock`])
+    await rm(join(copyDir, '.git', lock), { force: true });
   if (options.bundlePath) {
     await execCopyGit(
       copyDir,
@@ -74,7 +77,6 @@ export async function applyProjectSnapshot(options: {
     );
   });
 
-  await rm(join(copyDir, '.git', 'index.lock'), { force: true });
   await execCopyGit(copyDir, ['update-ref', RUN_REF, commit]);
   await execCopyGit(copyDir, ['checkout', '-q', '-f', '--detach', commit]);
   await execCopyGit(copyDir, ['clean', '-ffdq']);

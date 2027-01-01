@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { errMsg } from '../errors.js';
 import { readJson } from '../jsonFiles.js';
 import { writeFileAtomically } from '../projects/atomicWrite.js';
-import { DAY_MS, hostRun, keyedQueue, type HostRun } from './runLink.js';
+import { KEEP_MS, hostRun, keyedQueue, type HostRun } from './runLink.js';
 
 /** The run's folder name starts with the PC that asked, so no other PC finds the run. */
 export const runKey = (callerId: string, runId: string): string =>
@@ -58,10 +58,10 @@ export class RunFolders {
     });
   }
 
-  /** Deletes what is a day old. Until then the record keeps the run from starting twice. */
+  /** Deletes old runs. Until then the asking PC can fetch the result, and no run starts twice. */
   async prune(): Promise<void> {
     for (const [key, run] of this.runs) {
-      if (!isOver(run) || Date.now() - run.savedAt <= DAY_MS) continue;
+      if (!isOver(run) || Date.now() - run.savedAt <= KEEP_MS) continue;
       this.runs.delete(key);
       await rm(join(this.dir, key), { recursive: true, force: true });
     }

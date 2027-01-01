@@ -33,6 +33,8 @@ export type RunHandler = (
 export type RunHandlers = Record<RunMethod, RunHandler>;
 
 export const DAY_MS = 24 * 60 * 60_000;
+/** How long both PCs keep what is left of a finished run. */
+export const KEEP_MS = 7 * DAY_MS;
 export const MAX_COMMAND_CHARS = 8_192;
 export const MAX_BUNDLE_BYTES = 200 * 1024 * 1024;
 export const CHUNK_BYTES = 128 * 1024;

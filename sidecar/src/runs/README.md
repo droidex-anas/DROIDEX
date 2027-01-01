@@ -20,7 +20,7 @@ Each side saves one record per run, and everything follows from it.
   it, for 45 seconds.
 - **Asked PC:** `runs/<caller>-<id>/` holds the record, the output and the bundle.
   The caller is part of the name, so no other PC finds the run. The record is
-  saved before the command starts and kept for a day, so the same run never
+  saved before the command starts and kept for seven days, so the same run never
   starts twice, even when its start arrives again. What a restart interrupts becomes
   failed, not run again. The record also names the command's process, so the next start
   ends what a crash left running before it answers any call.
@@ -32,8 +32,7 @@ Each side saves one record per run, and everything follows from it.
 A failure names the PC it happened on, `This PC: …` or `Desktop: …`, and then uses the
 system's own words, for example for a full disk.
 
-One run at a time, for at most an hour each. Finished outputs go after a day. On the
-asking PC they stay for seven days.
+One run at a time, for at most an hour each. Both PCs keep the output for seven days.
 
 ## Only the files travel
 
@@ -77,7 +76,7 @@ overlook (`skip-worktree`, `assume-unchanged`) is not sent, but not named either
 1. `createSnapshot(folder)` (`snapshot.ts`) copies the user's index to a temp index, adds unsaved work (private files only as in `HEAD`, refusing submodules and Git LFS), and returns `{ projectId, repoRoot, tree, notSent }`.
 2. `lastRunIn(copyDir)` (`projectCopy.ts`) returns the commit of the last run there.
 3. `createBundle({ repoRoot, tree, lastRun })` (`snapshot.ts`) writes the files to a Git bundle as one commit without a parent, leaving out what `lastRun` already brought. Nothing is sent when nothing changed. Over 200 MB, the run fails before the first byte is sent.
-4. `applyProjectSnapshot({ copiesDir, projectId, commit, bundlePath, signal })` (`projectCopy.ts`) unpacks the bundle file, which Git takes whole or not at all, clears stale `index.lock`, checks out `commit`, cleans non-ignored leftovers (including nested repos), and installs changed lock files (returning install errors without blocking the run).
+4. `applyProjectSnapshot({ copiesDir, projectId, commit, bundlePath, signal })` (`projectCopy.ts`) clears a stale `index.lock` and `run.lock`, unpacks the bundle file, which Git takes whole or not at all, checks out `commit`, cleans non-ignored leftovers (including nested repos), and installs changed lock files (returning install errors without blocking the run).
 5. `runCommand({ cwd, command, outputFile, timeoutMs, signal })` (`runWorker.ts`) runs the command in a dedicated process group, caps `outputFile`, stops left-over processes (and all descendants on stop/timeout), closes lingering streams, and returns the exit code and tail.
 
 ## Run alone

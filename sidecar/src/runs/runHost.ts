@@ -185,19 +185,21 @@ export function createRunHost(
         }),
       ),
       'run.start': handler(RUN_CALLS.start, (key, input) =>
-        inOrder(key, async () => {
-          if (!folders.get(key)) {
-            const sent = await fileSize(folders.file(key, 'bundle'));
-            if (input.bundleBytes > 0 && sent !== input.bundleBytes) return stateOf(key);
-            await folders.save(key, { status: 'queued', savedAt: Date.now() });
-            queue.push({ ...input, key });
-            startNext();
-            folders.prune().catch((error: unknown) => {
-              console.error('Old runs could not be deleted:', errMsg(error));
-            });
-          }
-          return stateOf(key);
-        }),
+        inOrder('start', () =>
+          inOrder(key, async () => {
+            if (!folders.get(key)) {
+              const sent = await fileSize(folders.file(key, 'bundle'));
+              if (input.bundleBytes > 0 && sent !== input.bundleBytes) return stateOf(key);
+              await folders.save(key, { status: 'queued', savedAt: Date.now() });
+              queue.push({ ...input, key });
+              startNext();
+              folders.prune().catch((error: unknown) => {
+                console.error('Old runs could not be deleted:', errMsg(error));
+              });
+            }
+            return stateOf(key);
+          }),
+        ),
       ),
       'run.follow': handler(RUN_CALLS.follow, async (key, { offset, status: seen }, signal) => {
         const run = folders.get(key);
@@ -220,7 +222,9 @@ export function createRunHost(
 
     async endRunsOf(callerId) {
       await recovered;
-      const own = folders.open().filter(([key]) => key.startsWith(runKey(callerId, '')));
+      // After a start that is still being saved.
+      const open = await inOrder('start', () => Promise.resolve(folders.open()));
+      const own = open.filter(([key]) => key.startsWith(runKey(callerId, '')));
       await Promise.all(own.map(([key]) => stop(key)));
     },
     async close() {
