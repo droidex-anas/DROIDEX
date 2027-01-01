@@ -563,8 +563,8 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     touchActivity = true,
   ): SessionSummary {
     // updatedAt drives sidebar ordering and the renderer's unread marker, so it
-    // must only move for user-visible activity. Passive telemetry patches
-    // (token usage, context stats, compaction counters) keep the timestamp.
+    // must only move for user-visible activity. Settings changes, renames and
+    // passive telemetry (token usage, context stats) keep the timestamp.
     const updated = copySummary({
       ...summary,
       ...withoutIdentityFields(patch),
