@@ -58,23 +58,31 @@ afterEach(async () => {
 });
 
 describe('sidecar/src/runs critical invariants', () => {
-  it('leaves the user index, branch, refs, and unsaved work untouched while excluding untracked .env files', async () => {
+  it('leaves the user index, branch, refs, and unsaved work untouched while keeping every .env* path at HEAD', async () => {
     const repo = await makeTempDir('droidex-runs-repo-');
     const copies = await makeTempDir('droidex-runs-copies-');
 
     await git(repo, ['init', '-q', '-b', 'feature/keep-me']);
+    await writeFile(join(repo, '.gitignore'), 'ignored.txt\n');
+    await writeFile(join(repo, '.env'), 'TEMPLATE=from-head\n');
     await writeFile(join(repo, 'tracked.txt'), 'original\n');
     await writeFile(join(repo, 'to-delete.txt'), 'gone soon\n');
     await git(repo, ['add', '-A']);
     await git(repo, ['commit', '-q', '-m', 'initial']);
 
-    // Create staged, unstaged, deleted, untracked, and untracked .env files.
+    // Create staged, force-staged ignored, unstaged, deleted, literal pathspec, and .env* cases.
     await writeFile(join(repo, 'staged.txt'), 'staged content\n');
     await git(repo, ['add', 'staged.txt']);
+    await writeFile(join(repo, 'ignored.txt'), 'force staged\n');
+    await git(repo, ['add', '-f', 'ignored.txt']);
     await writeFile(join(repo, 'tracked.txt'), 'edited locally\n');
     await unlink(join(repo, 'to-delete.txt'));
     await writeFile(join(repo, 'unsaved.txt'), 'brand new\n');
+    await writeFile(join(repo, '*'), 'literal star\n');
+    await writeFile(join(repo, ':colon'), 'literal colon\n');
     await writeFile(join(repo, '.env'), 'SECRET=do-not-send\n');
+    await writeFile(join(repo, '.env.staged'), 'STAGED_SECRET=do-not-send\n');
+    await git(repo, ['add', '.env.staged']);
     await writeFile(join(repo, '.env.local'), 'TOKEN=also-do-not-send\n');
 
     const before = await repoState(repo);
@@ -98,15 +106,44 @@ describe('sidecar/src/runs critical invariants', () => {
 
       assert.equal(await readFile(join(copyDir, 'tracked.txt'), 'utf8'), 'edited locally\n');
       assert.equal(await readFile(join(copyDir, 'staged.txt'), 'utf8'), 'staged content\n');
+      assert.equal(await readFile(join(copyDir, 'ignored.txt'), 'utf8'), 'force staged\n');
       assert.equal(await readFile(join(copyDir, 'unsaved.txt'), 'utf8'), 'brand new\n');
+      assert.equal(await readFile(join(copyDir, '*'), 'utf8'), 'literal star\n');
+      assert.equal(await readFile(join(copyDir, ':colon'), 'utf8'), 'literal colon\n');
       assert.equal(existsSync(join(copyDir, 'to-delete.txt')), false);
-      assert.equal(existsSync(join(copyDir, '.env')), false);
+      assert.equal(await readFile(join(copyDir, '.env'), 'utf8'), 'TEMPLATE=from-head\n');
+      assert.equal(existsSync(join(copyDir, '.env.staged')), false);
       assert.equal(existsSync(join(copyDir, '.env.local')), false);
     } finally {
       await bundle.cleanup();
     }
 
     assert.deepEqual(await repoState(repo), before);
+
+    // Also verify skip-worktree on a locally edited tracked .env still sends HEAD and sets skippedEnv.
+    await unlink(join(repo, '.env.local'));
+    await git(repo, ['rm', '-q', '-f', '.env.staged']);
+    await git(repo, ['update-index', '--skip-worktree', '.env']);
+    const beforeSkip = await repoState(repo);
+    const skipSnap = await createSnapshot(repo);
+    assert.equal(skipSnap.skippedEnv, true);
+    const skipBundle = await createBundle({
+      repoRoot: skipSnap.repoRoot,
+      commit: skipSnap.commit,
+      have: [],
+    });
+    try {
+      const { copyDir } = await applyProjectSnapshot({
+        copiesDir: copies,
+        projectId: skipSnap.projectId,
+        commit: skipBundle.commit,
+        bundlePath: skipBundle.needed ? skipBundle.filePath : undefined,
+      });
+      assert.equal(await readFile(join(copyDir, '.env'), 'utf8'), 'TEMPLATE=from-head\n');
+    } finally {
+      if (skipBundle.needed) await skipBundle.cleanup();
+    }
+    assert.deepEqual(await repoState(repo), beforeSkip);
 
     // Also verify a failed bundle call leaves refs and index untouched.
     await assert.rejects(
@@ -116,16 +153,16 @@ describe('sidecar/src/runs critical invariants', () => {
         have: [],
       }),
     );
-    assert.deepEqual(await repoState(repo), before);
+    assert.deepEqual(await repoState(repo), beforeSkip);
   });
 
-  it('stopping or finishing a run terminates the command and every child process it started', async () => {
+  it('stopping or finishing a run terminates descendants across process groups and never hangs on open pipes', async () => {
     const work = await makeTempDir('droidex-runs-stop-');
     const controller = new AbortController();
 
-    let grandchildPid: number | undefined;
+    let detachedPid: number | undefined;
     let seen = '';
-    const abortCmd = `"${process.execPath}" -e "console.log('READY:' + process.pid); setInterval(() => {}, 60000)" & wait`;
+    const abortCmd = `"${process.execPath}" -e "const {spawn}=require('child_process'); spawn(process.execPath,['-e','console.log(\\"READY:\\"+process.pid); setInterval(()=>{},60000)'],{detached:true,stdio:'inherit'}); setInterval(()=>{},60000);"`;
 
     const stoppedResult = await runCommand({
       cwd: work,
@@ -135,24 +172,23 @@ describe('sidecar/src/runs critical invariants', () => {
       onOutput: (chunk) => {
         seen += chunk;
         const match = /READY:(\d+)/.exec(seen);
-        if (match && grandchildPid === undefined) {
-          grandchildPid = Number(match[1]);
+        if (match && detachedPid === undefined) {
+          detachedPid = Number(match[1]);
           controller.abort();
         }
       },
     });
 
     assert.equal(stoppedResult.stopped, true);
-    assert.notEqual(grandchildPid, undefined);
+    assert.notEqual(detachedPid, undefined);
     assert.throws(
       () => {
-        if (grandchildPid !== undefined) process.kill(grandchildPid, 0);
+        if (detachedPid !== undefined) process.kill(detachedPid, 0);
       },
       { code: 'ESRCH' },
     );
 
-    // A command that exits while leaving a background child behind must return
-    // promptly and leave no background process running.
+    // A command that exits while leaving a background child in its group ends it promptly.
     const bgResult = await runCommand({
       cwd: work,
       command: `"${process.execPath}" -e "setInterval(() => {}, 60000)" & echo BG=$!; echo done`,
@@ -171,5 +207,30 @@ describe('sidecar/src/runs critical invariants', () => {
       },
       { code: 'ESRCH' },
     );
+
+    // A command that exits while a child in another process group holds stdout open must not hang.
+    let holderPid: number | undefined;
+    const holderCmd = `"${process.execPath}" -e "const {spawn}=require('child_process'); const c=spawn(process.execPath,['-e','console.log(\\"HOLDER:\\"+process.pid); setInterval(()=>{},60000)'],{detached:true,stdio:'inherit'}); c.unref();"`;
+    try {
+      const holderResult = await runCommand({
+        cwd: work,
+        command: holderCmd,
+        outputFile: join(work, 'holder.log'),
+        onOutput: (chunk) => {
+          const match = /HOLDER:(\d+)/.exec(chunk);
+          if (match) holderPid = Number(match[1]);
+        },
+      });
+      assert.equal(holderResult.exitCode, 0);
+      assert.equal(holderResult.stopped, false);
+    } finally {
+      if (holderPid !== undefined) {
+        try {
+          process.kill(holderPid, 'SIGKILL');
+        } catch {
+          // Holder already exited.
+        }
+      }
+    }
   });
 });

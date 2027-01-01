@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { copyFile, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -66,6 +66,118 @@ const gitOpt = (cwd: string, args: readonly string[]) =>
     (s) => s.trim(),
     () => '',
   );
+const nulList = (items: readonly string[]) => Buffer.from(`${items.join('\0')}\0`, 'utf8');
+
+function parseTreeEntries(raw: string): { mode: string; oid: string; path: string }[] {
+  return raw
+    .split('\0')
+    .filter(Boolean)
+    .flatMap((entry) => {
+      const tab = entry.indexOf('\t');
+      if (tab === -1) return [];
+      const [mode, , oid] = entry.slice(0, tab).split(' ');
+      return mode && oid ? [{ mode, oid, path: entry.slice(tab + 1) }] : [];
+    });
+}
+
+/**
+ * Force every .env / .env.* entry in the temp index to match HEAD exactly
+ * (same mode and blob, or absent if HEAD has none). Returns true if the user's
+ * version differed from HEAD and was left out.
+ */
+async function resetEnvToHead(repoRoot: string, env: Record<string, string>): Promise<boolean> {
+  const [headRaw, indexRaw] = await Promise.all([
+    execGit(repoRoot, ['ls-tree', '-r', '-z', 'HEAD']),
+    execGit(repoRoot, ['ls-files', '-s', '-z'], { env }),
+  ]);
+  const headEnv = new Map(
+    parseTreeEntries(headRaw)
+      .filter((e) => isEnvName(e.path))
+      .map((e) => [e.path, `${e.mode} ${e.oid}`]),
+  );
+  const indexEnv = new Map<string, string[]>();
+  for (const entry of indexRaw.split('\0')) {
+    const tab = entry.indexOf('\t');
+    if (tab === -1) continue;
+    const path = entry.slice(tab + 1);
+    if (!isEnvName(path)) continue;
+    const [mode, oid, stage] = entry.slice(0, tab).split(' ');
+    const list = indexEnv.get(path) ?? [];
+    list.push(`${mode} ${oid} ${stage}`);
+    indexEnv.set(path, list);
+  }
+
+  const toRemove: string[] = [...indexEnv.keys()].filter((p) => !headEnv.has(p));
+  const toRestore: [string, string][] = [];
+  const unchanged: string[] = [];
+  for (const [path, headSpec] of headEnv) {
+    const entries = indexEnv.get(path);
+    if (entries?.length === 1 && entries[0] === `${headSpec} 0`) {
+      unchanged.push(path);
+    } else {
+      if (entries) toRemove.push(path);
+      toRestore.push([path, headSpec]);
+    }
+  }
+  if (toRemove.length > 0) {
+    await execGit(repoRoot, ['update-index', '--force-remove', '-z', '--stdin'], {
+      env,
+      input: nulList(toRemove),
+    });
+  }
+  if (toRestore.length > 0) {
+    await execGit(repoRoot, ['update-index', '-z', '--index-info'], {
+      env,
+      input: Buffer.from(toRestore.map(([p, spec]) => `${spec}\t${p}\0`).join(''), 'utf8'),
+    });
+  }
+  if (toRemove.length > 0 || toRestore.length > 0) return true;
+  if (unchanged.length === 0) return false;
+
+  // Clear skip-worktree and assume-unchanged separately: update-index takes one mode per call.
+  const input = nulList(unchanged);
+  await execGit(repoRoot, ['update-index', '--no-skip-worktree', '-z', '--stdin'], { env, input });
+  await execGit(repoRoot, ['update-index', '--no-assume-unchanged', '-z', '--stdin'], {
+    env,
+    input,
+  });
+  const dirty = (
+    await execGit(repoRoot, ['diff', '--name-only', '-z', '--', ...unchanged], { env })
+  )
+    .split('\0')
+    .filter(Boolean);
+  return dirty.some((p) => {
+    try {
+      lstatSync(join(repoRoot, p));
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+async function assertSupportedTree(
+  repoRoot: string,
+  tree: string,
+  env: Record<string, string>,
+): Promise<void> {
+  const entries = parseTreeEntries(await execGit(repoRoot, ['ls-tree', '-r', '-z', tree]));
+  if (entries.some((e) => e.mode === '160000')) {
+    throw new RunError('GIT_FAILED', 'Git submodules are not supported for remote runs yet.');
+  }
+  if (entries.length === 0) return;
+  const attrs = (
+    await execGit(repoRoot, ['check-attr', '--cached', '-z', '--stdin', 'filter'], {
+      env,
+      input: nulList(entries.map((e) => e.path)),
+    })
+  ).split('\0');
+  for (let i = 2; i < attrs.length; i += 3) {
+    if (attrs[i] === 'lfs') {
+      throw new RunError('GIT_FAILED', 'Git LFS files are not supported for remote runs yet.');
+    }
+  }
+}
 
 async function commitTree(
   repoRoot: string,
@@ -73,7 +185,15 @@ async function commitTree(
   parents: string[],
   ref: string,
 ): Promise<string> {
-  const date = `${(await gitOpt(repoRoot, ['show', '-s', '--format=%ct', ref])) || '0'} +0000`;
+  const rawDate = await gitOpt(repoRoot, [
+    '-c',
+    'log.showSignature=false',
+    'show',
+    '-s',
+    '--format=%ct',
+    ref,
+  ]);
+  const date = `${/^\d+$/.test(rawDate) ? rawDate : '0'} +0000`;
   const args = ['commit-tree', tree, ...parents.flatMap((p) => ['-p', p]), '-m', 'DROIDEX run'];
   const sha = (
     await execGit(repoRoot, args, {
@@ -85,8 +205,8 @@ async function commitTree(
 
 /**
  * Snapshot everything Git does not ignore into one temporary commit without
- * touching the user's index, branch, working files, or refs. Untracked .env*
- * files are never included.
+ * touching the user's index, branch, working files, or refs. Every .env / .env.*
+ * path matches HEAD exactly (or is absent if HEAD has none).
  */
 export async function createSnapshot(folder: string): Promise<ProjectSnapshot> {
   const repoRoot = await execGit(folder, ['rev-parse', '--show-toplevel']).then(
@@ -110,10 +230,11 @@ export async function createSnapshot(folder: string): Promise<ProjectSnapshot> {
     },
   );
 
-  const [roots, rawOrigin, upstreamRaw] = await Promise.all([
+  const [roots, rawOrigin, upstreamRaw, indexRel] = await Promise.all([
     execGit(repoRoot, ['rev-list', '--max-parents=0', 'HEAD']).then((s) => s.trim()),
     gitOpt(repoRoot, ['config', '--get', 'remote.origin.url']),
     gitOpt(repoRoot, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}']),
+    execGit(repoRoot, ['rev-parse', '--git-path', 'index']).then((s) => s.trim()),
   ]);
   const projectId = assertHash(roots.split('\n').at(-1) ?? '', 'project id');
   const originUrl = rawOrigin ? sanitizeOriginUrl(rawOrigin) : undefined;
@@ -124,8 +245,11 @@ export async function createSnapshot(folder: string): Promise<ProjectSnapshot> {
 
   const tempDir = await mkdtemp(join(tmpdir(), 'droidex-snap-'));
   try {
-    const env = { GIT_INDEX_FILE: join(tempDir, 'index') };
-    await execGit(repoRoot, ['read-tree', 'HEAD'], { env });
+    const tempIndex = join(tempDir, 'index');
+    const env = { GIT_INDEX_FILE: tempIndex };
+    const userIndex = resolve(repoRoot, indexRel);
+    if (existsSync(userIndex)) await copyFile(userIndex, tempIndex);
+    else await execGit(repoRoot, ['read-tree', 'HEAD'], { env });
     await execGit(repoRoot, ['add', '-u'], { env });
 
     const others = (
@@ -135,14 +259,22 @@ export async function createSnapshot(folder: string): Promise<ProjectSnapshot> {
       .filter(Boolean);
     const untracked = others.filter((p) => !isEnvName(p));
     let skippedEnv = untracked.length < others.length;
-    if (!skippedEnv && existsSync(join(repoRoot, '.env'))) {
-      skippedEnv = !(await gitOpt(repoRoot, ['ls-files', '--error-unmatch', '--', '.env']));
-    }
     if (untracked.length > 0) {
       await execGit(repoRoot, ['add', '--pathspec-from-file=-', '--pathspec-file-nul'], {
         env,
-        input: Buffer.from(`${untracked.join('\0')}\0`, 'utf8'),
+        input: nulList(untracked),
       });
+    }
+    if (await resetEnvToHead(repoRoot, env)) skippedEnv = true;
+    if (!skippedEnv) {
+      const ignored = (
+        await execGit(
+          repoRoot,
+          ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'],
+          { env },
+        )
+      ).split('\0');
+      skippedEnv = ignored.some((p) => Boolean(p) && !p.endsWith('/') && isEnvName(p));
     }
 
     const [tree, headTree, recent, upstreamTip, originHead] = await Promise.all([
@@ -152,6 +284,8 @@ export async function createSnapshot(folder: string): Promise<ProjectSnapshot> {
       gitOpt(repoRoot, ['rev-parse', '--verify', '@{upstream}^{commit}']),
       gitOpt(repoRoot, ['rev-parse', '--verify', 'refs/remotes/origin/HEAD^{commit}']),
     ]);
+    await assertSupportedTree(repoRoot, tree, env);
+
     const commit = tree === headTree ? head : await commitTree(repoRoot, tree, [head], 'HEAD');
     const offer = [
       ...new Set(

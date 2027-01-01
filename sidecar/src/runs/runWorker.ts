@@ -1,12 +1,21 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { createWriteStream, existsSync, type WriteStream } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import type { Readable } from 'node:stream';
 import { childEnv } from '../childEnv.js';
+import { killProcessTree } from '../processes/processTermination.js';
+import {
+  defaultCommandRunner,
+  descendantsOf,
+  listProcesses,
+  type ProcessRecord,
+} from '../processes/processTree.js';
 import { isNoSpaceError, noSpaceError } from './git.js';
 
 const DEFAULT_MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
 const TAIL_BYTES = 8 * 1024;
+const STREAM_CLOSE_GRACE_MS = 200;
 
 export interface RunCommandOptions {
   cwd: string;
@@ -38,22 +47,73 @@ function groupAlive(pid: number): boolean {
   }
 }
 
-async function stopProcessTree(pid: number | undefined): Promise<void> {
-  if (pid === undefined || !groupAlive(pid)) return;
-  for (const [sig, waitMs] of [
-    ['SIGTERM', 2000],
-    ['SIGKILL', 1000],
-  ] as const) {
-    try {
-      process.kill(-pid, sig);
-    } catch {
-      return;
+async function groupPids(pgid: number): Promise<number[]> {
+  if (!groupAlive(pgid)) return [];
+  const stdout = await defaultCommandRunner('ps', ['-axo', 'pgid=,pid=']).catch(() => '');
+  return stdout
+    .split('\n')
+    .map((line) => /^\s*(\d+)\s+(\d+)\s*$/.exec(line))
+    .filter((m): m is RegExpExecArray => m !== null && Number(m[1]) === pgid)
+    .map((m) => Number(m[2]));
+}
+
+async function terminateRun(pid: number | undefined): Promise<void> {
+  if (pid === undefined) return;
+  const deps = {
+    listProcesses: (sig?: AbortSignal) => listProcesses(defaultCommandRunner, Date.now, sig),
+    kill: (targetPid: number, sig: 'SIGTERM' | 'SIGKILL') => {
+      process.kill(targetPid, sig);
+    },
+    scheduleKillPoll: (cb: () => void, ms: number) => {
+      const timer = setTimeout(cb, ms);
+      return {
+        cancel: () => {
+          clearTimeout(timer);
+        },
+      };
+    },
+    now: Date.now,
+  };
+  try {
+    const [table, pgidPids] = await Promise.all([deps.listProcesses(), groupPids(pid)]);
+    const byPid = new Map(table.map((row) => [row.pid, row]));
+    const seeds = [...new Set([pid, ...pgidPids])]
+      .map((id) => byPid.get(id))
+      .filter((row): row is ProcessRecord => row !== undefined);
+    const seedPids = seeds.map((row) => row.pid);
+    const rows = [
+      ...new Map([...seeds, ...descendantsOf(table, seedPids)].map((r) => [r.pid, r])).values(),
+    ];
+    if (rows.length > 0) await killProcessTree(rows, deps);
+  } catch {
+    for (const target of [-pid, pid]) {
+      try {
+        process.kill(target, 'SIGKILL');
+      } catch {
+        // Already exited.
+      }
     }
-    const deadline = Date.now() + waitMs;
-    while (Date.now() < deadline && groupAlive(pid)) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 50));
-    }
-    if (!groupAlive(pid)) return;
+  }
+}
+
+async function waitForClose(
+  closed: Promise<void>,
+  child: ChildProcessByStdio<null, Readable, Readable>,
+  graceMs: number,
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const done = await Promise.race([
+    closed.then(() => true),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => {
+        resolve(false);
+      }, graceMs);
+    }),
+  ]);
+  clearTimeout(timer);
+  if (!done) {
+    child.stdout.destroy();
+    child.stderr.destroy();
   }
 }
 
@@ -106,8 +166,9 @@ function combineSignal(signal?: AbortSignal, timeoutMs?: number): AbortSignal | 
 
 /**
  * Run one command inside a project copy, writing bounded output to a file and
- * returning the exit code plus the output tail. Stopping or command exit ends
- * anything left in the command's process group.
+ * returning the exit code plus the output tail. Stop and timeout end all
+ * descendants (even in other process groups), normal exit ends any process left
+ * in the command's group, and output streams close after a short grace period.
  */
 export async function runCommand(options: RunCommandOptions): Promise<RunCommandResult> {
   const startedAt = performance.now();
@@ -142,7 +203,7 @@ export async function runCommand(options: RunCommandOptions): Promise<RunCommand
   const onAbort = () => {
     if (state.stopped) return;
     state.stopped = true;
-    state.stopPromise = stopProcessTree(child.pid);
+    state.stopPromise = terminateRun(child.pid);
   };
   signal?.addEventListener('abort', onAbort, { once: true });
   child.stdout.on('data', (chunk: Buffer) => {
@@ -167,9 +228,12 @@ export async function runCommand(options: RunCommandOptions): Promise<RunCommand
   });
 
   signal?.removeEventListener('abort', onAbort);
-  // Stop any background child left behind in the process group so pipes close and nothing leaks.
-  await (state.stopPromise ?? stopProcessTree(child.pid));
-  await closed;
+  if (state.stopPromise) {
+    await state.stopPromise;
+  } else if (child.pid !== undefined && groupAlive(child.pid)) {
+    await terminateRun(child.pid);
+  }
+  await waitForClose(closed, child, STREAM_CLOSE_GRACE_MS);
 
   const { tail, outputTruncated } = await sink.finish();
   if (outcome.error && !state.stopped) throw outcome.error;

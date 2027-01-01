@@ -38,11 +38,28 @@ const LOCK_COMMANDS: Record<string, string> = {
 const FETCH_TIMEOUT_MS = 15 * 60 * 1000;
 const INSTALL_TIMEOUT_MS = 10 * 60 * 1000;
 
+/** Lock every Git operation to this project copy so a damaged .git never reaches an outer repo. */
+function copyGitEnv(copyDir: string, env?: Record<string, string>): Record<string, string> {
+  return { ...env, GIT_DIR: join(copyDir, '.git'), GIT_WORK_TREE: copyDir };
+}
+
+function execCopyGit(
+  copyDir: string,
+  args: readonly string[],
+  options: {
+    env?: Record<string, string>;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  } = {},
+): Promise<string> {
+  return execGit(copyDir, args, { ...options, env: copyGitEnv(copyDir, options.env) });
+}
+
 async function ensureCopyRepo(copiesDir: string, projectId: string): Promise<string> {
   const copyDir = join(copiesDir, assertHash(projectId, 'project id'));
   if (!existsSync(join(copyDir, '.git'))) {
     await mkdir(copyDir, { recursive: true });
-    await execGit(copyDir, ['init', '-q']);
+    await execCopyGit(copyDir, ['init', '-q']);
   }
   return copyDir;
 }
@@ -56,14 +73,22 @@ async function fetchRemote(
   const safeUrl = originUrl ? sanitizeOriginUrl(originUrl) : undefined;
   if (!safeUrl) return undefined;
   try {
-    const opts = { timeoutMs: FETCH_TIMEOUT_MS, signal };
-    await execGit(
+    const userSsh =
+      Boolean(process.env.GIT_SSH_COMMAND) ||
+      Boolean(process.env.GIT_SSH) ||
+      Boolean(await execCopyGit(copyDir, ['config', '--get', 'core.sshCommand']).catch(() => ''));
+    const opts = {
+      env: userSsh ? undefined : { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' },
+      timeoutMs: FETCH_TIMEOUT_MS,
+      signal,
+    };
+    await execCopyGit(
       copyDir,
       ['fetch', '-q', '--no-tags', '--', safeUrl, '+HEAD:refs/droidex/origin/HEAD'],
       opts,
     );
     if (upstreamRef && SAFE_BRANCH_REF.test(upstreamRef) && !upstreamRef.includes('..')) {
-      await execGit(
+      await execCopyGit(
         copyDir,
         ['fetch', '-q', '--no-tags', '--', safeUrl, `+${upstreamRef}:refs/droidex/origin/upstream`],
         opts,
@@ -71,7 +96,7 @@ async function fetchRemote(
     }
     return undefined;
   } catch (err) {
-    if (signal?.aborted || (err instanceof RunError && err.code === 'NO_SPACE')) throw err;
+    if (signal?.aborted || isNoSpaceError(err)) throw err;
     return 'Could not reach GitHub from this PC. Sending the full project directly instead.';
   }
 }
@@ -96,11 +121,13 @@ export async function fetchProjectBase(options: {
     options.signal,
   );
   const [lastRunRaw, offerHave] = await Promise.all([
-    execGit(copyDir, ['rev-parse', '--verify', 'refs/droidex/run^{commit}']).then(
+    execCopyGit(copyDir, ['rev-parse', '--verify', 'refs/droidex/run^{commit}']).then(
       (s) => s.trim(),
       () => '',
     ),
-    options.offer?.length ? filterExistingCommits(copyDir, options.offer) : Promise.resolve([]),
+    options.offer?.length
+      ? filterExistingCommits(copyDir, options.offer, copyGitEnv(copyDir))
+      : Promise.resolve([]),
   ]);
   const lastRun = HEX_HASH.test(lastRunRaw) ? lastRunRaw : undefined;
   const have = lastRun ? [...new Set([...offerHave, lastRun])] : offerHave;
@@ -122,13 +149,13 @@ export async function applyProjectSnapshot(options: {
   const commit = assertHash(options.commit, 'snapshot commit');
   const copyDir = await ensureCopyRepo(options.copiesDir, options.projectId);
   if (options.bundlePath) {
-    await execGit(
+    await execCopyGit(
       copyDir,
       ['fetch', '-q', '--no-tags', '--', options.bundlePath, '+refs/droidex/run:refs/droidex/run'],
       { signal: options.signal },
     );
   }
-  await execGit(copyDir, ['rev-parse', '--verify', `${commit}^{commit}`]).catch(() => {
+  await execCopyGit(copyDir, ['rev-parse', '--verify', `${commit}^{commit}`]).catch(() => {
     throw new RunError(
       'GIT_FAILED',
       'The project copy is missing the requested snapshot commit. Try running again.',
@@ -136,9 +163,9 @@ export async function applyProjectSnapshot(options: {
   });
 
   await rm(join(copyDir, '.git', 'index.lock'), { force: true });
-  await execGit(copyDir, ['update-ref', 'refs/droidex/run', commit]);
-  await execGit(copyDir, ['checkout', '-q', '-f', '--detach', commit]);
-  await execGit(copyDir, ['clean', '-fdq']);
+  await execCopyGit(copyDir, ['update-ref', 'refs/droidex/run', commit]);
+  await execCopyGit(copyDir, ['checkout', '-q', '-f', '--detach', commit]);
+  await execCopyGit(copyDir, ['clean', '-ffdq']);
   return { copyDir, ...(await syncPackages(copyDir, options.signal)) };
 }
 
@@ -187,7 +214,7 @@ async function installLockfile(
 }
 
 async function syncPackages(copyDir: string, signal?: AbortSignal) {
-  const lockPaths = (await execGit(copyDir, ['ls-files', '-z']))
+  const lockPaths = (await execCopyGit(copyDir, ['ls-files', '-z']))
     .split('\0')
     .filter(
       (rel) =>
