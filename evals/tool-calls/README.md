@@ -29,3 +29,13 @@ of the tests or CI. The whole set takes about a minute.
 | No window to capture | 1.6 refused | 1.0 refused |
 | Made-up scope | 1.0 refused | 0.8 refused |
 | Delegate a long brief | 1.0 refused | not changed: short briefs are the point |
+
+## Linked PC runs, four runs each
+
+| Case | Haiku | Sonnet | Notes |
+| --- | --- | --- | --- |
+| Test on VM | 4/4 done | not run | |
+| Always test on Linux PC | 2/4 done | 4/4 done | Haiku sometimes wrote a memory note instead of calling `run_on` with `always` |
+| Test somewhere else | 4/4 done | not run | |
+| Test with saved PC | 4/4 done | not run | |
+| Get VM ready | 4/4 done | not run | |
