@@ -1172,6 +1172,24 @@ function secretRunOf(args: Fields, answer: Answer) {
   };
 }
 
+// A command run on another PC opens like one run here. Refused or still
+// waiting for an answer, it has no status.
+function remoteRunOf(args: Fields, answer: Answer) {
+  const result = answer.kind === 'value' ? fieldsOf(answer.value) : {};
+  if (!textOf(result.status)) return undefined;
+  const installs = listOf(result.installErrors).map(
+    ({ dir, error }) => `Install failed (${String(dir)}): ${String(error)}`,
+  );
+  return {
+    code: textOf(args.command),
+    output: [result.error, ...installs, result.tail]
+      .filter((text) => typeof text === 'string')
+      .join('\n'),
+    exitCode: typeof result.exitCode === 'number' ? result.exitCode : null,
+    notSent: textOf(result.notSent),
+  };
+}
+
 /* ── The detail ── */
 
 // A refusal reads as its words when that is all it says: plain text, or
@@ -1245,6 +1263,16 @@ export default function ToolDetail({
         <ToolCallCard {...secretRun} prompt preserveAnsiBreaks />
       </div>
     );
+  const remoteRun = droidex?.tool === 'run_on' && remoteRunOf(args, answer);
+  if (remoteRun) {
+    const { notSent, ...run } = remoteRun;
+    return (
+      <div ref={ref} className="space-y-2">
+        {notSent && <p className="break-words text-body text-muted">Stayed here: {notSent}</p>}
+        <ToolCallCard {...run} prompt error={error} />
+      </div>
+    );
+  }
   let body: ReactNode;
   if (loaded.length > 0) {
     if (!error) body = <LoadedTools tools={loaded} />;

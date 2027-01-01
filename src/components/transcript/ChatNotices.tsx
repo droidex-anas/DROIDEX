@@ -8,9 +8,10 @@ import type { ChatNotice } from './chatNoticeText';
 import { ClampedBlock } from './ClampedBlock';
 import { loadTeammateAnswer } from './lazyCards';
 import { MessageBubble } from './messageBubble';
-import { Caret } from './primitives';
-import { RowBody, RowLine, RowObject, RowToggle, RowVerb, ToolPanel } from './row';
+import { Caret, linkify } from './primitives';
+import { RowBody, RowLine, RowObject, RowToggle, RowVerb, ToolOutput, ToolPanel } from './row';
 import { named } from '../../lib/lazyNamed';
+import { stripAnsi } from '../../lib/tools';
 
 // The bot's face and its bubble stay out of what the app loads first.
 const BotText = lazy(named(() => import('./BotText'), 'BotText'));
@@ -61,6 +62,7 @@ function ChatWords({ notice, chat }: { notice: ChatNotice; chat: string }) {
     Object.hasOwn(sessions, chat) ? sessions[chat].teammate : undefined,
   );
   const row = <Notice notice={notice} />;
+  if (notice.isRun) return row;
   // Its line says that the user stopped it.
   if (notice.report === 'stopped') return <div data-answer />;
   if (!notice.body) return row;
@@ -143,7 +145,11 @@ function Notice({ notice }: { notice: ChatNotice }) {
       </RowToggle>
       <RowBody open={open} under={notice.mark ? 'avatar' : 'icon'}>
         <ToolPanel tone="quiet" className="text-prose">
-          <MessageBody text={notice.body} live={false} />
+          {notice.isRun ? (
+            <ToolOutput>{linkify(stripAnsi(notice.body))}</ToolOutput>
+          ) : (
+            <MessageBody text={notice.body} live={false} />
+          )}
         </ToolPanel>
       </RowBody>
     </div>

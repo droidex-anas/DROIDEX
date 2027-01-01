@@ -60,6 +60,8 @@ const OUTSIDE_MESSAGE_HEAD = /^(Message from .+ outside DROIDEX):\s*$/;
 // a chat the user also wrote in adds ", co-piloted by the user" before the count.
 const REPORT_HEAD =
   /^(.+) \(chat ([^)]+)\) (finished|failed|stopped)(?:, co-piloted by the user)?, (\d+) lines?:$/;
+/** Opens the id of a run on another PC (RUN_ASK_ID in the sidecar's reportBack.ts). */
+const RUN_ID = 'run:';
 const CHAT_ID = / \(chat ([^)]+)\)$/;
 // What follows the name of any starter but the user's Bot, which has its name alone.
 const OTHER_STARTER = / \(chat [^)]+\)$| outside DROIDEX$/;
@@ -78,6 +80,8 @@ export interface ChatNotice {
   chat?: string;
   /** Set on what a chat this one started, or a teammate it asked, came back with. */
   report?: 'finished' | 'failed' | 'stopped';
+  /** Set on a command's result from another PC: its words are output and file names, not Markdown. */
+  isRun?: true;
   /** Words the user wrote, one agent's words to another, or the user's Bot's, passed on by DROIDEX. */
   from?: 'user' | 'agent' | 'bot';
 }
@@ -182,6 +186,10 @@ function reports(text: string): ChatNotice[] | null {
       body: outcome === 'failed' ? `Failed: ${body}` : body,
       chat,
       report: outcome === 'failed' || outcome === 'stopped' ? outcome : 'finished',
+      // Ahead of its output it says how the command ended and which private files stayed here.
+      ...(chat.startsWith(RUN_ID)
+        ? { isRun: true, preview: body.split('\nFull output', 1)[0].replaceAll('\n', ' · ') }
+        : {}),
     });
   }
   return shown(found);
