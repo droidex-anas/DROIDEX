@@ -200,6 +200,8 @@ function createMenuBar({
     if (typeof name !== 'string' || typeof status !== 'string') {
       throw new Error('The menu bar bot needs a name and a status.');
     }
+    // An open panel marks a new message read at once, so its dot would only flash.
+    if (icon?.light && panel.view() === 'open') return;
     botImages = botIcon(icon);
     botToolTip = [name, status].filter(Boolean).join(', ').slice(0, 300);
     if (!botTray) return apply();

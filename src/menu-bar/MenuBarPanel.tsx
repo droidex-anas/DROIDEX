@@ -1,5 +1,4 @@
 import {
-  lazy,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -32,7 +31,6 @@ import { projectChatIds } from '../features/projects/projectActivity';
 import { useDocumentVisible } from '../hooks/useDocumentVisible';
 import { useStoreDispatch, type Action } from '../hooks/useStore';
 import { useThemeSync } from '../hooks/useThemeSync';
-import { preloadLazySurface } from '../lib/chunkPreloader';
 import type { MenuBarApi, MenuBarPanelView } from '../lib/desktopContract';
 import { TRANSITION } from '../lib/motion';
 import { botPagePlace, settingsPlace } from '../lib/windowPlaces';
@@ -40,7 +38,7 @@ import { GrabHandle } from './GrabHandle';
 import { onThemeSavedElsewhere } from './savedTheme';
 import { StoreActionTaker } from './StoreActionTaker';
 
-const BotChat = lazy(() => import('../components/bots/chat/BotChat'));
+type BotChatView = typeof import('../components/bots/chat/BotChat').default;
 
 /** Half-way between the panel's two heights, 340 and 720. */
 const TALL_FROM_PX = 530;
@@ -71,9 +69,23 @@ function Shell({ api }: { api: MenuBarApi }) {
     });
   }, [panel]);
   const isHandover = window.location.hash === '#handover';
+  const needsChat = !isHandover || isVisible || view !== 'hidden';
+  // Not a lazy component: React holds what follows a drawn fallback back for 300 ms.
+  const [BotChat, setBotChat] = useState<BotChatView | null>(null);
   useEffect(() => {
-    if (!isHandover || isVisible || view !== 'hidden') preloadLazySurface('botChat');
-  }, [isHandover, isVisible, view]);
+    if (!needsChat) return;
+    import('../components/bots/chat/BotChat').then(
+      (chat) => {
+        setBotChat(() => chat.default);
+      },
+      (error: unknown) => {
+        // For the boundary around it, which then offers the app instead.
+        setBotChat(() => () => {
+          throw error;
+        });
+      },
+    );
+  }, [needsChat]);
   useEffect(() => {
     if (loaded && !met) ready();
   }, [loaded, met, ready]);
@@ -138,9 +150,9 @@ function Shell({ api }: { api: MenuBarApi }) {
         <MeetInApp onOpenApp={openApp} />
       ) : (
         wasShown &&
-        hasMessages && (
+        hasMessages &&
+        BotChat && (
           <LazyBoundary
-            loading={<div className="flex-1" />}
             error={
               <div className="flex min-h-0 flex-1 items-center justify-center px-6">
                 <EmptyState

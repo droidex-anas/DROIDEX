@@ -98,7 +98,7 @@ function createMenuBarPanel({
     showWhenReady();
   }
 
-  // A handover panel skips painting while hidden; showing it at zero opacity wakes its compositor.
+  // A handover or reloaded panel does not paint while hidden. Showing it at zero opacity wakes it.
   function preparePaint() {
     if (!panelWindow || ready || paintsHidden || hidingToPaint) return;
     hidingToPaint = true;
@@ -295,6 +295,7 @@ function createMenuBarPanel({
       if (reason === 'clean-exit') return;
       console.error('[menu-bar] The panel stopped (%s) and will reload', reason);
       ready = false;
+      paintsHidden = false;
       hide();
       const isRepeated = Date.now() - crashedAt < REPEATED_CRASH_MS;
       crashedAt = Date.now();

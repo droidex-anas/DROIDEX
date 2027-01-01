@@ -59,7 +59,7 @@ export function SidebarBotRow({ onOpen }: { onOpen?: () => void }) {
   const chat = useBotStatus();
   const open = useBotChatOpen();
   const acts = useActs(chat.mood);
-  const unread = chat.unread > 0;
+  const unread = chat.unread > 0 && !open;
 
   let meta: ReactNode;
   if (!chat.met) meta = <span className="block size-1.5 rounded-full bg-link" />;

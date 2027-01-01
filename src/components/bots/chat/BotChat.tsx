@@ -48,8 +48,9 @@ export default function BotChat({
   phoneNav?: ReactNode;
   /** Opens this chat in DROIDEX's own window, where it stands outside it. */
   onOpenApp?: () => void;
-  /** The field takes the keyboard. False while the chat is shown without being asked for. */
+  /** The field can take the keyboard. */
   onReady?: () => void;
+  /** The field takes the keyboard. False while the chat is shown without being asked for. */
   takesFocus?: boolean;
 }) {
   const snapshot = useBot((state) => state.snapshot);

@@ -6,9 +6,9 @@ import { MOOD_LABEL } from '../components/bots/moodLabels';
 import type { MenuBarApi } from '../lib/desktopContract';
 import { botIcon } from './botIcon';
 
-/** Keeps the bot's item in the menu bar as the bot is now: its face, its name and how it is doing. */
 export type IconStatus = Pick<BotStatus, 'name' | 'look' | 'mood' | 'unread'>;
 
+/** Keeps the bot's item in the menu bar as the bot is now: its face, its name and how it is doing. */
 export function BotMenuBarIcon({
   api,
   initial,
