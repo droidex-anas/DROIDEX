@@ -12,7 +12,7 @@ export class Unreachable extends Error {}
 export class Refused extends Error {
   constructor(
     reason: string,
-    readonly removal?: wire.RemovedPc,
+    readonly notListed = false,
   ) {
     super(reason);
   }
@@ -42,9 +42,12 @@ export async function dialPc(dial: Dial) {
     dial.signal.throwIfAborted();
     pipe.send(hello);
     for (;;) {
-      const greeting = wire.linkGreetingSchema.parse(await pipe.next());
+      const parsed = wire.linkGreetingSchema.safeParse(await pipe.next());
+      if (!parsed.success) throw new Error('Invalid greeting');
+      const greeting = parsed.data;
       if (greeting.type === 'welcome') return { pipe, key, welcome: greeting };
-      if (greeting.type === 'refused') throw new Refused(greeting.reason, greeting.removal);
+      if (greeting.type === 'refused')
+        throw new Refused(greeting.reason, Boolean(greeting.notListed));
       // Only a first-time join with a link may wait for Allow; a listed PC must answer.
       if (!hello.join) throw noAnswer(dial.to.name);
       clearTimeout(deadline);
@@ -61,7 +64,7 @@ export async function dialPc(dial: Dial) {
 }
 
 function openPipe({ relayUrl, to, budget }: Dial) {
-  return new Promise<{ pipe: PcLink; key: wire.AddedPc['key'] }>((resolve, reject) => {
+  return new Promise<{ pipe: PcLink; key: wire.PcKey }>((resolve, reject) => {
     const address = pcAddress(to.id);
     const url = new URL(relayUrl);
     url.pathname = `/v1/handles/${address}/socket`;
@@ -88,11 +91,14 @@ function openPipe({ relayUrl, to, budget }: Dial) {
     }, ANSWER_MS).unref();
     const accept = async (payload: unknown) => {
       const { channel, clientHello } = await remote.acceptHostHello(address, to.id, payload);
-      const key = wire.pcKeySchema.parse(remote.isRecord(payload) ? payload.publicKey : null);
+      const parsed = wire.pcKeySchema.safeParse(
+        remote.isRecord(payload) ? payload.publicKey : null,
+      );
+      if (!parsed.success) throw new Error('Invalid key');
       write(clientHello);
       pipe = new PcLink(channel, { write, close: socket.close.bind(socket) }, budget);
       clearTimeout(deadline);
-      resolve({ pipe, key });
+      resolve({ pipe, key: parsed.data });
     };
     socket.on('message', (raw) => {
       silent = false;
@@ -231,7 +237,9 @@ export class IncomingLinks {
     return new PcLink(channel, { write, close: this.cut.bind(this, peerId) }, this.opts.budget);
   }
   private async prove(peerId: string, caller: Caller, pipe: PcLink): Promise<void> {
-    const hello = wire.linkHelloSchema.parse(await pipe.next());
+    const parsed = wire.linkHelloSchema.safeParse(await pipe.next());
+    if (!parsed.success) throw new Error('Invalid hello');
+    const hello = parsed.data;
     if (!(await remote.verifyIdentity(hello.key, pipe.helloProof, hello.signature)))
       throw new Error('The signature is wrong');
     clearTimeout(caller.deadline);

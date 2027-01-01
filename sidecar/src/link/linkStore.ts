@@ -11,15 +11,19 @@ export interface LinkStorage {
   saveList: (text: string) => Promise<void>;
 }
 
+const savedPcSchema = wire.pagePcSchema.extend({ id: wire.pcIdSchema });
+export type SavedPc = z.infer<typeof savedPcSchema>;
+const parentSchema = savedPcSchema.extend({ kind: z.literal('computer') });
+
 const stateSchema = z.object({
   ownId: wire.pcIdSchema,
   kind: wire.pcKindSchema,
   claimed: z.boolean(),
-  added: z.array(wire.addedPcSchema.extend({ id: wire.pcIdSchema })).max(wire.MAX_LIST_ADDED),
-  removed: z.array(wire.removedPcSchema).max(wire.MAX_LIST_REMOVED),
-  ownEntry: wire.addedPcSchema.optional(),
-  mayNotControl: z.array(wire.pcIdSchema).max(wire.MAX_LIST_ADDED),
-  mayControlAllowed: z.array(wire.pcIdSchema).max(wire.MAX_LIST_ADDED).optional(),
+  isRemoved: z.boolean(),
+  parent: parentSchema.nullable(),
+  children: z.array(savedPcSchema).max(wire.MAX_CHILDREN),
+  pages: z.record(wire.pcIdSchema, z.array(savedPcSchema).max(wire.MAX_PAGE_ENTRIES)),
+  off: z.array(wire.pcIdSchema),
 });
 export type LinkState = z.infer<typeof stateSchema>;
 type OwnKey = Awaited<ReturnType<typeof readKey>>;
@@ -27,9 +31,11 @@ const empty = (ownId: string): LinkState => ({
   ownId,
   kind: 'computer',
   claimed: false,
-  added: [],
-  removed: [],
-  mayNotControl: [],
+  isRemoved: false,
+  parent: null,
+  children: [],
+  pages: {},
+  off: [],
 });
 export const pcAddress = (id: string) =>
   `pc-${Buffer.from(id, 'base64url').toString('hex').slice(0, 26)}`;

@@ -16,7 +16,7 @@ import { Declined } from './pcLink.js';
 const ALONE_MS = 11 * 60_000;
 const ANSWER_MS = 10_000;
 
-const savedSchema = z.object({ added: z.array(z.unknown()) });
+const savedSchema = z.object({ parent: z.unknown(), children: z.array(z.unknown()) });
 
 const inPlainWords = (error: unknown) =>
   isDamagedList(error)
@@ -45,6 +45,7 @@ export class LinkHost implements LinkedPcs {
   private readonly answered = new Map<string, boolean>();
   private alone: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
+  private hadParent = false;
   /** The computers that have what this one has to say about the user. */
   private readonly synced = new Set<string>();
 
@@ -59,7 +60,8 @@ export class LinkHost implements LinkedPcs {
   async start(): Promise<void> {
     try {
       const saved = await this.options.file.loadList();
-      if (saved && savedSchema.parse(JSON.parse(saved)).added.length > 0) await this.open();
+      const own = saved ? savedSchema.parse(JSON.parse(saved)) : null;
+      if (own?.parent || own?.children.length) await this.open();
       else await this.follow({ status: 'left', linkedPcs: 0 });
     } catch (error) {
       this.problem = errMsg(inPlainWords(error));
@@ -88,8 +90,6 @@ export class LinkHost implements LinkedPcs {
         return this.linked.remove(request.id);
       case 'control':
         await this.linked.list.setMayControl(request.id, request.allowed);
-        // The list itself only reports who joins and leaves.
-        this.linked.list.onChange();
         return null;
       case 'ping': {
         const startedAt = performance.now();
@@ -214,11 +214,14 @@ export class LinkHost implements LinkedPcs {
 
   private userLinks(pcs: MyPcs): UserLinks {
     const linkedPcs = pcs.list.pcs.length;
-    if (pcs.isRemoved) return { status: 'left', linkedPcs: 0 };
     if (this.joining) return { status: 'joining', linkedPcs };
-    if (pcs.kind === 'worker') return { status: 'worker', linkedPcs };
-    const isJoined = pcs.list.pcs.some(({ kind }) => kind === 'computer');
-    return { status: isJoined ? 'joined' : 'alone', linkedPcs };
+    if (pcs.kind === 'worker' && linkedPcs > 0) return { status: 'worker', linkedPcs };
+    if (pcs.list.pcs.some(({ kind }) => kind === 'computer')) {
+      this.hadParent = pcs.list.parent !== null;
+      return { status: 'joined', linkedPcs };
+    }
+    // The computer it joined through keeps the user ID they shared.
+    return { status: this.hadParent ? 'left' : 'alone', linkedPcs };
   }
 
   private shareUser(pcs: MyPcs, others: readonly { id: string; kind: PcKind }[]): void {
@@ -263,17 +266,13 @@ export class LinkHost implements LinkedPcs {
     return this.opening;
   }
 
-  /** Ready to link: with a new key if its own was removed, which can never link again. */
-  private async ready(): Promise<MyPcs> {
-    const pcs = await this.open();
-    const isLostWorker = pcs.kind === 'worker' && pcs.list.pcs.length === 0;
-    if (!pcs.isRemoved && !isLostWorker) return pcs;
-    await this.leave();
-    return this.open();
-  }
-
-  private async invite(kind: PcKind): Promise<string> {
-    const pcs = await this.ready();
+  private async invite(kind: PcKind): Promise<YourPcsAnswers['invite']> {
+    let pcs = await this.open();
+    // A worker that lost its computer is its own again.
+    if (pcs.kind === 'worker' && pcs.list.pcs.length === 0) {
+      await this.leave();
+      pcs = await this.open();
+    }
     try {
       return await pcs.invite(kind);
     } finally {
@@ -289,7 +288,7 @@ export class LinkHost implements LinkedPcs {
     };
     setJoining('connecting');
     try {
-      const pcs = await this.ready();
+      const pcs = await this.open();
       // Saved before anything can arrive, so a crash never counts under the old user ID.
       await this.options.user.follow({ status: 'joining', linkedPcs: 0 });
       return await pcs.join(link, () => {

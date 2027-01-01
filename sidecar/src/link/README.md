@@ -3,25 +3,79 @@
 Links a user's own PCs. Every link is sealed end to end and passes through the
 relay that Remote uses, which can't read it. No PC is in the middle.
 
+**Each PC tells only what its own user linked there, and nobody passes anything on.**
+
 - A **computer** may ask the others to work. A **worker** only does what it is asked.
 - A PC is its key. Its address at the relay (`pc-…`) is made from that key.
 
-## What happens, in order
+## The rules
 
-1. A computer makes a link. It works once, for ten minutes, and holds the
-   computer's fingerprint, so nobody can stand in for it.
-2. The other PC dials that address, checks the fingerprint, proves its own key and
-   hands over the secret. A worker is in at once. A computer waits for Allow.
-3. Every link begins with a computer sending its list. Entries count only when signed
-   by a computer on the list. A removal always wins, and a removed key never returns:
-   to join again, a PC makes a new key.
-4. Each call is checked when it arrives, against the list and the table `LINK_CALLS`.
-   Turning control off refuses new work, while what was already accepted finishes and
-   delivers its result. Removing a PC ends everything it runs.
-5. When the line drops, the caller dials again and sends the call with the same id. It
-   gets the first answer. If the other PC restarted meanwhile, the call is refused, and
-   `mayRetry` tells callers whose work may safely be asked for twice, as a run's may.
-6. After five quiet minutes the link closes. The next call opens a new one.
+A PC saves only its **own entries** — its **parent** (the one computer it joined
+through, if any) and its **children** (up to 32 PCs linked on it) — plus one **page**
+per computer among its own entries, and **`off`** (the ids forbidden to control it).
+
+1. **The list** is a PC's own entries plus the pages of the computers among them.
+   One step only: a page never holds what came from another page.
+2. **Own entries win** over every page for kind and name. This PC ignores itself on
+   a page, a PC on two pages is shown once, ids are computed from the key, and taken
+   names get a number (own entries first).
+3. **Pages (`list.page`):** a PC asks an own computer for its whole page (at most 33
+   entries; anything longer is refused unread) and replaces the saved one. Only the
+   answer to the newest question to that computer counts. Answers are never kept and
+   repeated. A worker gets only computers and is never asked.
+4. **Ask me again (`list.refresh`):** sent to own entries when a computer comes online,
+   after Allow, after Remove, and on every new line. It is confirmed only after the other side fetches and saves
+   the new page and ends the lines and commands of whoever left it. Until confirmed,
+   it is repeated with longer and longer pauses.
+5. **Coming online:** a PC asks its own computers for their pages before taking calls
+   from PCs known only from a page. An unreachable computer keeps its saved page.
+6. **Remove:** removing a child drops it from the page, closes its lines, stops its
+   commands, and returns `untold` (who did not confirm yet) and `linkedThere` (PCs
+   that were on the list only through the removed one and still obey it). Removing
+   the parent drops it and its page here. For a PC known only from a page, remove it
+   on the computer where it was added.
+7. **Thrown out:** only the parent can end this PC's link to it by saying over its
+   proven line that this PC is not on its list. The parent and its page go; children
+   stay. The same words from others change nothing. A removed PC may join again with
+   its key and a new link.
+8. **Kind and control:** kind comes from the link the user made; workers never
+   control anything. Control is checked on each call: not in `off`, and either an own
+   computer or called a computer on the page of an own computer not in `off` itself
+   (kind and control come from the same page). `off` stays when a PC leaves. `off`
+   refuses new work only: a run that was accepted finishes and delivers its result.
+9. **Joining, lines, and calls:** a PC joins only without a parent and not with one
+   of its own children; a child that lost the line mid-join may come again. At most 4
+   open lines per PC (a new one closes the oldest) and 16 running calls per PC
+   (running commands still count after a drop, and a retried call id never runs
+   twice). If a call is refused because the other PC restarted or is busy, `mayRetry`
+   tells callers whose work may safely be asked for twice, as a run's may.
+
+## Why entries are not signed
+
+Entries are not signed because the sealed line already proves who is talking, and a
+PC speaks only for what its own user linked there. Nobody passes anything on, so
+there is no shared history to sign, judge, or flood.
+
+## Departure from the plan
+
+The original plan had every computer keep the same list by passing entries and
+removals around. Anas chose the one-step page design instead, accepting three costs:
+
+- PCs see each other only when added from the same computer.
+- A PC is removed for everyone on the computer where it was added.
+- If that computer is lost, the others are added again.
+
+## Known and accepted
+
+- A computer that may control a PC owns it, also when hacked, until it is removed,
+  and can put any PC on its page or take it off.
+- "Can control this computer" is about this one computer. A computer that is off here
+  may still control the user's other PCs, and those may control this one. To cut it
+  off everywhere, remove it.
+- A PC that is off learns of a removal when it next reaches the computer that removed
+  it. Until then its saved page holds.
+- A computer restored from an old backup has its old list back, with PCs removed
+  since then.
 
 ## The key
 
@@ -52,21 +106,14 @@ Both answer the `run.*` calls with `createRunHost` from `../runs`, and keep the 
 beside the list. On the asking side `LinkHost` is the `LinkedPcs` that `run_on` uses. A chat
 gets that tool when it opens while a PC is linked.
 
-## What it never does
-
-- Give a linked PC any of Remote's desktop calls.
-- Write to disk while nothing changes, or send more than half the relay's limit.
-- Tell a PC that is off. It learns of a removal when it next links, and until then it
-  still accepts the removed PC.
-
 ## Files
 
 | File | Owns |
 | --- | --- |
-| `myPcs.ts` | This PC, join links, and its open links. Start here |
-| `linkStore.ts` | The key and everything saved, through the caller's `LinkStorage` |
-| `pcList.ts` | The signed list: add, remove, merge, lineage, who may control this PC |
-| `linkCalls.ts` | The table of calls, per-PC running limits, and that none runs twice |
+| `myPcs.ts` | This PC, join links, page refreshes, and its open links. Start here |
+| `linkStore.ts` | The key and saved state (`parent`, `children`, `pages`, `off`) |
+| `pcList.ts` | Own entries, saved pages, and deriving the list, names, kind, and control |
+| `linkCalls.ts` | The table of calls, per-PC running limits, and deduplication |
 | `dialPc.ts` | Opening a link, and being dialled |
 | `pcLink.ts` | Sealed pipes and calls both ways over `Tunnel` |
 | `linkHost.ts`, `windowLine.ts` | The links of an engine, and what its window asks |

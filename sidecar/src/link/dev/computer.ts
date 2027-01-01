@@ -81,7 +81,8 @@ const commands: Partial<Record<string, (argument: string) => Promise<string>>> =
     const parsed = pcKindSchema.safeParse(kind);
     if (!parsed.success)
       throw new Error(`Say which kind: ${run(`${name} invite worker`)} or computer.`);
-    return ask({ type: 'invite', kind: parsed.data });
+    const { link, note } = await ask({ type: 'invite', kind: parsed.data });
+    return note ? `${link}\n${note}` : link;
   },
   join: joinWith,
   allow: async (target) => {
@@ -92,13 +93,13 @@ const commands: Partial<Record<string, (argument: string) => Promise<string>>> =
     const { waiting } = await stateNow();
     const isWaiting = waiting.some((pc) => pc.name === target);
     const id = await find(target, isWaiting ? 'waiting' : 'pcs');
-    const { kept, untold } = await ask({ type: 'remove', id });
+    const { untold, linkedThere } = await ask({ type: 'remove', id });
     if (isWaiting) return `${target} was turned away.`;
-    const stay =
-      kept.length > 0
-        ? ` It had added ${kept.join(', ')}, which stays. Remove what you don’t know.`
+    const gone =
+      linkedThere.length > 0
+        ? ` Gone with it, but still linked there: ${linkedThere.join(', ')}.`
         : '';
-    return `${target} is removed and can’t come back with its old key.${stay}${learnLater(untold)}`;
+    return `${target} is removed.${gone}${learnLater(untold)}`;
   },
   control: async (words) => {
     const [, target = '', value] = /^(.*) (on|off)$/.exec(words) ?? [];

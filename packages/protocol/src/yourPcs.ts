@@ -36,7 +36,7 @@ export interface YourPcs {
   waiting: { id: string; name: string }[];
   /** This PC is using a link: it looks for the other computer, or waits for Allow there. */
   joining: 'connecting' | 'waiting' | null;
-  /** Another computer took this PC off the list. It needs a new link to come back. */
+  /** The computer this one joined through took it off the list. It needs a new link to come back. */
   isRemoved: boolean;
   /** Why the links can't be used, such as a key that can't be read. `leave` starts over. */
   problem: string | null;
@@ -46,14 +46,17 @@ export interface YourPcs {
 export interface YourPcsAnswers {
   /** What is known now. The PCs are then asked whether they are on, and changes are pushed. */
   state: YourPcs;
-  /** The link, which works once and for ten minutes. */
-  invite: string;
+  /** The link, which works once and for ten minutes. `note` says who won't see the new PC. */
+  invite: { link: string; note: string | null };
   /** The computer joined, and the kind it gave this PC. Comes after Allow. */
   join: { name: string; kind: PcKind };
   /** `untold` names the PCs that are off and learn of it later. */
   allow: { untold: string[] };
-  /** Also turns away a computer that waits. `kept` were added by the removed PC and stay. */
-  remove: { kept: string[]; untold: string[] };
+  /**
+   * Also turns away a computer that waits. `untold` are off and learn of it later.
+   * `linkedThere` were on the list only through the removed PC, and still obey it.
+   */
+  remove: { untold: string[]; linkedThere: string[] };
   control: null;
   ping: { ms: number };
   leave: null;

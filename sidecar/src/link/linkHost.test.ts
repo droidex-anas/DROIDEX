@@ -34,7 +34,7 @@ test('a PC without links never touches the keychain, and one whose key is lost c
   assert.equal((await host.handle({ type: 'state' })).problem, null);
   assert.deepEqual(asked, []);
 
-  list = JSON.stringify({ added: [{}] });
+  list = JSON.stringify({ parent: null, children: [{}] });
   await host.start();
   assert.match((await host.handle({ type: 'state' })).problem ?? '', /could not be read/);
   // A run may still go on over there, so this is not its final no.

@@ -107,6 +107,17 @@ async function goThrough(
 
   await user.whileLinked();
 
+  await works(
+    'inviting on linux warns to add on mac so all see each other',
+    ['linux', 'invite', 'computer'],
+    "PCs you added on mac won't see this one. To have them all see each other, add it on mac.",
+  );
+  await refused(
+    'linux points to mac when asked to remove a PC from mac’s page',
+    ['linux', 'remove', 'vm'],
+    'Remove it on mac, where you added it.',
+  );
+
   console.log(`      ${await works('mac reaches vm', ['mac', 'ping', 'vm'], 'answered')}`);
   await works('linux reaches vm, without mac between them', ['linux', 'ping', 'vm'], 'answered');
   await works('mac reaches linux', ['mac', 'ping', 'linux'], 'answered');
@@ -159,8 +170,9 @@ async function goThrough(
   const endsOnVm = await startLongRun(folder, project);
   await works('mac removes linux', ['mac', 'remove', 'linux'], 'is removed');
   steps.report('which ends what linux still ran on vm', await endsOnVm());
-  await refused('linux can’t reach mac any more', ['linux', 'ping', 'mac'], 'removed');
-  await refused('vm refuses linux too', ['linux', 'ping', 'vm'], 'removed');
+  await soonSays('linux cleared its list', ['linux', 'pcs'], (text) =>
+    text.includes('No other PC'),
+  );
   await user.afterRemoval();
   const again = await works('mac makes linux a new link', ['mac', 'invite', 'computer']);
   await works('linux can join again with it', ['linux', 'join', again], 'waits for Allow');
@@ -249,8 +261,8 @@ async function tryModified(
   steps.report('removing it closes its open link', await soon(() => second.closed));
   const back = await dialAs(store, relayUrl, mac).catch(errMsg);
   steps.report(
-    'it can’t come back with its old key',
-    typeof back === 'string' && back.includes('was removed'),
+    'it can’t come back without a new link',
+    typeof back === 'string' && back.includes('not on the list'),
   );
 }
 
@@ -340,7 +352,13 @@ async function dialAs(
     },
   });
   return pipe.attach(to.id, welcome.startId, {
-    answer: ({ id }) => Promise.resolve({ type: 'answer', id, ok: true, value: null }),
+    answer: ({ id, method }) =>
+      Promise.resolve({
+        type: 'answer',
+        id,
+        ok: true,
+        value: method === 'list.page' ? [] : null,
+      }),
     refused: () => undefined,
   });
 }

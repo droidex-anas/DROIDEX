@@ -132,7 +132,9 @@ export class PcLink {
       throw new Error('Too many messages before the greeting');
   }
   private handle(value: unknown): void {
-    const msg = linkMessageSchema.parse(value);
+    const parsed = linkMessageSchema.safeParse(value);
+    if (!parsed.success) throw new Error('Invalid link message');
+    const msg = parsed.data;
     this.stayOpen();
     if (msg.type === 'call') void this.answer(msg);
     else if (msg.type === 'refused') {
