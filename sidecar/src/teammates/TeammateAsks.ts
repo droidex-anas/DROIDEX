@@ -235,7 +235,7 @@ export class TeammateAsks {
 
   /**
    * Ends only what `asker` asked here, if anything. Says whether that ends the running turn,
-   * and which helpers nobody else needs.
+   * which can answer other chats too, and which helpers nobody else needs.
    */
   stoppedBy(
     asker: string,
@@ -243,22 +243,19 @@ export class TeammateAsks {
   ): { endsTurn: boolean; helpers: ReadonlySet<string> } | undefined {
     const own = this.of(chat).filter((ask) => ask.asker === asker);
     if (own.length === 0) return undefined;
-    const endsTurn = own.some((ask) => this.isActive(ask));
-    const helpers = new Set<string>();
-    const unheard = new Set<string>();
-    for (const ask of this.of(chat)) {
-      // After a Send now, one turn can answer more than one ask.
-      if (ask.asker !== asker && !(endsTurn && this.isActive(ask))) continue;
-      for (const helper of ask.helpers) helpers.add(helper);
-      for (const id of ask.waitingOn) {
-        unheard.add(id);
-        const asked = this.asks.get(id);
-        if (asked) this.dropAsker(asked, 'The chat that asked was stopped.');
-      }
-      this.endStopped(ask);
+    const others = this.of(chat).filter((ask) => ask.asker !== asker);
+    const isRunning = (asks: Ask[]) => asks.some((ask) => this.isActive(ask));
+    const endsTurn = isRunning(own) && !isRunning(others);
+    const workers = (asks: Ask[]) =>
+      asks.flatMap(({ helpers, waitingOn }) => [...helpers, ...waitingOn]);
+    const helpers = new Set(workers(own));
+    for (const needed of workers(others)) helpers.delete(needed);
+    for (const ask of own) this.endStopped(ask);
+    for (const id of helpers) {
+      const asked = this.asks.get(id);
+      if (asked) this.dropAsker(asked, 'The chat that asked was stopped.');
     }
-    for (const ask of this.of(chat)) for (const helper of ask.helpers) helpers.delete(helper);
-    this.reports.withdraw(chat, new Set([...helpers, ...unheard]));
+    this.reports.withdraw(chat, helpers);
     return { endsTurn, helpers };
   }
 
