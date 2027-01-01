@@ -381,9 +381,8 @@ export class BotHomeSwitch {
     const resolved = resolveTarget(bot.home.settings, login, changes, status);
     if (!this.staysOn(bot, login)) {
       this.requireAllowed(login);
-      if (!(await this.host.canRunHome(login.provider))) {
-        throw new Error(`${label} cannot run Bot yet. Check its sign-in and version.`);
-      }
+      const refusal = await this.host.homeRefusal(login.provider);
+      if (refusal) throw new Error(refusal);
       const pool =
         login.provider === 'droid'
           ? droidModelPool(resolved.model, status.defaultCoreModelId)

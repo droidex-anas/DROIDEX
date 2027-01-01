@@ -1536,26 +1536,56 @@ function ensurePersistedSystemPromptAppend(home: string, sessionId: string, appe
 // and to hold a session to its restricted tools across loads.
 const FOLDER_TRUST_DROID = '1.38.0';
 
-/** Whether the installed Droid can hold a Bot chat to its folder and tools. */
-export async function droidRunsBot(): Promise<boolean> {
+// As long as Droid may take to open a session: on a busy Mac `--version` alone took 27 seconds.
+const VERSION_TIMEOUT_MS = 60_000;
+
+// A Droid smaller than this is a launcher, which stays the same while the Droid it starts changes.
+const MIN_DROID_BYTES = 10_000_000;
+
+/** The check under way, or the last one the Droid at `build` passed. */
+let droidCheck: { build: string | undefined; refusal: Promise<string | undefined> } | undefined;
+
+/** Why the installed Droid may not run Bot chats, or undefined when it can hold one to its folder and tools. */
+export function droidBotRefusal(): Promise<string | undefined> {
+  const build = installedDroidBuild();
+  if (droidCheck && droidCheck.build === build) return droidCheck.refusal;
+  const check = { build, refusal: checkDroidVersion() };
+  droidCheck = check;
+  void check.refusal.then((refusal) => {
+    if ((refusal || !build) && droidCheck === check) droidCheck = undefined;
+  });
+  return check.refusal;
+}
+
+/** Names the installed Droid until an update replaces it; undefined when the file cannot tell. */
+function installedDroidBuild(): string | undefined {
+  try {
+    const path = realpathSync(resolveDroidPath());
+    const { ino, size, ctimeMs } = statSync(path);
+    return size < MIN_DROID_BYTES ? undefined : JSON.stringify([path, ino, size, ctimeMs]);
+  } catch {
+    return undefined;
+  }
+}
+
+async function checkDroidVersion(): Promise<string | undefined> {
   const { execPath, execArgs } = buildDroidInvocation(['--version']);
   const stdout = await new Promise<string | undefined>((done) => {
-    execFile(execPath, execArgs, { timeout: 8000, env: childEnv() }, (error, out) => {
+    execFile(execPath, execArgs, { timeout: VERSION_TIMEOUT_MS, env: childEnv() }, (error, out) => {
       done(error ? undefined : out);
     });
   });
   const [, core, prerelease] = /(\d+\.\d+\.\d+)(-\S+)?/.exec(stdout ?? '') ?? [];
-  if (!core) return false;
+  if (!core) return 'DROIDEX could not check which version of Droid is installed. Please retry.';
   const order = core.localeCompare(FOLDER_TRUST_DROID, 'en', { numeric: true });
   // A prerelease sorts below its own stable version, so 1.38.0-rc.1 is too old.
-  return order > 0 || (order === 0 && !prerelease);
+  if (order > 0 || (order === 0 && !prerelease)) return undefined;
+  return `A Bot chat on Droid needs Droid ${FOLDER_TRUST_DROID} or later. Update Droid and retry.`;
 }
 
 async function requireDroidRunsBot(): Promise<void> {
-  if (!(await droidRunsBot()))
-    throw new Error(
-      `A Bot chat on Droid needs Droid ${FOLDER_TRUST_DROID} or later. Update Droid and retry.`,
-    );
+  const refusal = await droidBotRefusal();
+  if (refusal) throw new Error(refusal);
 }
 
 // What a daemon answers from: the stored login, and the settings that name its default models.

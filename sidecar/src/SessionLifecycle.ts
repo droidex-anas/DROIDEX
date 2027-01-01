@@ -501,7 +501,9 @@ export class SessionLifecycle {
     };
   }
 
-  private canStartAutomaticRuntime(): boolean {
+  private canStartAutomaticRuntime(appSessionId?: string): boolean {
+    // A resume under way already holds its slot.
+    if (appSessionId && this.resumeOperations.has(appSessionId)) return true;
     return this.runtimeLoad().live < MAX_AUTOMATIC_SESSION_RUNTIMES;
   }
 
@@ -1523,7 +1525,7 @@ export class SessionLifecycle {
       deliverScheduledMessage(
         {
           dependencies: this.dependencies,
-          canResume: () => !automatic || this.canStartAutomaticRuntime(),
+          canResume: () => !automatic || this.canStartAutomaticRuntime(appSessionId),
           makeRoom: (id) => this.dependencies.releaseRuntimeForCapacity(id),
           resume: (id) => this.resume(id, automatic),
           release: (id) => this.close(id, 'preserve-pending'),

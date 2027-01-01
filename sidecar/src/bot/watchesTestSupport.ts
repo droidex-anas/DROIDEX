@@ -179,7 +179,7 @@ export function fakeHost(
           models: [{ id: 'gpt-5', displayName: 'GPT-5', defaultReasoningEffort: 'medium' }],
         } as never,
       ]),
-    canRunHome: () => Promise.resolve(true),
+    homeRefusal: () => Promise.resolve(undefined),
     homeFolder: () => Promise.resolve(tmpdir()),
     knownFolders: () => Promise.resolve([]),
     readAltLogin: () => Promise.resolve({ readiness: 'unauthenticated', models: [] }),

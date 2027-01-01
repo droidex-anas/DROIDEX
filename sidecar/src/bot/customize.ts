@@ -16,7 +16,6 @@ import { errMsg } from '../errors.js';
 import { canonicalPath } from '../filesystemPaths.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
-import { harnessNames } from '../providers/harnessNames.js';
 import { bindingWindowOf, evaluateLoginQuota, labelForLogin, supportsEffort } from './botRouter.js';
 import { harnessRoles, isLoginEnabled, sameLogin } from './botRoles.js';
 import type { BotHomeHost } from './BotRuntime.js';
@@ -60,7 +59,7 @@ const NOT_READY: Record<Exclude<ProviderReadiness, 'ready'>, string> = {
 };
 
 async function readHarnesses(
-  host: Pick<BotHomeHost, 'loginStatus' | 'canRunHome'>,
+  host: Pick<BotHomeHost, 'loginStatus' | 'homeRefusal'>,
   catalog: readonly ProviderStatus[],
 ): Promise<Harness[]> {
   return Promise.all(
@@ -77,13 +76,13 @@ async function readHarnesses(
         item.status ? [{ login: item.login, status: item.status }] : [],
       );
       // Bot signs in apart from the user's own chats, so a ready harness may still refuse it.
-      const usable =
-        known.some((item) => item.status.readiness === 'ready') &&
-        (await host.canRunHome(provider));
+      const refusal = known.some((item) => item.status.readiness === 'ready')
+        ? await host.homeRefusal(provider)
+        : undefined;
       const accounts = known.map(({ login, status: { readiness, models: offered, message } }) => {
         const account = { login, models: offered };
         if (readiness !== 'ready') return { ...account, reason: message ?? NOT_READY[readiness] };
-        return usable ? account : { ...account, reason: cannotSignIn(harnessNames[provider]) };
+        return refusal ? { ...account, reason: refusal } : account;
       });
       return { provider, models, accounts };
     }),
@@ -241,7 +240,7 @@ function quotaState(reading: ReturnType<typeof evaluateLoginQuota>): BotQuotaLin
 }
 
 /** What `work` resolves to, or undefined when it fails or takes longer than `ms`. */
-async function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+export async function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<undefined>((resolve) => {
     timer = setTimeout(() => {
@@ -258,10 +257,6 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
   }
 }
 
-function cannotSignIn(name: string): string {
-  return `Bot cannot run on ${name} yet. Check its sign-in and version.`;
-}
-
 function invalid(message: string): BotMutationError {
   return new BotMutationError('invalid', message);
 }
@@ -275,7 +270,7 @@ function invalid(message: string): BotMutationError {
 export async function checkDelegation(
   input: BotDelegationUpdate,
   current: Readonly<BotDelegation>,
-  host: Pick<BotHomeHost, 'catalog' | 'loginStatus' | 'canRunHome' | 'readAltLogin'>,
+  host: Pick<BotHomeHost, 'catalog' | 'loginStatus' | 'homeRefusal' | 'readAltLogin'>,
 ): Promise<BotDelegationUpdate> {
   const { logins, pins, depthModels } = input;
   requireDistinct(
