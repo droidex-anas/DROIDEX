@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, unlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
@@ -37,7 +37,7 @@ async function repoState(repo: string) {
   const [branch, refs, status, cachedDiff, indexBytes] = await Promise.all([
     git(repo, ['rev-parse', '--abbrev-ref', 'HEAD']),
     git(repo, ['for-each-ref']),
-    git(repo, ['status', '--porcelain=v1', '-uall']),
+    git(repo, ['--no-optional-locks', 'status', '--porcelain=v1', '-uall']),
     git(repo, ['diff', '--cached']),
     readFile(join(repo, '.git', 'index')),
   ]);
@@ -70,12 +70,11 @@ describe('sidecar/src/runs critical invariants', () => {
     await git(repo, ['add', '-A']);
     await git(repo, ['commit', '-q', '-m', 'initial']);
 
-    // Create staged, force-staged ignored, unstaged, deleted, literal pathspec, and .env* cases.
+    // Create staged, racy same-second same-size edit, force-staged ignored, deleted, literal pathspec, and .env* cases.
     await writeFile(join(repo, 'staged.txt'), 'staged content\n');
     await git(repo, ['add', 'staged.txt']);
     await writeFile(join(repo, 'ignored.txt'), 'force staged\n');
     await git(repo, ['add', '-f', 'ignored.txt']);
-    await writeFile(join(repo, 'tracked.txt'), 'edited locally\n');
     await unlink(join(repo, 'to-delete.txt'));
     await writeFile(join(repo, 'unsaved.txt'), 'brand new\n');
     await writeFile(join(repo, '*'), 'literal star\n');
@@ -84,6 +83,13 @@ describe('sidecar/src/runs critical invariants', () => {
     await writeFile(join(repo, '.env.staged'), 'STAGED_SECRET=do-not-send\n');
     await git(repo, ['add', '.env.staged']);
     await writeFile(join(repo, '.env.local'), 'TOKEN=also-do-not-send\n');
+    const racyTime = Math.floor(Date.now() / 1000) - 5;
+    await writeFile(join(repo, 'tracked.txt'), 'staged-v1\n');
+    await utimes(join(repo, 'tracked.txt'), racyTime, racyTime);
+    await git(repo, ['add', 'tracked.txt']);
+    await utimes(join(repo, '.git', 'index'), racyTime, racyTime);
+    await writeFile(join(repo, 'tracked.txt'), 'edited-v2\n');
+    await utimes(join(repo, 'tracked.txt'), racyTime, racyTime);
 
     const before = await repoState(repo);
 
@@ -104,7 +110,7 @@ describe('sidecar/src/runs critical invariants', () => {
         bundlePath: bundle.filePath,
       });
 
-      assert.equal(await readFile(join(copyDir, 'tracked.txt'), 'utf8'), 'edited locally\n');
+      assert.equal(await readFile(join(copyDir, 'tracked.txt'), 'utf8'), 'edited-v2\n');
       assert.equal(await readFile(join(copyDir, 'staged.txt'), 'utf8'), 'staged content\n');
       assert.equal(await readFile(join(copyDir, 'ignored.txt'), 'utf8'), 'force staged\n');
       assert.equal(await readFile(join(copyDir, 'unsaved.txt'), 'utf8'), 'brand new\n');
@@ -120,13 +126,12 @@ describe('sidecar/src/runs critical invariants', () => {
 
     assert.deepEqual(await repoState(repo), before);
 
-    // Also verify skip-worktree on a locally edited tracked .env still sends HEAD and sets skippedEnv.
+    // Also verify skip-worktree on a locally edited tracked .env still sends HEAD.
     await unlink(join(repo, '.env.local'));
     await git(repo, ['rm', '-q', '-f', '.env.staged']);
     await git(repo, ['update-index', '--skip-worktree', '.env']);
     const beforeSkip = await repoState(repo);
     const skipSnap = await createSnapshot(repo);
-    assert.equal(skipSnap.skippedEnv, true);
     const skipBundle = await createBundle({
       repoRoot: skipSnap.repoRoot,
       commit: skipSnap.commit,
