@@ -21,7 +21,7 @@ function createUsageAnalytics({
   env = process.env,
   now = () => new Date(),
 }) {
-  const userDataFile = (name) => path.join(app.getPath('userData'), name);
+  const preferenceFile = () => path.join(app.getPath('userData'), PREFERENCE_FILENAME);
   const isConfigured = Boolean(projectKey && host) && !isTurnedOffByEnvironment(env);
   let reportedDay = null;
   let optOut = new AbortController();
@@ -36,7 +36,7 @@ function createUsageAnalytics({
 
   function preference() {
     return loadBooleanPreference({
-      filePath: userDataFile(PREFERENCE_FILENAME),
+      filePath: preferenceFile(),
       fs: fileSystem,
       fallback: true,
       invalidMessage: 'Usage analytics preference is invalid. Toggle it again in Settings.',
@@ -51,7 +51,7 @@ function createUsageAnalytics({
     else optOut.abort();
     await inTurn(async () => {
       await saveBooleanPreference({
-        filePath: userDataFile(PREFERENCE_FILENAME),
+        filePath: preferenceFile(),
         enabled,
         fs: fileSystem,
       });

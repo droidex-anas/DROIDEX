@@ -27,19 +27,8 @@ function createLinkKeyStore({ userData, safeStorage = lazySafeStorage }) {
     });
   let file = openFile();
 
-  async function loadKey() {
-    return (await file.loaded()).key;
-  }
-
-  async function saveKey(secret) {
-    if (typeof secret !== 'string' || !secret) {
-      throw new SecretsRefusal('Cannot save an empty link key.');
-    }
-    await file.update(() => ({ key: secret }));
-  }
-
   async function run(request) {
-    if (request?.op === 'load') return loadKey();
+    if (request?.op === 'load') return (await file.loaded()).key;
     if (request?.op === 'delete') {
       // A file that can't be read can't be replaced either, so it goes.
       await fs.rm(filePath(), { force: true });
@@ -47,7 +36,10 @@ function createLinkKeyStore({ userData, safeStorage = lazySafeStorage }) {
       return null;
     }
     if (request?.op === 'save') {
-      await saveKey(request.secret);
+      if (typeof request.secret !== 'string' || !request.secret) {
+        throw new SecretsRefusal('Cannot save an empty link key.');
+      }
+      await file.update(() => ({ key: request.secret }));
       return null;
     }
     throw new SecretsRefusal('Unknown link key operation.');
@@ -74,7 +66,7 @@ function createLinkKeyStore({ userData, safeStorage = lazySafeStorage }) {
     return true;
   }
 
-  return { loadKey, saveKey, answer };
+  return { answer };
 }
 
 module.exports = { createLinkKeyStore };

@@ -19,13 +19,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 // used DROIDEX updated into a build that counts, not a new installation.
 const EXISTING_INSTALL_MARKERS = ['diagnostics.json', 'onboarding.json', 'chats'];
 
-function createAnonymousIdentity({
-  app,
-  logError,
-  fs: fileSystem = fs,
-  exists = existsSync,
-  now = () => new Date(),
-}) {
+function createAnonymousIdentity({ app, logError, fs: fileSystem = fs, now = () => new Date() }) {
   const userDataFile = (name) => path.join(app.getPath('userData'), name);
   let hadEarlierRun = false;
   let linkedPcCount = 0;
@@ -43,20 +37,15 @@ function createAnonymousIdentity({
 
   /** Call before this run writes anything to userData. */
   function notePriorInstall() {
-    hadEarlierRun = EXISTING_INSTALL_MARKERS.some((marker) => exists(userDataFile(marker)));
-  }
-
-  async function remove(file) {
-    await fileSystem.unlink(file).catch((error) => {
-      if (error?.code !== 'ENOENT') throw error;
-    });
+    hadEarlierRun = EXISTING_INSTALL_MARKERS.some((marker) => existsSync(userDataFile(marker)));
   }
 
   /**
    * Crashpad puts a random ID of its own, kept in this file, in every native crash
    * dump. Without the file dumps carry zeros, and the next start makes a new ID.
    */
-  const removeCrashpadId = () => remove(path.join(app.getPath('crashDumps'), 'settings.dat'));
+  const removeCrashpadId = () =>
+    fileSystem.rm(path.join(app.getPath('crashDumps'), 'settings.dat'), { force: true });
 
   async function save(next) {
     await writeJsonFile(fileSystem, userDataFile(FILENAME), next);
@@ -94,7 +83,7 @@ function createAnonymousIdentity({
   const saveLink = (next) =>
     inTurn(async () => {
       if (next) await writeJsonFile(fileSystem, userDataFile(LINK_FILENAME), next);
-      else await remove(userDataFile(LINK_FILENAME));
+      else await fileSystem.rm(userDataFile(LINK_FILENAME), { force: true });
       sharing = next;
     });
 
@@ -146,7 +135,7 @@ function createAnonymousIdentity({
   /** Deletes the IDs and everything recorded under them. */
   const forget = () =>
     inTurn(async () => {
-      await remove(userDataFile(FILENAME));
+      await fileSystem.rm(userDataFile(FILENAME), { force: true });
       record = null;
       // Someone who turns counting off and on again is not a new installation.
       hadEarlierRun = true;
