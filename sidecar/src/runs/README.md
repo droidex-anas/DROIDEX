@@ -76,7 +76,7 @@ overlook (`skip-worktree`, `assume-unchanged`) is not sent, but not named either
 1. `createSnapshot(folder)` (`snapshot.ts`) copies the user's index to a temp index, adds unsaved work (private files only as in `HEAD`, refusing submodules and Git LFS), and returns `{ projectId, repoRoot, tree, notSent }`.
 2. `lastRunIn(copyDir)` (`projectCopy.ts`) returns the commit of the last run there.
 3. `createBundle({ repoRoot, tree, lastRun })` (`snapshot.ts`) writes the files to a Git bundle as one commit without a parent, leaving out what `lastRun` already brought. Nothing is sent when nothing changed. Over 200 MB, the run fails before the first byte is sent.
-4. `applyProjectSnapshot({ copiesDir, projectId, commit, bundlePath, signal })` (`projectCopy.ts`) clears a stale `index.lock` and `run.lock`, unpacks the bundle file, which Git takes whole or not at all, checks out `commit`, cleans non-ignored leftovers (including nested repos), and installs changed lock files (returning install errors without blocking the run).
+4. `applyProjectSnapshot({ copiesDir, projectId, commit, bundlePath, signal })` (`projectCopy.ts`) clears stale Git locks, unpacks the bundle file, which Git takes whole or not at all, checks out `commit`, cleans non-ignored leftovers (including nested repos), and installs changed lock files (returning install errors without blocking the run).
 5. `runCommand({ cwd, command, outputFile, timeoutMs, signal })` (`runWorker.ts`) runs the command in a dedicated process group, caps `outputFile`, stops left-over processes (and all descendants on stop/timeout), closes lingering streams, and returns the exit code and tail.
 
 ## Run alone

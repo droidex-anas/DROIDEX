@@ -62,7 +62,7 @@ export async function applyProjectSnapshot(options: {
     await execCopyGit(copyDir, ['init', '-q']);
   }
   // A hard kill leaves these behind.
-  for (const lock of ['index.lock', `${RUN_REF}.lock`])
+  for (const lock of ['index.lock', 'HEAD.lock', `${RUN_REF}.lock`])
     await rm(join(copyDir, '.git', lock), { force: true });
   if (options.bundlePath) {
     await execCopyGit(
