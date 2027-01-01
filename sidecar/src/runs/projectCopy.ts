@@ -6,15 +6,12 @@ import { readJson } from '../jsonFiles.js';
 import {
   HEX_HASH,
   RunError,
-  SAFE_BRANCH_REF,
-  assertHash,
   execGit,
   filterExistingCommits,
   isNoSpaceError,
   noSpaceError,
 } from './git.js';
 import { runCommand } from './runWorker.js';
-import { sanitizeOriginUrl } from './snapshot.js';
 
 export interface FetchProjectBaseResult {
   have: string[];
@@ -37,25 +34,17 @@ const LOCK_COMMANDS: Record<string, string> = {
 const lockStamps = z.record(z.string());
 const INSTALL_TIMEOUT_MS = 10 * 60 * 1000;
 
-/** Lock every Git operation to this project copy so a damaged .git never reaches an outer repo. */
-function copyGitEnv(copyDir: string, env?: Record<string, string>): Record<string, string> {
-  return { ...env, GIT_DIR: join(copyDir, '.git'), GIT_WORK_TREE: copyDir };
-}
+/** Names the copy's own .git, so a damaged one never makes Git use a project around it. */
+const copyGitEnv = (copyDir: string) => ({
+  GIT_DIR: join(copyDir, '.git'),
+  GIT_WORK_TREE: copyDir,
+});
 
-function execCopyGit(
-  copyDir: string,
-  args: readonly string[],
-  options: {
-    env?: Record<string, string>;
-    timeoutMs?: number;
-    signal?: AbortSignal;
-  } = {},
-): Promise<string> {
-  return execGit(copyDir, args, { ...options, env: copyGitEnv(copyDir, options.env) });
-}
+const execCopyGit = (copyDir: string, args: readonly string[], signal?: AbortSignal) =>
+  execGit(copyDir, args, { env: copyGitEnv(copyDir), signal });
 
 async function ensureCopyRepo(copiesDir: string, projectId: string): Promise<string> {
-  const copyDir = join(copiesDir, assertHash(projectId, 'project id'));
+  const copyDir = join(copiesDir, projectId);
   await mkdir(copyDir, { recursive: true });
   try {
     await execCopyGit(copyDir, ['init', '-q']);
@@ -77,16 +66,14 @@ async function fetchRemote(
   upstreamRef?: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  const safeUrl = originUrl ? sanitizeOriginUrl(originUrl) : undefined;
-  if (!safeUrl) return;
+  if (!originUrl) return;
   try {
     // As one pack, so a fetch that is ended midway leaves no half commit behind.
-    const fetch = ['-c', 'fetch.unpackLimit=1', 'fetch', '-q', '--no-tags', '--', safeUrl];
-    await execCopyGit(copyDir, [...fetch, '+HEAD:refs/droidex/origin/HEAD'], { signal });
-    if (upstreamRef && SAFE_BRANCH_REF.test(upstreamRef) && !upstreamRef.includes('..')) {
-      await execCopyGit(copyDir, [...fetch, `+${upstreamRef}:refs/droidex/origin/upstream`], {
-        signal,
-      }).catch(() => undefined);
+    const fetch = ['-c', 'fetch.unpackLimit=1', 'fetch', '-q', '--no-tags', '--', originUrl];
+    await execCopyGit(copyDir, [...fetch, '+HEAD:refs/droidex/origin/HEAD'], signal);
+    if (upstreamRef) {
+      const upstream = `+${upstreamRef}:refs/droidex/origin/upstream`;
+      await execCopyGit(copyDir, [...fetch, upstream], signal).catch(() => undefined);
     }
   } catch (err) {
     if (signal?.aborted || isNoSpaceError(err)) throw err;
@@ -102,7 +89,7 @@ export async function fetchProjectBase(options: {
   projectId: string;
   originUrl?: string;
   upstreamRef?: string;
-  offer?: readonly string[];
+  offer: readonly string[];
   signal?: AbortSignal;
 }): Promise<FetchProjectBaseResult> {
   const copyDir = await ensureCopyRepo(options.copiesDir, options.projectId);
@@ -112,9 +99,7 @@ export async function fetchProjectBase(options: {
       (s) => s.trim(),
       () => '',
     ),
-    options.offer?.length
-      ? filterExistingCommits(copyDir, options.offer, copyGitEnv(copyDir))
-      : Promise.resolve([]),
+    filterExistingCommits(copyDir, options.offer, copyGitEnv(copyDir)),
   ]);
   const lastRun = HEX_HASH.test(lastRunRaw) ? lastRunRaw : undefined;
   const have = lastRun ? [...new Set([...offerHave, lastRun])] : offerHave;
@@ -133,13 +118,13 @@ export async function applyProjectSnapshot(options: {
   bundlePath?: string;
   signal?: AbortSignal;
 }): Promise<ApplyProjectSnapshotResult> {
-  const commit = assertHash(options.commit, 'snapshot commit');
+  const { commit, signal } = options;
   const copyDir = await ensureCopyRepo(options.copiesDir, options.projectId);
   if (options.bundlePath) {
     await execCopyGit(
       copyDir,
       ['fetch', '-q', '--no-tags', '--', options.bundlePath, '+refs/droidex/run:refs/droidex/run'],
-      { signal: options.signal },
+      signal,
     );
   }
   await execCopyGit(copyDir, ['rev-parse', '--verify', `${commit}^{commit}`]).catch(() => {
@@ -153,7 +138,7 @@ export async function applyProjectSnapshot(options: {
   await execCopyGit(copyDir, ['update-ref', 'refs/droidex/run', commit]);
   await execCopyGit(copyDir, ['checkout', '-q', '-f', '--detach', commit]);
   await execCopyGit(copyDir, ['clean', '-ffdq']);
-  return { copyDir, ...(await syncPackages(copyDir, options.signal)) };
+  return { copyDir, ...(await syncPackages(copyDir, signal)) };
 }
 
 async function installLockfile(
@@ -181,7 +166,6 @@ async function installLockfile(
     timeoutMs: INSTALL_TIMEOUT_MS,
     signal,
   });
-  if (result.stopped && signal?.aborted) return undefined;
   if (result.exitCode === 0) {
     stamps[relLock] = hash;
     await writeFile(stampPath, `${JSON.stringify(stamps, null, 2)}\n`);
@@ -207,7 +191,7 @@ async function syncPackages(copyDir: string, signal?: AbortSignal) {
         !rel.split('/').includes('node_modules') &&
         Object.hasOwn(LOCK_COMMANDS, basename(rel)),
     )
-    .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
+    .sort((a, b) => a.split('/').length - b.split('/').length);
 
   const installErrors: { dir: string; error: string }[] = [];
   if (lockPaths.length === 0) return { installErrors };
@@ -221,7 +205,6 @@ async function syncPackages(copyDir: string, signal?: AbortSignal) {
   }
 
   for (const relLock of lockPaths) {
-    if (signal?.aborted) break;
     const installError = await installLockfile(copyDir, relLock, stamps, stampPath, signal);
     if (installError) installErrors.push(installError);
   }

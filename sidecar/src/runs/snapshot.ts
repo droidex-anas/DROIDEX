@@ -2,10 +2,10 @@ import { existsSync } from 'node:fs';
 import { copyFile, mkdtemp, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { repositoryRoot, resolveCommit } from '../gitWorktrees.js';
 import {
   HEX_HASH,
   RunError,
-  SAFE_BRANCH_REF,
   assertHash,
   execGit,
   filterExistingCommits,
@@ -40,7 +40,7 @@ const SHALLOW_MSG =
   'This project is a shallow Git clone, so its missing history cannot be sent. Run "git fetch --unshallow" in this project and try again.';
 
 /** Remove any credentials embedded in a remote URL before sharing it with another PC. */
-export function sanitizeOriginUrl(rawUrl: string): string | undefined {
+function sanitizeOriginUrl(rawUrl: string): string | undefined {
   const trimmed = rawUrl.trim();
   if (!trimmed || trimmed.startsWith('-')) return undefined;
   const scp = SCP_ORIGIN.exec(trimmed);
@@ -68,15 +68,6 @@ const gitOpt = (cwd: string, args: readonly string[]) =>
   );
 const nulList = (items: readonly string[]) => Buffer.from(`${items.join('\0')}\0`, 'utf8');
 const fromNulList = (raw: string) => raw.split('\0').filter(Boolean);
-
-function parseTreeEntries(raw: string): { mode: string; oid: string; path: string }[] {
-  return fromNulList(raw).flatMap((entry) => {
-    const tab = entry.indexOf('\t');
-    if (tab === -1) return [];
-    const [mode, , oid] = entry.slice(0, tab).split(' ');
-    return mode && oid ? [{ mode, oid, path: entry.slice(tab + 1) }] : [];
-  });
-}
 
 /**
  * Puts HEAD's version of every private file back into the temp index, and removes those
@@ -125,26 +116,22 @@ async function resetPrivateToHead(repoRoot: string, env: Record<string, string>)
   );
 }
 
-async function assertSupportedTree(
-  repoRoot: string,
-  tree: string,
-  env: Record<string, string>,
-): Promise<void> {
-  const entries = parseTreeEntries(await execGit(repoRoot, ['ls-tree', '-r', '-z', tree]));
-  if (entries.some((e) => e.mode === '160000')) {
+/** Submodules and Git LFS files would be missing in the copy. */
+async function assertAllSent(repoRoot: string, env: Record<string, string>): Promise<void> {
+  const [entries, paths] = await Promise.all([
+    execGit(repoRoot, ['ls-files', '--stage', '-z'], { env }),
+    execGit(repoRoot, ['ls-files', '-z'], { env }),
+  ]);
+  if (fromNulList(entries).some((entry) => entry.startsWith('160000 '))) {
     throw new RunError('GIT_FAILED', 'Git submodules are not supported for remote runs yet.');
   }
-  if (entries.length === 0) return;
-  const attrs = (
-    await execGit(repoRoot, ['check-attr', '--cached', '-z', '--stdin', 'filter'], {
-      env,
-      input: nulList(entries.map((e) => e.path)),
-    })
-  ).split('\0');
-  for (let i = 2; i < attrs.length; i += 3) {
-    if (attrs[i] === 'lfs') {
-      throw new RunError('GIT_FAILED', 'Git LFS files are not supported for remote runs yet.');
-    }
+  const attrs = await execGit(repoRoot, ['check-attr', '--cached', '-z', '--stdin', 'filter'], {
+    env,
+    input: paths,
+  });
+  // Each file gives its path, "filter" and the value.
+  if (attrs.split('\0').some((value, i) => i % 3 === 2 && value === 'lfs')) {
+    throw new RunError('GIT_FAILED', 'Git LFS files are not supported for remote runs yet.');
   }
 }
 
@@ -154,15 +141,9 @@ async function commitTree(
   parents: string[],
   ref: string,
 ): Promise<string> {
-  const rawDate = await gitOpt(repoRoot, [
-    '-c',
-    'log.showSignature=false',
-    'show',
-    '-s',
-    '--format=%ct',
-    ref,
-  ]);
-  const date = `${/^\d+$/.test(rawDate) ? rawDate : '0'} +0000`;
+  // With the date of `ref`, the same files give the same commit, which is not sent again.
+  const show = ['show', '-s', '--no-show-signature', '--format=%ct +0000', ref];
+  const date = (await execGit(repoRoot, show)).trim();
   const args = ['commit-tree', tree, ...parents.flatMap((p) => ['-p', p]), '-m', 'DROIDEX run'];
   const sha = (
     await execGit(repoRoot, args, {
@@ -178,26 +159,20 @@ async function commitTree(
  * along only as it was last committed.
  */
 export async function createSnapshot(folder: string): Promise<ProjectSnapshot> {
-  const repoRoot = await execGit(folder, ['rev-parse', '--show-toplevel']).then(
-    (s) => s.trim(),
-    (err: unknown) => {
-      if (isNoSpaceError(err)) throw noSpaceError();
-      throw new RunError(
-        'NOT_GIT_REPO',
-        'This folder is not a Git project. Initialize a Git repository and make a commit first.',
-      );
-    },
-  );
-  const head = await execGit(repoRoot, ['rev-parse', '--verify', 'HEAD^{commit}']).then(
-    (s) => s.trim(),
-    (err: unknown) => {
-      if (isNoSpaceError(err)) throw noSpaceError();
-      throw new RunError(
-        'NO_COMMIT',
-        'This Git project has no commits yet. Make a first commit, then try again.',
-      );
-    },
-  );
+  const repoRoot = await repositoryRoot(folder);
+  if (!repoRoot) {
+    throw new RunError(
+      'NOT_GIT_REPO',
+      'This folder is not a Git project. Initialize a Git repository and make a commit first.',
+    );
+  }
+  const head = await resolveCommit(repoRoot);
+  if (!head) {
+    throw new RunError(
+      'NO_COMMIT',
+      'This Git project has no commits yet. Make a first commit, then try again.',
+    );
+  }
 
   const [roots, rawOrigin, upstreamRaw, indexRel] = await Promise.all([
     execGit(repoRoot, ['rev-list', '--max-parents=0', 'HEAD']).then((s) => s.trim()),
@@ -207,28 +182,21 @@ export async function createSnapshot(folder: string): Promise<ProjectSnapshot> {
   ]);
   const projectId = assertHash(roots.split('\n').at(-1) ?? '', 'project id');
   const originUrl = rawOrigin ? sanitizeOriginUrl(rawOrigin) : undefined;
-  const candidate =
-    originUrl && upstreamRaw.startsWith('origin/') ? `refs/heads/${upstreamRaw.slice(7)}` : '';
   const upstreamRef =
-    SAFE_BRANCH_REF.test(candidate) && !candidate.includes('..') ? candidate : undefined;
+    originUrl && upstreamRaw.startsWith('origin/')
+      ? `refs/heads/${upstreamRaw.slice('origin/'.length)}`
+      : undefined;
 
   const tempDir = await mkdtemp(join(tmpdir(), 'droidex-snap-'));
   try {
     const tempIndex = join(tempDir, 'index');
     const env = { GIT_INDEX_FILE: tempIndex };
     const userIndex = resolve(repoRoot, indexRel);
-    if (existsSync(userIndex)) {
-      const idxStat = await stat(userIndex, { bigint: true });
-      await copyFile(userIndex, tempIndex);
-      // Floor to whole seconds so the copy is never newer than the real index (racy-git).
-      await utimes(
-        tempIndex,
-        Number(idxStat.atimeNs / 1_000_000_000n),
-        Number(idxStat.mtimeNs / 1_000_000_000n),
-      );
-    } else {
-      await execGit(repoRoot, ['read-tree', 'HEAD'], { env });
-    }
+    const { mtimeMs } = await stat(userIndex);
+    await copyFile(userIndex, tempIndex);
+    // In whole seconds, so the copy is never newer than the real index (racy-git).
+    const seconds = Math.floor(mtimeMs / 1000);
+    await utimes(tempIndex, seconds, seconds);
     await execGit(repoRoot, ['add', '-u'], { env });
 
     const listOthers = ['ls-files', '--others', '--exclude-standard', '-z'];
@@ -263,7 +231,7 @@ export async function createSnapshot(folder: string): Promise<ProjectSnapshot> {
       gitOpt(repoRoot, ['rev-parse', '--verify', '@{upstream}^{commit}']),
       gitOpt(repoRoot, ['rev-parse', '--verify', 'refs/remotes/origin/HEAD^{commit}']),
     ]);
-    await assertSupportedTree(repoRoot, tree, env);
+    await assertAllSent(repoRoot, env);
 
     const commit = tree === headTree ? head : await commitTree(repoRoot, tree, [head], 'HEAD');
     const offer = [
@@ -308,10 +276,7 @@ export async function createBundle(options: {
   lastRun?: string;
 }): Promise<BundleResult> {
   const base = assertHash(options.commit, 'snapshot commit');
-  const known = await filterExistingCommits(
-    options.repoRoot,
-    options.lastRun ? [...options.have, options.lastRun] : options.have,
-  );
+  const known = await filterExistingCommits(options.repoRoot, options.have);
   const notArgs = known.length > 0 ? ['--not', ...known] : [];
   if (
     Number((await execGit(options.repoRoot, ['rev-list', '--count', base, ...notArgs])).trim()) ===

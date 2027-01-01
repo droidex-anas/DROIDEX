@@ -21,7 +21,6 @@ export class RunError extends Error {
 }
 
 export const HEX_HASH = /^[0-9a-f]{40,64}$/;
-export const SAFE_BRANCH_REF = /^refs\/heads\/[^\s~^:?*[\]\\]+$/;
 const GIT_LIMIT_MS = 120_000;
 const GIT_KILL_GRACE_MS = 2_000;
 
