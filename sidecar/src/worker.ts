@@ -50,8 +50,9 @@ async function lockFolder(waitMs = 0): Promise<() => void> {
   await mkdir(folder, { recursive: true, mode: 0o700 });
   const lock = new sqlite.DatabaseSync(join(folder, 'lock'));
   try {
+    // Node 26 ignores OFF and would leave a journal file beside the lock.
     lock.exec(
-      `PRAGMA busy_timeout = ${String(waitMs)}; PRAGMA journal_mode = OFF; BEGIN EXCLUSIVE`,
+      `PRAGMA busy_timeout = ${String(waitMs)}; PRAGMA journal_mode = MEMORY; BEGIN EXCLUSIVE`,
     );
   } catch {
     const how = workerService?.isOn()
