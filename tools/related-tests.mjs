@@ -24,6 +24,17 @@ function git(root, ...args) {
     .filter(Boolean);
 }
 
+/** Whether this clone has `base` at all. Any other Git error is thrown. */
+export function hasCommit(root, base) {
+  try {
+    git(root, 'rev-parse', '--verify', '--quiet', `${base}^{commit}`);
+    return true;
+  } catch (error) {
+    if (error.status === 1) return false;
+    throw error;
+  }
+}
+
 /** Committed, staged, unstaged and untracked changes since the branch left `base`. */
 export function changedFiles(root, base) {
   const mergeBase = git(root, 'merge-base', base, 'HEAD')[0].trim();

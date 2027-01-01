@@ -2,7 +2,8 @@
 //
 //   node tools/run-tests.mjs frontend electron    whole suites
 //   node tools/run-tests.mjs src/lib/x.test.ts    single files
-//   node tools/run-tests.mjs --changed            tests related to your changes
+//   node tools/run-tests.mjs --changed            tests related to your changes,
+//                                                 or the whole suites without origin/main
 //
 // Any --test-* flag is handed to Node, for example --test-name-pattern=resume.
 //
@@ -16,7 +17,7 @@ import { createRequire } from 'node:module';
 import { constants, getPriority, setPriority } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { changedFiles, relatedTests } from './related-tests.mjs';
+import { changedFiles, hasCommit, relatedTests } from './related-tests.mjs';
 import takeTestLock from './test-lock.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -195,14 +196,19 @@ async function main() {
   const nodeFlags = args.filter((arg) => arg.startsWith('--test-'));
   const changed = args.findLast((arg) => arg === '--changed' || arg.startsWith('--changed='));
   const names = args.filter((arg) => !arg.startsWith('--'));
+  const base = changed && (changed.split('=')[1] ?? 'origin/main');
+  const canCompare = changed && hasCommit(root, base);
+  if (changed && !canCompare) {
+    console.log(`There is no ${base} here to compare with, so the whole suites run, as in CI.`);
+    names.push(...Object.keys(SUITES).filter((suite) => !names.includes(suite)));
+  }
 
   const groups = names
     .filter((name) => SUITES[name])
     .map((name) => ({ suite: SUITES[name], files: suiteFiles(SUITES[name]) }));
   groups.push(...groupBySuite(names.filter((name) => !SUITES[name])));
 
-  if (changed) {
-    const base = changed.split('=')[1] ?? 'origin/main';
+  if (canCompare) {
     const changedList = changedFiles(root, base);
     const { nearest, rest, total, skippedSlow } = selectChangedTests(
       changedList,

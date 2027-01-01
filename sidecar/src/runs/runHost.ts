@@ -2,18 +2,12 @@ import { EventEmitter, once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import type { z } from 'zod';
 import { errMsg } from '../errors.js';
-import { RunError, isNoSpaceError, noSpaceError } from './git.js';
-import {
-  applyProjectSnapshot,
-  fetchProjectBase,
-  type FetchProjectBaseResult,
-} from './projectCopy.js';
+import { RunError } from './git.js';
+import { applyProjectSnapshot, lastRunIn } from './projectCopy.js';
 import { RunFolders, isOver, runKey } from './runHostStore.js';
 import {
-  MAX_BUNDLE_BYTES,
   NO_RESULT,
   RUN_CALLS,
   fileSize,
@@ -27,19 +21,17 @@ import {
   type RunResult,
   type RunState,
 } from './runLink.js';
-import { TAIL_BYTES, endLeftover, runCommand } from './runWorker.js';
+import { endLeftover, runCommand } from './runWorker.js';
 
 const RUN_LIMIT_MS = 60 * 60_000;
-const FETCH_LIMIT_MS = 2 * 60_000;
-const PROBE_WAIT_MS = 20_000;
 const FOLLOW_WAIT_MS = 25_000;
 // With a tail and install errors of control characters, an answer stays under 256 KB.
 const SLICE_BYTES = 96 * 1024;
 const MAX_INSTALL_ERRORS = 5;
 const MAX_ERROR_CHARS = 1_500;
 const RESTARTED =
-  'DROIDEX on that PC restarted before the run finished. Run the command again if you still need it.';
-const OVER_LIMIT = 'That PC ended the run because it reached the time limit of one hour.';
+  'DROIDEX restarted before the run finished. Run the command again if you still need it.';
+const OVER_LIMIT = 'The run was ended because it reached the time limit of one hour.';
 
 export interface RunHost {
   readonly handlers: RunHandlers;
@@ -48,7 +40,6 @@ export interface RunHost {
   close(): Promise<void>;
 }
 
-type Probe = z.infer<typeof RUN_CALLS.probe.input>;
 type Queued = z.infer<typeof RUN_CALLS.start.input> & { key: string };
 
 const clip = (text: string) => text.slice(-MAX_ERROR_CHARS);
@@ -61,19 +52,11 @@ export function createRunHost(
   const folders = new RunFolders(runsDir);
   const inOrder = keyedQueue();
   const queue: Queued[] = [];
-  /** The project copies being brought up to date, for runs that have not started. */
-  const bases = new Map<string, Promise<FetchProjectBaseResult>>();
   const changes = new EventEmitter().setMaxListeners(0);
   const closing = new AbortController();
   let active: { key: string; abort: AbortController; done: Promise<void> } | undefined;
 
   const stateOf = (key: string): RunState => ({ status: folders.get(key)?.status ?? 'not found' });
-
-  const tidy = () => {
-    folders.prune().catch((error: unknown) => {
-      console.error('Old runs could not be deleted:', errMsg(error));
-    });
-  };
 
   /** Ends the commands that a crash of DROIDEX left running, since they use the project copies. */
   const recover = async () => {
@@ -82,28 +65,12 @@ export function createRunHost(
         await endLeftover(process).catch((error: unknown) => {
           console.error('A command left by a crash could not be ended:', errMsg(error));
         });
-      const output = folders.file(key, 'output.log');
-      const from = Math.max(0, (await fileSize(output)) - TAIL_BYTES);
-      const tail = (await readPart(output, from, TAIL_BYTES)).toString('utf8');
-      const result = { ...NO_RESULT, tail, error: RESTARTED };
+      const result = { ...NO_RESULT, error: RESTARTED };
       await folders.keep(key, { status: 'failed', savedAt: Date.now(), result });
     }
-    tidy();
   };
   /** No call is answered before this, so nothing starts next to a command of the last time. */
   const recovered = recover();
-
-  /** Brings the project copy up to date from GitHub, for at most two minutes. */
-  const fetchBase = async (project: Probe) => {
-    const tooLong = AbortSignal.timeout(FETCH_LIMIT_MS);
-    const signal = AbortSignal.any([closing.signal, tooLong]);
-    try {
-      return await fetchProjectBase({ copiesDir, ...project, signal });
-    } catch (error) {
-      if (!tooLong.aborted) throw error;
-      return await fetchProjectBase({ copiesDir, ...project, originUrl: undefined });
-    }
-  };
 
   const carryOut = async (run: Queued, abort: AbortController) => {
     const startedAt = Date.now();
@@ -127,7 +94,7 @@ export function createRunHost(
       );
       const cwd = join(copyDir, run.subpath);
       if (!existsSync(cwd))
-        throw new RunError('INVALID_INPUT', `There is no folder "${run.subpath}" in this project.`);
+        throw new RunError(`There is no folder "${run.subpath}" in this project.`);
       const done = await runCommand({
         cwd,
         command: run.command,
@@ -144,10 +111,7 @@ export function createRunHost(
       result = { ...done, installErrors: failedInstalls };
     } catch (error) {
       status = 'failed';
-      result = {
-        ...NO_RESULT,
-        error: clip(errMsg(isNoSpaceError(error) ? noSpaceError() : error)),
-      };
+      result = { ...NO_RESULT, error: clip(errMsg(error)) };
     } finally {
       clearTimeout(limit);
     }
@@ -185,7 +149,6 @@ export function createRunHost(
         // Saved also for a run that is unknown here: its start may still be on the way.
         const savedAt = Date.now();
         await folders.save(key, { status: 'stopped', savedAt, result: NO_RESULT });
-        bases.delete(key);
         changes.emit(key);
         await rm(folders.file(key, 'bundle'), { force: true });
       }
@@ -200,29 +163,19 @@ export function createRunHost(
     async (raw, signal, callerId) => {
       const input = parseRunCall(call.input, raw);
       await recovered;
-      try {
-        return await answer(runKey(callerId, input.runId), input, signal);
-      } catch (error) {
-        throw isNoSpaceError(error) ? noSpaceError() : error;
-      }
+      return answer(runKey(callerId, input.runId), input, signal);
     };
 
   return {
     handlers: {
-      'run.probe': handler(RUN_CALLS.probe, async (key, input) => {
-        const base = bases.get(key) ?? inOrder(input.projectId, () => fetchBase(input));
-        bases.set(key, base);
-        base.catch(() => bases.delete(key));
-        const ready = await Promise.race([base, delay(PROBE_WAIT_MS, undefined, { ref: false })]);
-        return ready ? { have: ready.have, lastRun: ready.lastRun } : {};
-      }),
+      'run.probe': handler(RUN_CALLS.probe, async (_key, { projectId }) => ({
+        lastRun: await lastRunIn(join(copiesDir, projectId)),
+      })),
       'run.chunk': handler(RUN_CALLS.chunk, (key, { offset, data }) =>
         inOrder(key, async () => {
           const bytes = Buffer.from(data, 'base64');
           const received = offset + bytes.length;
           if (folders.get(key)) return { received };
-          if (received > MAX_BUNDLE_BYTES)
-            throw new RunError('INVALID_INPUT', 'The project is too large to send.');
           const path = folders.file(key, 'bundle');
           const size = offset === 0 ? 0 : await fileSize(path);
           if (offset !== size) return { received: size };
@@ -232,18 +185,21 @@ export function createRunHost(
         }),
       ),
       'run.start': handler(RUN_CALLS.start, (key, input) =>
-        inOrder(key, async () => {
-          if (!folders.get(key)) {
-            const sent = await fileSize(folders.file(key, 'bundle'));
-            if (input.bundleBytes > 0 && sent !== input.bundleBytes) return stateOf(key);
-            await folders.save(key, { status: 'queued', savedAt: Date.now() });
-            bases.delete(key);
-            queue.push({ ...input, key });
-            startNext();
-            tidy();
-          }
-          return stateOf(key);
-        }),
+        inOrder('start', () =>
+          inOrder(key, async () => {
+            if (!folders.get(key)) {
+              const sent = await fileSize(folders.file(key, 'bundle'));
+              if (input.bundleBytes > 0 && sent !== input.bundleBytes) return stateOf(key);
+              await folders.save(key, { status: 'queued', savedAt: Date.now() });
+              queue.push({ ...input, key });
+              startNext();
+              folders.prune().catch((error: unknown) => {
+                console.error('Old runs could not be deleted:', errMsg(error));
+              });
+            }
+            return stateOf(key);
+          }),
+        ),
       ),
       'run.follow': handler(RUN_CALLS.follow, async (key, { offset, status: seen }, signal) => {
         const run = folders.get(key);
@@ -266,10 +222,10 @@ export function createRunHost(
 
     async endRunsOf(callerId) {
       await recovered;
-      // A run that is still being sent has only its base here. Its stop refuses a late start.
-      const keys = new Set([...folders.open().map(([key]) => key), ...bases.keys()]);
-      const own = [...keys].filter((key) => key.startsWith(runKey(callerId, '')));
-      await Promise.all(own.map(stop));
+      // After a start that is still being saved.
+      const open = await inOrder('start', () => Promise.resolve(folders.open()));
+      const own = open.filter(([key]) => key.startsWith(runKey(callerId, '')));
+      await Promise.all(own.map(([key]) => stop(key)));
     },
     async close() {
       closing.abort();

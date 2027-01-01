@@ -3,23 +3,8 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { readJson } from '../jsonFiles.js';
-import {
-  HEX_HASH,
-  RunError,
-  SAFE_BRANCH_REF,
-  assertHash,
-  execGit,
-  filterExistingCommits,
-  isNoSpaceError,
-  noSpaceError,
-} from './git.js';
+import { RUN_REF, RunError, execGit } from './git.js';
 import { runCommand } from './runWorker.js';
-import { sanitizeOriginUrl } from './snapshot.js';
-
-export interface FetchProjectBaseResult {
-  have: string[];
-  lastRun?: string;
-}
 
 export interface ApplyProjectSnapshotResult {
   copyDir: string;
@@ -37,88 +22,23 @@ const LOCK_COMMANDS: Record<string, string> = {
 const lockStamps = z.record(z.string());
 const INSTALL_TIMEOUT_MS = 10 * 60 * 1000;
 
-/** Lock every Git operation to this project copy so a damaged .git never reaches an outer repo. */
-function copyGitEnv(copyDir: string, env?: Record<string, string>): Record<string, string> {
-  return { ...env, GIT_DIR: join(copyDir, '.git'), GIT_WORK_TREE: copyDir };
-}
+/** Names the copy's own .git, so a damaged one never makes Git use a project around it. */
+const copyGitEnv = (copyDir: string) => ({
+  GIT_DIR: join(copyDir, '.git'),
+  GIT_WORK_TREE: copyDir,
+});
 
-function execCopyGit(
-  copyDir: string,
-  args: readonly string[],
-  options: {
-    env?: Record<string, string>;
-    timeoutMs?: number;
-    signal?: AbortSignal;
-  } = {},
-): Promise<string> {
-  return execGit(copyDir, args, { ...options, env: copyGitEnv(copyDir, options.env) });
-}
+const execCopyGit = (copyDir: string, args: readonly string[], signal?: AbortSignal) =>
+  execGit(copyDir, args, { env: copyGitEnv(copyDir), signal });
 
-async function ensureCopyRepo(copiesDir: string, projectId: string): Promise<string> {
-  const copyDir = join(copiesDir, assertHash(projectId, 'project id'));
-  await mkdir(copyDir, { recursive: true });
+/** The commit of the last run here. None in a new or damaged copy, which the next run makes anew. */
+export async function lastRunIn(copyDir: string): Promise<string | undefined> {
   try {
-    await execCopyGit(copyDir, ['init', '-q']);
-    await execCopyGit(copyDir, ['rev-list', '-1', '--all']);
     await execCopyGit(copyDir, ['ls-files', '--', '.droidex-check']);
-  } catch (err) {
-    if (isNoSpaceError(err)) throw err;
-    // Keep ignored files like node_modules and any user .env; replace only the broken .git directory.
-    await rm(join(copyDir, '.git'), { recursive: true, force: true });
-    await execCopyGit(copyDir, ['init', '-q']);
+    return (await execCopyGit(copyDir, ['rev-parse', '--verify', `${RUN_REF}^{commit}`])).trim();
+  } catch {
+    return undefined;
   }
-  return copyDir;
-}
-
-/** Without GitHub, the asking PC sends the whole project instead. */
-async function fetchRemote(
-  copyDir: string,
-  originUrl?: string,
-  upstreamRef?: string,
-  signal?: AbortSignal,
-): Promise<void> {
-  const safeUrl = originUrl ? sanitizeOriginUrl(originUrl) : undefined;
-  if (!safeUrl) return;
-  try {
-    // As one pack, so a fetch that is ended midway leaves no half commit behind.
-    const fetch = ['-c', 'fetch.unpackLimit=1', 'fetch', '-q', '--no-tags', '--', safeUrl];
-    await execCopyGit(copyDir, [...fetch, '+HEAD:refs/droidex/origin/HEAD'], { signal });
-    if (upstreamRef && SAFE_BRANCH_REF.test(upstreamRef) && !upstreamRef.includes('..')) {
-      await execCopyGit(copyDir, [...fetch, `+${upstreamRef}:refs/droidex/origin/upstream`], {
-        signal,
-      }).catch(() => undefined);
-    }
-  } catch (err) {
-    if (signal?.aborted || isNoSpaceError(err)) throw err;
-  }
-}
-
-/**
- * Fetch what the Git remote already has into this PC's project copy, then
- * return which of the asking PC's offered commits this copy already holds.
- */
-export async function fetchProjectBase(options: {
-  copiesDir: string;
-  projectId: string;
-  originUrl?: string;
-  upstreamRef?: string;
-  offer?: readonly string[];
-  signal?: AbortSignal;
-}): Promise<FetchProjectBaseResult> {
-  const copyDir = await ensureCopyRepo(options.copiesDir, options.projectId);
-  await fetchRemote(copyDir, options.originUrl, options.upstreamRef, options.signal);
-  const [lastRunRaw, offerHave] = await Promise.all([
-    execCopyGit(copyDir, ['rev-parse', '--verify', 'refs/droidex/run^{commit}']).then(
-      (s) => s.trim(),
-      () => '',
-    ),
-    options.offer?.length
-      ? filterExistingCommits(copyDir, options.offer, copyGitEnv(copyDir))
-      : Promise.resolve([]),
-  ]);
-  const lastRun = HEX_HASH.test(lastRunRaw) ? lastRunRaw : undefined;
-  const have = lastRun ? [...new Set([...offerHave, lastRun])] : offerHave;
-  return { have, lastRun };
 }
 
 /**
@@ -133,27 +53,34 @@ export async function applyProjectSnapshot(options: {
   bundlePath?: string;
   signal?: AbortSignal;
 }): Promise<ApplyProjectSnapshotResult> {
-  const commit = assertHash(options.commit, 'snapshot commit');
-  const copyDir = await ensureCopyRepo(options.copiesDir, options.projectId);
+  const { commit, signal } = options;
+  const copyDir = join(options.copiesDir, options.projectId);
+  if (!(await lastRunIn(copyDir))) {
+    // Only .git is made anew, which keeps node_modules and other ignored files.
+    await rm(join(copyDir, '.git'), { recursive: true, force: true });
+    await mkdir(copyDir, { recursive: true });
+    await execCopyGit(copyDir, ['init', '-q']);
+  }
+  // A hard kill leaves these behind.
+  for (const lock of ['index.lock', 'HEAD.lock', `${RUN_REF}.lock`])
+    await rm(join(copyDir, '.git', lock), { force: true });
   if (options.bundlePath) {
     await execCopyGit(
       copyDir,
-      ['fetch', '-q', '--no-tags', '--', options.bundlePath, '+refs/droidex/run:refs/droidex/run'],
-      { signal: options.signal },
+      ['fetch', '-q', '--no-tags', '--', options.bundlePath, `+${RUN_REF}:${RUN_REF}`],
+      signal,
     );
   }
   await execCopyGit(copyDir, ['rev-parse', '--verify', `${commit}^{commit}`]).catch(() => {
     throw new RunError(
-      'GIT_FAILED',
       'The project copy is missing the requested snapshot commit. Try running again.',
     );
   });
 
-  await rm(join(copyDir, '.git', 'index.lock'), { force: true });
-  await execCopyGit(copyDir, ['update-ref', 'refs/droidex/run', commit]);
+  await execCopyGit(copyDir, ['update-ref', RUN_REF, commit]);
   await execCopyGit(copyDir, ['checkout', '-q', '-f', '--detach', commit]);
   await execCopyGit(copyDir, ['clean', '-ffdq']);
-  return { copyDir, ...(await syncPackages(copyDir, options.signal)) };
+  return { copyDir, ...(await syncPackages(copyDir, signal)) };
 }
 
 async function installLockfile(
@@ -181,20 +108,18 @@ async function installLockfile(
     timeoutMs: INSTALL_TIMEOUT_MS,
     signal,
   });
-  if (result.stopped && signal?.aborted) return undefined;
   if (result.exitCode === 0) {
     stamps[relLock] = hash;
     await writeFile(stampPath, `${JSON.stringify(stamps, null, 2)}\n`);
     return undefined;
   }
-  if (isNoSpaceError(result.tail)) throw noSpaceError();
   const label = relDir === '.' ? 'project root' : relDir;
   const detail = result.tail.trim().split('\n').slice(-6).join('\n');
   return {
     dir: relDir,
     error: result.stopped
-      ? `Installing packages in ${label} timed out. Check the network and package manager on this PC.`
-      : `Package install failed in ${label} (exited ${String(result.exitCode ?? 'unknown')}).${detail ? `\n${detail}` : ''}`,
+      ? `Installing packages in ${label} timed out. Check the network and package manager on that PC.`
+      : `Package install on that PC failed in ${label} (exited ${String(result.exitCode ?? 'unknown')}).${detail ? `\n${detail}` : ''}`,
   };
 }
 
@@ -207,7 +132,7 @@ async function syncPackages(copyDir: string, signal?: AbortSignal) {
         !rel.split('/').includes('node_modules') &&
         Object.hasOwn(LOCK_COMMANDS, basename(rel)),
     )
-    .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
+    .sort((a, b) => a.split('/').length - b.split('/').length);
 
   const installErrors: { dir: string; error: string }[] = [];
   if (lockPaths.length === 0) return { installErrors };
@@ -221,7 +146,6 @@ async function syncPackages(copyDir: string, signal?: AbortSignal) {
   }
 
   for (const relLock of lockPaths) {
-    if (signal?.aborted) break;
     const installError = await installLockfile(copyDir, relLock, stamps, stampPath, signal);
     if (installError) installErrors.push(installError);
   }
