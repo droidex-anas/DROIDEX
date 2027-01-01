@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import {
@@ -57,8 +56,15 @@ function execCopyGit(
 
 async function ensureCopyRepo(copiesDir: string, projectId: string): Promise<string> {
   const copyDir = join(copiesDir, assertHash(projectId, 'project id'));
-  if (!existsSync(join(copyDir, '.git'))) {
-    await mkdir(copyDir, { recursive: true });
+  await mkdir(copyDir, { recursive: true });
+  try {
+    await execCopyGit(copyDir, ['init', '-q']);
+    await execCopyGit(copyDir, ['rev-list', '-1', '--all']);
+    await execCopyGit(copyDir, ['ls-files', '--', '.droidex-check']);
+  } catch (err) {
+    if (isNoSpaceError(err)) throw err;
+    // Keep ignored files like node_modules and any user .env; replace only the broken .git directory.
+    await rm(join(copyDir, '.git'), { recursive: true, force: true });
     await execCopyGit(copyDir, ['init', '-q']);
   }
   return copyDir;
@@ -73,15 +79,7 @@ async function fetchRemote(
   const safeUrl = originUrl ? sanitizeOriginUrl(originUrl) : undefined;
   if (!safeUrl) return undefined;
   try {
-    const userSsh =
-      Boolean(process.env.GIT_SSH_COMMAND) ||
-      Boolean(process.env.GIT_SSH) ||
-      Boolean(await execCopyGit(copyDir, ['config', '--get', 'core.sshCommand']).catch(() => ''));
-    const opts = {
-      env: userSsh ? undefined : { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes' },
-      timeoutMs: FETCH_TIMEOUT_MS,
-      signal,
-    };
+    const opts = { timeoutMs: FETCH_TIMEOUT_MS, signal };
     await execCopyGit(
       copyDir,
       ['fetch', '-q', '--no-tags', '--', safeUrl, '+HEAD:refs/droidex/origin/HEAD'],

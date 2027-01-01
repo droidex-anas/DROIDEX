@@ -22,6 +22,7 @@ export class RunError extends Error {
 export const HEX_HASH = /^[0-9a-f]{40,64}$/;
 export const SAFE_BRANCH_REF = /^refs\/heads\/[^\s~^:?*[\]\\]+$/;
 const MAX_GIT_BUFFER = 32 * 1024 * 1024;
+const GIT_KILL_GRACE_MS = 2_000;
 
 export function assertHash(value: string, label: string): string {
   if (!HEX_HASH.test(value)) throw new RunError('INVALID_INPUT', `Invalid ${label}.`);
@@ -39,15 +40,25 @@ export function isNoSpaceError(error: unknown): boolean {
 export const noSpaceError = () =>
   new RunError('NO_SPACE', 'There is no disk space left on this PC. Free up space and try again.');
 
-function signalGroup(pid: number | undefined): void {
+function signalGroup(pid: number | undefined, signal: 'SIGTERM' | 'SIGKILL'): void {
   if (pid === undefined) return;
   for (const target of [-pid, pid]) {
     try {
-      process.kill(target, 'SIGTERM');
+      process.kill(target, signal);
       return;
     } catch {
       // Try direct pid if process group already ended.
     }
+  }
+}
+
+function groupStillAlive(pid: number | undefined): boolean {
+  if (pid === undefined) return false;
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (err) {
+    return !(err instanceof Error && 'code' in err && err.code === 'ESRCH');
   }
 }
 
@@ -86,11 +97,15 @@ export function execGit(
     let stderrBytes = 0;
     let settled = false;
     let abortReason = '';
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    let pollTimer: ReturnType<typeof setInterval> | undefined;
 
     const finish = (err?: Error) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(killTimer);
+      clearInterval(pollTimer);
       options.signal?.removeEventListener('abort', onAbort);
       if (!err) {
         resolve(Buffer.concat(stdoutChunks).toString('utf8'));
@@ -105,8 +120,15 @@ export function execGit(
       );
     };
     const stopWith = (reason: string) => {
-      if (!abortReason) abortReason = reason;
-      signalGroup(child.pid);
+      if (abortReason) return;
+      abortReason = reason;
+      signalGroup(child.pid, 'SIGTERM');
+      killTimer = setTimeout(() => {
+        signalGroup(child.pid, 'SIGKILL');
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        finish(new Error(reason));
+      }, GIT_KILL_GRACE_MS);
     };
     const onAbort = () => {
       stopWith('The operation was aborted.');
@@ -130,6 +152,12 @@ export function execGit(
     });
     child.on('error', finish);
     child.on('close', (code, sig) => {
+      if (abortReason && groupStillAlive(child.pid)) {
+        pollTimer ??= setInterval(() => {
+          if (!groupStillAlive(child.pid)) finish(new Error(abortReason));
+        }, 50);
+        return;
+      }
       finish(
         code === 0 && !abortReason
           ? undefined

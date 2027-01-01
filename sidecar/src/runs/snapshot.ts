@@ -1,5 +1,5 @@
-import { existsSync, lstatSync } from 'node:fs';
-import { copyFile, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { copyFile, mkdtemp, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import {
@@ -81,79 +81,31 @@ function parseTreeEntries(raw: string): { mode: string; oid: string; path: strin
 }
 
 /**
- * Force every .env / .env.* entry in the temp index to match HEAD exactly
- * (same mode and blob, or absent if HEAD has none). Returns true if the user's
- * version differed from HEAD and was left out.
+ * Drop every .env / .env.* entry from the temp index and put HEAD's back so
+ * every .env* path in the snapshot matches HEAD exactly. Returns whether HEAD
+ * itself has a root .env file.
  */
 async function resetEnvToHead(repoRoot: string, env: Record<string, string>): Promise<boolean> {
   const [headRaw, indexRaw] = await Promise.all([
     execGit(repoRoot, ['ls-tree', '-r', '-z', 'HEAD']),
-    execGit(repoRoot, ['ls-files', '-s', '-z'], { env }),
+    execGit(repoRoot, ['ls-files', '-z'], { env }),
   ]);
-  const headEnv = new Map(
-    parseTreeEntries(headRaw)
-      .filter((e) => isEnvName(e.path))
-      .map((e) => [e.path, `${e.mode} ${e.oid}`]),
-  );
-  const indexEnv = new Map<string, string[]>();
-  for (const entry of indexRaw.split('\0')) {
-    const tab = entry.indexOf('\t');
-    if (tab === -1) continue;
-    const path = entry.slice(tab + 1);
-    if (!isEnvName(path)) continue;
-    const [mode, oid, stage] = entry.slice(0, tab).split(' ');
-    const list = indexEnv.get(path) ?? [];
-    list.push(`${mode} ${oid} ${stage}`);
-    indexEnv.set(path, list);
-  }
+  const indexEnv = [...new Set(indexRaw.split('\0').filter((p) => Boolean(p) && isEnvName(p)))];
+  const headEnv = parseTreeEntries(headRaw).filter((e) => isEnvName(e.path));
 
-  const toRemove: string[] = [...indexEnv.keys()].filter((p) => !headEnv.has(p));
-  const toRestore: [string, string][] = [];
-  const unchanged: string[] = [];
-  for (const [path, headSpec] of headEnv) {
-    const entries = indexEnv.get(path);
-    if (entries?.length === 1 && entries[0] === `${headSpec} 0`) {
-      unchanged.push(path);
-    } else {
-      if (entries) toRemove.push(path);
-      toRestore.push([path, headSpec]);
-    }
-  }
-  if (toRemove.length > 0) {
+  if (indexEnv.length > 0) {
     await execGit(repoRoot, ['update-index', '--force-remove', '-z', '--stdin'], {
       env,
-      input: nulList(toRemove),
+      input: nulList(indexEnv),
     });
   }
-  if (toRestore.length > 0) {
+  if (headEnv.length > 0) {
     await execGit(repoRoot, ['update-index', '-z', '--index-info'], {
       env,
-      input: Buffer.from(toRestore.map(([p, spec]) => `${spec}\t${p}\0`).join(''), 'utf8'),
+      input: Buffer.from(headEnv.map((e) => `${e.mode} ${e.oid}\t${e.path}\0`).join(''), 'utf8'),
     });
   }
-  if (toRemove.length > 0 || toRestore.length > 0) return true;
-  if (unchanged.length === 0) return false;
-
-  // Clear skip-worktree and assume-unchanged separately: update-index takes one mode per call.
-  const input = nulList(unchanged);
-  await execGit(repoRoot, ['update-index', '--no-skip-worktree', '-z', '--stdin'], { env, input });
-  await execGit(repoRoot, ['update-index', '--no-assume-unchanged', '-z', '--stdin'], {
-    env,
-    input,
-  });
-  const dirty = (
-    await execGit(repoRoot, ['diff', '--name-only', '-z', '--', ...unchanged], { env })
-  )
-    .split('\0')
-    .filter(Boolean);
-  return dirty.some((p) => {
-    try {
-      lstatSync(join(repoRoot, p));
-      return true;
-    } catch {
-      return false;
-    }
-  });
+  return headEnv.some((e) => e.path === '.env');
 }
 
 async function assertSupportedTree(
@@ -248,34 +200,36 @@ export async function createSnapshot(folder: string): Promise<ProjectSnapshot> {
     const tempIndex = join(tempDir, 'index');
     const env = { GIT_INDEX_FILE: tempIndex };
     const userIndex = resolve(repoRoot, indexRel);
-    if (existsSync(userIndex)) await copyFile(userIndex, tempIndex);
-    else await execGit(repoRoot, ['read-tree', 'HEAD'], { env });
+    if (existsSync(userIndex)) {
+      const idxStat = await stat(userIndex, { bigint: true });
+      await copyFile(userIndex, tempIndex);
+      // Floor to whole seconds so the copy is never newer than the real index (racy-git).
+      await utimes(
+        tempIndex,
+        Number(idxStat.atimeNs / 1_000_000_000n),
+        Number(idxStat.mtimeNs / 1_000_000_000n),
+      );
+    } else {
+      await execGit(repoRoot, ['read-tree', 'HEAD'], { env });
+    }
     await execGit(repoRoot, ['add', '-u'], { env });
 
     const others = (
       await execGit(repoRoot, ['ls-files', '--others', '--exclude-standard', '-z'], { env })
     )
       .split('\0')
-      .filter(Boolean);
+      .filter((p) => Boolean(p) && !p.endsWith('/'));
     const untracked = others.filter((p) => !isEnvName(p));
     let skippedEnv = untracked.length < others.length;
     if (untracked.length > 0) {
-      await execGit(repoRoot, ['add', '--pathspec-from-file=-', '--pathspec-file-nul'], {
-        env,
-        input: nulList(untracked),
-      });
+      await execGit(
+        repoRoot,
+        ['add', '--sparse', '--pathspec-from-file=-', '--pathspec-file-nul'],
+        { env, input: nulList(untracked) },
+      );
     }
-    if (await resetEnvToHead(repoRoot, env)) skippedEnv = true;
-    if (!skippedEnv) {
-      const ignored = (
-        await execGit(
-          repoRoot,
-          ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'],
-          { env },
-        )
-      ).split('\0');
-      skippedEnv = ignored.some((p) => Boolean(p) && !p.endsWith('/') && isEnvName(p));
-    }
+    const headHasEnv = await resetEnvToHead(repoRoot, env);
+    if (!skippedEnv && existsSync(join(repoRoot, '.env')) && !headHasEnv) skippedEnv = true;
 
     const [tree, headTree, recent, upstreamTip, originHead] = await Promise.all([
       execGit(repoRoot, ['write-tree'], { env }).then((s) => s.trim()),
