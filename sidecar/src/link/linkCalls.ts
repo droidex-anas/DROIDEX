@@ -1,12 +1,7 @@
 import { z } from 'zod';
 import { signedListSchema } from '@droidex/protocol/wire';
 import type { LinkAnswer, LinkCall, PcKind } from '@droidex/protocol/wire';
-import type { ListedPc, PcList } from './pcList.js';
-
-interface CallContext {
-  from: ListedPc;
-  list: PcList;
-}
+import type { PcList } from './pcList.js';
 
 interface LinkCallEntry<Input extends z.ZodTypeAny, Output extends z.ZodTypeAny> {
   /** The kinds of PC that may use it. */
@@ -15,7 +10,7 @@ interface LinkCallEntry<Input extends z.ZodTypeAny, Output extends z.ZodTypeAny>
   needsControl: boolean;
   input: Input;
   output: Output;
-  run: (context: CallContext, input: z.output<Input>) => Promise<z.input<Output>>;
+  run: (list: PcList, input: z.output<Input>) => Promise<z.input<Output>>;
 }
 
 // Lets TypeScript check each `run` against the input and output beside it.
@@ -38,7 +33,7 @@ export const LINK_CALLS = {
     needsControl: false,
     input: signedListSchema,
     output: z.null(),
-    run: async ({ list }, input) => {
+    run: async (list, input) => {
       await list.merge(input);
       return null;
     },
@@ -102,7 +97,7 @@ export class CallDesk {
     if (this.running >= MAX_RUNNING)
       return refuse(`${this.ownName} is busy. Try again in a moment.`);
 
-    const started: Started = { answer: this.run(from, call, call.method), finishedAt: null };
+    const started: Started = { answer: this.run(call, call.method), finishedAt: null };
     this.calls.set(key, started);
     this.running++;
     void started.answer.then(() => {
@@ -112,9 +107,9 @@ export class CallDesk {
     return started.answer;
   }
 
-  private async run(from: ListedPc, call: LinkCall, method: LinkMethod): Promise<LinkAnswer> {
+  private async run(call: LinkCall, method: LinkMethod): Promise<LinkAnswer> {
     try {
-      const value = await runCall(method, { from, list: this.list }, call.input);
+      const value = await runCall(method, this.list, call.input);
       return { type: 'answer', id: call.id, ok: true, value };
     } catch (cause) {
       return { type: 'answer', id: call.id, ok: false, error: this.explain(cause) };
@@ -141,7 +136,7 @@ function isLinkMethod(method: string): method is LinkMethod {
 
 // The table pairs each input with its own `run`, which one method name over the
 // whole table no longer shows. Parsing the input first keeps the pair true.
-function runCall(method: LinkMethod, context: CallContext, input: unknown): Promise<unknown> {
+function runCall(method: LinkMethod, list: PcList, input: unknown): Promise<unknown> {
   const { input: schema, run } = LINK_CALLS[method] as LinkCallEntry<z.ZodTypeAny, z.ZodTypeAny>;
-  return run(context, schema.parse(input));
+  return run(list, schema.parse(input));
 }

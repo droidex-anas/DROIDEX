@@ -11,6 +11,7 @@ export const pcIdSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 
 const signatureSchema = z.string().regex(/^[A-Za-z0-9_-]{86}$/);
 const keyPartSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+/** Strict, so that a private key can never pass as a public one. */
 export const pcKeySchema = z
   .object({ kty: z.literal('EC'), crv: z.literal('P-256'), x: keyPartSchema, y: keyPartSchema })
   .strict();
@@ -24,115 +25,98 @@ const nameSchema = z
 /** The name a PC gives itself. */
 export const pcNameSchema = nameSchema.max(40);
 
-export const addedPcSchema = z
-  .object({
-    key: pcKeySchema,
-    // Room for the number that tells two PCs with one name apart.
-    name: nameSchema.max(50),
-    kind: pcKindSchema,
-    addedAt: z.number().int(),
-    addedBy: pcIdSchema,
-    signature: signatureSchema,
-  })
-  .strict();
+export const addedPcSchema = z.object({
+  key: pcKeySchema,
+  // Room for the number that tells two PCs with one name apart.
+  name: nameSchema.max(50),
+  kind: pcKindSchema,
+  addedAt: z.number().int(),
+  addedBy: pcIdSchema,
+  /** Set when `addedBy` vouches for this PC only because it removed that one. */
+  removerOf: pcIdSchema.optional(),
+  signature: signatureSchema,
+});
 export type AddedPc = z.infer<typeof addedPcSchema>;
 
-export const removedPcSchema = z
-  .object({
-    id: pcIdSchema,
-    removedAt: z.number().int(),
-    removedBy: pcIdSchema,
-    signature: signatureSchema,
-  })
-  .strict();
+export const removedPcSchema = z.object({
+  id: pcIdSchema,
+  removedAt: z.number().int(),
+  removedBy: pcIdSchema,
+  signature: signatureSchema,
+});
 export type RemovedPc = z.infer<typeof removedPcSchema>;
 
-export const signedListSchema = z
-  .object({ added: z.array(addedPcSchema).max(200), removed: z.array(removedPcSchema).max(2000) })
-  .strict();
+export const signedListSchema = z.object({
+  added: z.array(addedPcSchema).max(200),
+  removed: z.array(removedPcSchema).max(2000),
+});
 export type SignedList = z.infer<typeof signedListSchema>;
 
 /** New each time DROIDEX starts on a PC, so a caller notices that it restarted. */
 const startIdSchema = z.string().uuid();
 
 /** The first message on a link. The signature covers this one connection. */
-export const linkHelloSchema = z
-  .object({
-    type: z.literal('hello'),
-    key: pcKeySchema,
-    name: pcNameSchema,
-    signature: signatureSchema,
-    startId: startIdSchema,
-    /** The secret of a join link, from a PC that is not on the list yet. */
-    join: z.string().max(100).optional(),
-  })
-  .strict();
+export const linkHelloSchema = z.object({
+  type: z.literal('hello'),
+  key: pcKeySchema,
+  name: pcNameSchema,
+  signature: signatureSchema,
+  startId: startIdSchema,
+  /** The secret of a join link, from a PC that is not on the list yet. */
+  join: z.string().max(100).optional(),
+});
 export type LinkHello = z.infer<typeof linkHelloSchema>;
 
-const refusedSchema = z
-  .object({
-    type: z.literal('refused'),
-    reason: z.string().max(500),
-    /** The signed entry that removed the PC being refused. */
-    removal: removedPcSchema.optional(),
-  })
-  .strict();
+const refusedSchema = z.object({
+  type: z.literal('refused'),
+  reason: z.string().max(500),
+  /** The signed entry that removed the PC being refused. */
+  removal: removedPcSchema.optional(),
+});
 export type LinkRefused = z.infer<typeof refusedSchema>;
 
-/** What a PC answers to a hello. `kind` is what the caller is on its list. */
+const welcomeSchema = z.object({
+  type: z.literal('welcome'),
+  name: pcNameSchema,
+  /** What the calling PC is on the other one's list. */
+  kind: pcKindSchema,
+  startId: startIdSchema,
+});
+export type LinkWelcome = z.infer<typeof welcomeSchema>;
+
+/** What a PC answers to a hello. `waiting` means that its user is asked first. */
 export const linkGreetingSchema = z.discriminatedUnion('type', [
-  z
-    .object({
-      type: z.literal('welcome'),
-      name: pcNameSchema,
-      kind: pcKindSchema,
-      startId: startIdSchema,
-    })
-    .strict(),
-  z.object({ type: z.literal('waiting') }).strict(),
+  welcomeSchema,
+  z.object({ type: z.literal('waiting') }),
   refusedSchema,
 ]);
 export type LinkGreeting = z.infer<typeof linkGreetingSchema>;
-export type LinkWelcome = Extract<LinkGreeting, { type: 'welcome' }>;
 
-const linkCallSchema = z
-  .object({
-    type: z.literal('call'),
-    id: z.string().uuid(),
-    method: z.string().max(100),
-    input: z.unknown(),
-    /** The start of the answering PC that this call was first meant for. */
-    startId: startIdSchema,
-    /** How long ago the call was first sent, in ms. */
-    age: z.number().nonnegative(),
-  })
-  .strict();
-export type LinkCall = z.infer<typeof linkCallSchema>;
+const callSchema = z.object({
+  type: z.literal('call'),
+  id: z.string().uuid(),
+  method: z.string().max(100),
+  input: z.unknown(),
+  /** The start of the answering PC that this call was first meant for. */
+  startId: startIdSchema,
+  /** How long ago the call was first sent, in ms. */
+  age: z.number().nonnegative(),
+});
+export type LinkCall = z.infer<typeof callSchema>;
 
-const linkAnswerSchema = z.discriminatedUnion('ok', [
-  z
-    .object({
-      type: z.literal('answer'),
-      id: z.string().uuid(),
-      ok: z.literal(true),
-      value: z.unknown(),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('answer'),
-      id: z.string().uuid(),
-      ok: z.literal(false),
-      error: z.string().max(2000),
-    })
-    .strict(),
+const answerSchema = z.object({ type: z.literal('answer'), id: z.string().uuid() });
+const answerSchemas = z.discriminatedUnion('ok', [
+  answerSchema.extend({ ok: z.literal(true), value: z.unknown() }),
+  answerSchema.extend({ ok: z.literal(false), error: z.string().max(2000) }),
 ]);
-export type LinkAnswer = z.infer<typeof linkAnswerSchema>;
+export type LinkAnswer = z.infer<typeof answerSchemas>;
 
 /** What either side may send on an open link. */
-export const linkMessageSchema = z.union([linkCallSchema, linkAnswerSchema, refusedSchema]);
+export const linkMessageSchema = z.union([callSchema, answerSchemas, refusedSchema]);
 
 /** A piece of a big message, so that small ones can go in between. */
-export const linkPartSchema = z
-  .object({ type: z.literal('part'), text: z.string(), last: z.boolean() })
-  .strict();
+export const linkPartSchema = z.object({
+  type: z.literal('part'),
+  text: z.string(),
+  last: z.boolean(),
+});

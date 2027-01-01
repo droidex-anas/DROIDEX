@@ -1,9 +1,12 @@
 // Goes through everything a link must do and refuse, with its own copies.
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { z } from 'zod';
 import { signIdentity } from '../../../../packages/remote/src/index.js';
 import { REMOTE_DESKTOP_METHODS } from '../../../../packages/remote/src/application.js';
 import { dialPc } from '../dialPc.js';
 import { readJoinLink } from '../joinLink.js';
-import { LinkStore } from '../linkStore.js';
+import { LinkStore, type LinkStorage } from '../linkStore.js';
 import { MyPcs } from '../myPcs.js';
 import { PcLink } from '../pcLink.js';
 import { LinkBudget } from '../sealedPipe.js';
@@ -70,6 +73,11 @@ async function goThrough(steps: Steps, folder: string, relayUrl: string): Promis
   await refused('the same link does not work twice', ['linux', 'join', workerLink], 'already used');
   await refused('a worker can’t add PCs', ['vm', 'invite', 'worker'], 'is a worker');
 
+  steps.report(
+    'only its user can read vm’s key, which is in no other file',
+    keyIsSafe(folder, 'vm'),
+  );
+
   const computerLink = await works('mac makes a link for a computer', [
     'mac',
     'invite',
@@ -129,19 +137,12 @@ interface Modified {
 /** What someone could try who changed DROIDEX on their PC. */
 async function tryModified(steps: Steps, { relayUrl, link, run }: Modified): Promise<void> {
   const mac = { id: readJoinLink(link).id, name: 'mac' };
-  let saved = '';
-  const storage = {
-    load: () => Promise.resolve(saved || null),
-    save: (text: string) => {
-      saved = text;
-      return Promise.resolve();
-    },
-  };
-  const nothing = { load: () => Promise.resolve(null), save: () => Promise.resolve() };
-  const stranger = await dialAs(await LinkStore.open(nothing), relayUrl, mac).catch(messageOf);
+  const nobody = await LinkStore.open(memory());
+  const stranger = await dialAs(nobody, relayUrl, mac).catch(messageOf);
   steps.report('a stranger who knows mac’s address is refused', typeof stranger === 'string');
 
-  const other = await MyPcs.open({ relayUrl, name: 'other', ...storage });
+  const storage = memory();
+  const other = await MyPcs.open({ relayUrl, name: 'other' }, storage);
   try {
     await other.join(link, () => void run('mac', 'allow', 'other'));
   } finally {
@@ -192,6 +193,30 @@ async function tryModified(steps: Steps, { relayUrl, link, run }: Modified): Pro
   );
 }
 
+function keyIsSafe(folder: string, name: string): boolean {
+  const keyFile = join(folder, `${name}.key`);
+  const { d } = z.object({ d: z.string() }).parse(JSON.parse(readFileSync(keyFile, 'utf8')));
+  const isPrivate = (path: string) => (statSync(path).mode & 0o077) === 0;
+  const others = readdirSync(folder).filter((file) => /\.(json|log)$/.test(file));
+  return (
+    isPrivate(folder) &&
+    isPrivate(keyFile) &&
+    others.every((file) => !readFileSync(join(folder, file), 'utf8').includes(d))
+  );
+}
+
+function memory(): LinkStorage {
+  const saved = new Map<string, string>();
+  const load = (name: string) => () => Promise.resolve(saved.get(name) ?? null);
+  const save = (name: string) => (text: string) => Promise.resolve(void saved.set(name, text));
+  return {
+    loadKey: load('key'),
+    saveKey: save('key'),
+    loadList: load('list'),
+    saveList: save('list'),
+  };
+}
+
 async function dialAs(
   store: LinkStore,
   relayUrl: string,
@@ -209,7 +234,7 @@ async function dialAs(
       return { type: 'hello', key, name: 'other', signature, startId };
     },
   });
-  return new PcLink(to.id, welcome.startId, false, pipe, {
+  return new PcLink(to.id, welcome.startId, pipe, {
     answer: ({ id }) => Promise.resolve({ type: 'answer', id, ok: true, value: null }),
     refused: () => undefined,
   });

@@ -19,7 +19,12 @@ async function addPc(list: PcList, name: string, kind: 'computer' | 'worker') {
 }
 
 test('only a listed computer may use a call, and nothing outside the table exists', async () => {
-  const store = await LinkStore.open({ load: async () => null, save: async () => undefined });
+  const store = await LinkStore.open({
+    loadKey: async () => null,
+    saveKey: async () => undefined,
+    loadList: async () => null,
+    saveList: async () => undefined,
+  });
   const list = new PcList(store);
   const desk = new CallDesk(list, 'mac');
   const computer = await addPc(list, 'linux', 'computer');

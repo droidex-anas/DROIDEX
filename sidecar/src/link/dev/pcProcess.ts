@@ -10,17 +10,22 @@ import type { ListedPc } from '../pcList.js';
 import { messageOf } from './copies.js';
 
 const [name = '', port = '', folder = ''] = process.argv.slice(2);
-const file = join(folder, `${name}.json`);
-const pcs = await MyPcs.open({
-  name,
-  relayUrl: `ws://127.0.0.1:${port}`,
-  load: () =>
-    readFile(file, 'utf8').catch((error: unknown) => {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
-      throw error;
-    }),
-  save: (text) => writeFileAtomically(file, text),
-});
+const load = (file: string) =>
+  readFile(join(folder, file), 'utf8').catch((error: unknown) => {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
+    throw error;
+  });
+// Files only this user can read, in a folder only this user can open.
+const save = (file: string, text: string) => writeFileAtomically(join(folder, file), text);
+const pcs = await MyPcs.open(
+  { name, relayUrl: `ws://127.0.0.1:${port}` },
+  {
+    loadKey: () => load(`${name}.key`),
+    saveKey: (secret) => save(`${name}.key`, secret),
+    loadList: () => load(`${name}.json`),
+    saveList: (text) => save(`${name}.json`, text),
+  },
+);
 /** What became of a join that waits for Allow. */
 let joining = '';
 
@@ -50,6 +55,10 @@ const commands: Partial<Record<string, (argument: string) => Promise<string> | s
         ? ` It had added ${kept.join(', ')}, which stays. Remove what you don’t know.`
         : '';
     return `${target} is removed and can’t come back with its old key.${stay}${learnLater(untold)}`;
+  },
+  leave: async () => {
+    await pcs.leave();
+    return `${name} forgot every PC and has a new key. Remove it on the others too.`;
   },
   control: async (words) => {
     const [, target = '', value] = /^(.*) (on|off)$/.exec(words) ?? [];

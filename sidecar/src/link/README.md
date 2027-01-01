@@ -20,6 +20,19 @@ relay that Remote uses, which can't read it. No PC is in the middle.
    gets the first answer. If the other PC restarted meanwhile, the call is refused.
 6. After five quiet minutes the link closes. The next call opens a new one.
 
+## The key
+
+Whoever reads a PC's private key can act as that PC. So it is kept apart from the list
+and settings, and `LinkStorage` has its own calls for it. The caller guarantees:
+
+- On a computer, `saveKey` and `loadKey` use the system keychain, as
+  `electron/remoteAccess.cjs` does, and throw while it is locked.
+- On a worker, it is a file with mode 0600 in a folder with mode 0700, written to a
+  temporary file and renamed.
+
+`loadKey` returns null only when no key was ever saved: null makes a new key, and then
+the old list no longer counts. The key is never part of an error, a log or the list.
+
 ## What it never does
 
 - Give a linked PC any of Remote's desktop calls.
@@ -32,7 +45,7 @@ relay that Remote uses, which can't read it. No PC is in the middle.
 | File | Owns |
 | --- | --- |
 | `myPcs.ts` | This PC and its links. Start here |
-| `linkStore.ts` | The key and everything saved, through the caller's `load` and `save` |
+| `linkStore.ts` | The key and everything saved, through the caller's `LinkStorage` |
 | `pcList.ts` | The signed list: add, remove, merge, who may control this PC |
 | `joinLink.ts` | One-time links and who waits for Allow |
 | `linkCalls.ts` | The table of calls, and that none runs twice |

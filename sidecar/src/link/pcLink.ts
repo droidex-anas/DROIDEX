@@ -1,5 +1,5 @@
 import { linkMessageSchema } from '@droidex/protocol/wire';
-import type { LinkAnswer, LinkCall, LinkRefused, LinkWelcome } from '@droidex/protocol/wire';
+import type { LinkAnswer, LinkCall, LinkRefused } from '@droidex/protocol/wire';
 import { PipeClosed, type SealedPipe } from './sealedPipe.js';
 
 const QUIET_MS = 5 * 60_000;
@@ -18,9 +18,7 @@ export class PcLink {
   constructor(
     readonly pcId: string,
     /** Which start of DROIDEX on the other PC this link leads to. */
-    readonly startId: LinkWelcome['startId'],
-    /** Whether the other PC opened it. */
-    readonly incoming: boolean,
+    readonly startId: string,
     private readonly pipe: SealedPipe,
     private readonly owner: {
       answer: (call: LinkCall) => Promise<LinkAnswer>;
@@ -34,7 +32,9 @@ export class PcLink {
         this.receive(message);
       },
       () => {
-        this.ended();
+        clearTimeout(this.quiet);
+        for (const call of this.waiting.values()) call.reject(new PipeClosed());
+        this.waiting.clear();
       },
     );
   }
@@ -80,34 +80,22 @@ export class PcLink {
     this.answering++;
     const answer = await this.owner.answer(call);
     this.answering--;
-    this.stayOpen();
     if (this.closed) return;
+    this.stayOpen();
     try {
       this.pipe.send(answer);
     } catch {
-      this.pipe.send({
-        type: 'answer',
-        id: call.id,
-        ok: false,
-        error: 'It was done, but the answer is over the limit of 1 MB.',
-      } satisfies LinkAnswer);
+      const error = 'It was done, but the answer is over the limit of 1 MB.';
+      this.pipe.send({ type: 'answer', id: call.id, ok: false, error } satisfies LinkAnswer);
     }
   }
 
   /** Starts the five quiet minutes again, after which the link closes. */
   private stayOpen(): void {
     clearTimeout(this.quiet);
-    if (this.closed) return;
     this.quiet = setTimeout(() => {
       if (this.waiting.size > 0 || this.answering > 0) this.stayOpen();
       else this.close();
-    }, QUIET_MS);
-    this.quiet.unref();
-  }
-
-  private ended(): void {
-    clearTimeout(this.quiet);
-    for (const call of this.waiting.values()) call.reject(new PipeClosed());
-    this.waiting.clear();
+    }, QUIET_MS).unref();
   }
 }

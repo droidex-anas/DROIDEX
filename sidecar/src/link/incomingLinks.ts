@@ -1,3 +1,4 @@
+import { EventEmitter, once } from 'node:events';
 import { linkHelloSchema } from '@droidex/protocol/wire';
 import type { LinkHello } from '@droidex/protocol/wire';
 import {
@@ -6,11 +7,13 @@ import {
   finishHostHello,
   verifyIdentity,
   type HostHandshake,
-  type Identity,
 } from '../../../packages/remote/src/index.js';
-import type { RelayConnection } from '../remote/relayConnection.js';
+import { claimHandle, RelayConnection } from '../remote/relayConnection.js';
+import { noRelay } from './dialPc.js';
+import { pcAddress, type LinkStore } from './linkStore.js';
 import { SealedPipe, type LinkBudget } from './sealedPipe.js';
 
+const CONNECT_MS = 10_000;
 const PROVE_MS = 30_000;
 
 /** A PC that proved it owns the key with this fingerprint. Nothing else is decided yet. */
@@ -28,41 +31,80 @@ interface Caller {
   deadline: ReturnType<typeof setTimeout>;
 }
 
-/** The sockets other PCs opened to this PC's address. */
+interface Options {
+  relayUrl: string;
+  budget: LinkBudget;
+  admit: (caller: ProvenCaller) => Promise<void>;
+  onConnected: () => void;
+}
+
+/** This PC's own address at the relay, and the PCs that dial it. */
 export class IncomingLinks {
   private readonly callers = new Map<string, Caller>();
+  private readonly events = new EventEmitter();
+  private readonly relay: RelayConnection;
+  private connected = false;
 
   constructor(
-    private readonly options: {
-      self: () => { identity: Identity; address: string };
-      send: RelayConnection['send'];
-      budget: LinkBudget;
-      admit: (caller: ProvenCaller) => Promise<void>;
-    },
-  ) {}
+    private readonly store: LinkStore,
+    private readonly options: Options,
+  ) {
+    this.relay = new RelayConnection(() => {
+      const { identity } = store;
+      return { origin: options.relayUrl, handle: pcAddress(identity.id), identity };
+    }, this);
+  }
+
+  start(): void {
+    this.relay.start();
+  }
+  stop(): void {
+    this.relay.stop();
+  }
+
+  /** Claims the address if it isn't yet, and returns once other PCs can dial it. */
+  async goOnline(): Promise<void> {
+    if (!this.store.state.claimed) {
+      const { identity } = this.store;
+      await claimHandle(this.options.relayUrl, pcAddress(identity.id), identity);
+      await this.store.change((draft) => {
+        draft.claimed = true;
+      });
+    }
+    this.relay.start();
+    if (this.connected) return;
+    await once(this.events, 'connected', { signal: AbortSignal.timeout(CONNECT_MS) }).catch(() => {
+      throw noRelay();
+    });
+  }
+
+  // From here on, what RelayConnection reports.
+
+  status(status: string): void {
+    this.connected = status === 'connected';
+    if (!this.connected) return;
+    this.events.emit('connected');
+    this.options.onConnected();
+  }
 
   async open(peerId: string, isCurrent: () => boolean): Promise<void> {
-    const { identity, address } = this.options.self();
-    const handshake = await createHostHello(address, identity);
+    const { identity } = this.store;
+    const handshake = await createHostHello(pcAddress(identity.id), identity);
     if (!isCurrent()) return;
     const deadline = setTimeout(() => {
       this.cut(peerId);
     }, PROVE_MS);
     this.callers.set(peerId, { handshake, deadline });
-    this.forward(peerId, handshake.hello);
+    this.relay.send({ type: 'forward', peerId, payload: handshake.hello });
   }
 
-  receive(peerId: string, payload: unknown): void {
+  payload(peerId: string, payload: unknown): void {
     const caller = this.callers.get(peerId);
     if (!caller) return;
     if (caller.pipe) {
-      // A failed handshake is handled where it began.
-      caller.pipe.then(
-        (pipe) => {
-          pipe.receive(payload);
-        },
-        () => undefined,
-      );
+      withPipe(caller, (pipe) => {
+        pipe.receive(payload);
+      });
       return;
     }
     caller.pipe = this.seal(peerId, caller.handshake, payload);
@@ -73,31 +115,24 @@ export class IncomingLinks {
       });
   }
 
-  gone(peerId: string): void {
+  close(peerId: string): void {
     const caller = this.callers.get(peerId);
     if (!caller) return;
     this.callers.delete(peerId);
     clearTimeout(caller.deadline);
-    caller.pipe?.then(
-      (pipe) => {
-        pipe.lineEnded();
-      },
-      () => undefined,
-    );
+    withPipe(caller, (pipe) => {
+      pipe.lineEnded();
+    });
   }
 
-  allGone(): void {
-    for (const peerId of [...this.callers.keys()]) this.gone(peerId);
+  disconnected(): void {
+    for (const peerId of [...this.callers.keys()]) this.close(peerId);
   }
 
   private cut(peerId: string): void {
     if (!this.callers.has(peerId)) return;
-    this.gone(peerId);
-    this.options.send({ type: 'disconnect-peer', peerId });
-  }
-
-  private forward(peerId: string, payload: unknown): void {
-    if (this.callers.has(peerId)) this.options.send({ type: 'forward', peerId, payload });
+    this.close(peerId);
+    this.relay.send({ type: 'disconnect-peer', peerId });
   }
 
   private async seal(
@@ -105,19 +140,15 @@ export class IncomingLinks {
     handshake: HostHandshake,
     clientHello: unknown,
   ): Promise<SealedPipe> {
-    const channel = await finishHostHello(this.options.self().address, handshake, clientHello);
-    return new SealedPipe(
-      channel,
-      {
-        write: (payload) => {
-          this.forward(peerId, payload);
-        },
-        close: () => {
-          this.cut(peerId);
-        },
-      },
-      this.options.budget,
-    );
+    const address = pcAddress(this.store.identity.id);
+    const channel = await finishHostHello(address, handshake, clientHello);
+    const write = (payload: unknown) => {
+      if (this.callers.has(peerId)) this.relay.send({ type: 'forward', peerId, payload });
+    };
+    const close = () => {
+      this.cut(peerId);
+    };
+    return new SealedPipe(channel, { write, close }, this.options.budget);
   }
 
   private async prove(peerId: string, caller: Caller, pipe: SealedPipe): Promise<void> {
@@ -125,13 +156,14 @@ export class IncomingLinks {
     if (!(await verifyIdentity(hello.key, pipe.helloProof, hello.signature)))
       throw new Error('The signature is wrong');
     clearTimeout(caller.deadline);
-    await this.options.admit({
-      id: await fingerprint(hello.key),
-      hello,
-      pipe,
-      letThrough: () => {
-        this.options.send({ type: 'authorize-peer', peerId });
-      },
-    });
+    const letThrough = () => {
+      this.relay.send({ type: 'authorize-peer', peerId });
+    };
+    await this.options.admit({ id: await fingerprint(hello.key), hello, pipe, letThrough });
   }
+}
+
+/** A handshake that failed is dealt with where it began. */
+function withPipe({ pipe }: Caller, use: (pipe: SealedPipe) => void): void {
+  pipe?.then(use, () => undefined);
 }

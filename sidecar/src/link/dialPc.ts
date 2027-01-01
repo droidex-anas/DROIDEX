@@ -8,7 +8,7 @@ import {
 } from '../../../packages/remote/src/index.js';
 import { rawText } from '../remote/relayConnection.js';
 import { Refused } from './joinLink.js';
-import { pcAddress } from './pcAddress.js';
+import { pcAddress } from './linkStore.js';
 import { PipeClosed, SealedPipe, type LinkBudget } from './sealedPipe.js';
 
 const ANSWER_MS = 10_000;
@@ -26,18 +26,21 @@ interface Dial {
   relayUrl: string;
   to: { id: string; name: string };
   budget: LinkBudget;
-  /** Makes the hello, signed for this one connection. */
-  hello: (proof: string) => Promise<LinkHello>;
   /** Gives up, also while the other PC's user decides. */
   signal: AbortSignal;
+  /** Makes the hello, signed for this one connection. */
+  hello: (proof: string) => Promise<LinkHello>;
   /** The other PC asks its user first. */
   onWaiting?: () => void;
 }
 
+interface Dialled {
+  pipe: SealedPipe;
+  key: AddedPc['key'];
+}
+
 /** Opens a sealed pipe to the PC with this fingerprint and waits until it lets this one in. */
-export async function dialPc(
-  dial: Dial,
-): Promise<{ pipe: SealedPipe; key: AddedPc['key']; welcome: LinkWelcome }> {
+export async function dialPc(dial: Dial): Promise<Dialled & { welcome: LinkWelcome }> {
   const { pipe, key } = await openPipe(dial);
   // The handshake proved the other side's key, so it may send more than a greeting.
   pipe.trust();
@@ -48,7 +51,9 @@ export async function dialPc(
   dial.signal.addEventListener('abort', giveUp);
   let waiting = false;
   try {
-    pipe.send(await dial.hello(pipe.helloProof));
+    const hello = await dial.hello(pipe.helloProof);
+    dial.signal.throwIfAborted();
+    pipe.send(hello);
     for (;;) {
       const greeting = linkGreetingSchema.parse(await pipe.next());
       clearTimeout(deadline);
@@ -66,11 +71,7 @@ export async function dialPc(
   }
 }
 
-function openPipe({
-  relayUrl,
-  to,
-  budget,
-}: Dial): Promise<{ pipe: SealedPipe; key: AddedPc['key'] }> {
+function openPipe({ relayUrl, to, budget }: Dial): Promise<Dialled> {
   return new Promise((resolve, reject) => {
     const address = pcAddress(to.id);
     const url = new URL(relayUrl);
@@ -78,64 +79,55 @@ function openPipe({
     const socket = new WebSocket(url, { maxPayload: MAX_RELAY_FRAME_BYTES });
     let pipe: SealedPipe | undefined;
     let greeted = false;
-    let silent = false;
     let problem: Error = noRelay();
-    const give = (error: Error) => {
+    const giveUp = (error = problem) => {
       problem = error;
       socket.terminate();
     };
-    const deadline = setTimeout(() => {
-      give(problem);
-    }, ANSWER_MS);
-    // The relay answers a raw ping itself. No answer until the next one means the line is dead.
-    const heartbeat = setInterval(() => {
-      if (silent) {
-        socket.terminate();
-        return;
-      }
-      silent = true;
-      if (socket.readyState === WebSocket.OPEN) socket.send('ping');
-    }, HEARTBEAT_MS);
-    heartbeat.unref();
+    const deadline = setTimeout(giveUp, ANSWER_MS);
 
-    const send = (payload: unknown) => {
+    // The relay answers a raw ping itself. Silence until the next one means a dead line.
+    let silent = false;
+    const heartbeat = setInterval(() => {
+      if (silent) socket.terminate();
+      else if (socket.readyState === WebSocket.OPEN) socket.send('ping');
+      silent = true;
+    }, HEARTBEAT_MS).unref();
+
+    const write = (payload: unknown) => {
       if (socket.readyState === WebSocket.OPEN)
         socket.send(JSON.stringify({ type: 'forward', payload }));
     };
     const greet = async (hostHello: unknown) => {
-      greeted = true;
       const { channel, clientHello } = await acceptHostHello(address, to.id, hostHello);
       // The handshake checked that this key has the fingerprint that was dialled.
       const key = pcKeySchema.parse(isRecord(hostHello) ? hostHello.publicKey : null);
-      send(clientHello);
+      write(clientHello);
       const close = () => {
         socket.close();
       };
-      pipe = new SealedPipe(channel, { write: send, close }, budget);
+      pipe = new SealedPipe(channel, { write, close }, budget);
       clearTimeout(deadline);
       resolve({ pipe, key });
     };
-
     const receive = (message: unknown) => {
       if (!isRecord(message)) return;
       if (message.type === 'relay-ready') {
+        problem = noAnswer(to.name);
         if (message.laptopOnline !== true)
-          give(
+          giveUp(
             new Unreachable(
               `${to.name} is off or has no internet. Start DROIDEX there and try again.`,
             ),
           );
-        else problem = noAnswer(to.name);
-      } else if (message.type === 'forward') {
-        if (pipe) pipe.receive(message.payload);
-        else if (!greeted)
-          greet(message.payload).catch(() => {
-            give(
-              new Error(
-                `Something else answered in place of ${to.name}, so nothing was sent to it.`,
-              ),
-            );
-          });
+      } else if (message.type === 'forward' && pipe) pipe.receive(message.payload);
+      else if (message.type === 'forward' && !greeted) {
+        greeted = true;
+        greet(message.payload).catch(() => {
+          giveUp(
+            new Error(`Something else answered in place of ${to.name}, so nothing was sent to it.`),
+          );
+        });
       }
     };
 

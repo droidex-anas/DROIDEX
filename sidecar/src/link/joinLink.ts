@@ -26,17 +26,17 @@ export function readJoinLink(text: string): { id: string; secret: string } {
 }
 
 interface Asking {
-  name: string;
-  /** True once the user allowed it, false when they did not or ten minutes went by. */
+  pc: Pick<LinkHello, 'key' | 'name'>;
   allowed: Promise<boolean>;
-  decide: (allowed: boolean) => void;
+  /** Only the first decision counts. */
+  decide: (allowed: boolean | Promise<boolean>) => void;
 }
 
 /** The join links this computer made, and the computers that wait for its user's Allow. */
 export class JoinLinks {
   // Only in memory: a restart makes every open link useless.
   private readonly links = new Map<string, { kind: PcKind; until: number }>();
-  private readonly asking = new Map<string, Asking & { pc: Pick<LinkHello, 'key' | 'name'> }>();
+  private readonly asking = new Map<string, Asking>();
 
   constructor(
     private readonly list: PcList,
@@ -44,8 +44,7 @@ export class JoinLinks {
   ) {}
 
   create(ownId: string, kind: PcKind): string {
-    for (const [secret, { until }] of this.links)
-      if (until <= Date.now()) this.links.delete(secret);
+    for (const [old, { until }] of this.links) if (until <= Date.now()) this.links.delete(old);
     const secret = randomNonce();
     this.links.set(secret, { kind, until: Date.now() + JOIN_MS });
     return `${PREFIX}.${ownId}.${secret}`;
@@ -53,7 +52,27 @@ export class JoinLinks {
 
   /** The computers waiting for Allow. */
   get waiting(): { id: string; name: string }[] {
-    return [...this.asking].map(([id, { name }]) => ({ id, name }));
+    return [...this.asking].map(([id, { pc }]) => ({ id, name: pc.name }));
+  }
+
+  async allow(id: string): Promise<void> {
+    const asking = this.asking.get(id);
+    if (!asking) throw new Error('This computer is no longer waiting. Make a new link for it.');
+    const added = this.list.add({ ...asking.pc, kind: 'computer' });
+    asking.decide(
+      added.then(
+        () => true,
+        () => false,
+      ),
+    );
+    await added;
+  }
+
+  /** Turns a waiting computer away. Returns false when it was not waiting. */
+  turnAway(id: string): boolean {
+    const asking = this.asking.get(id);
+    asking?.decide(false);
+    return asking !== undefined;
   }
 
   /** Returns once the caller is on the list, and throws `Refused` if it does not get there. */
@@ -72,51 +91,34 @@ export class JoinLinks {
     if (!(await asking.allowed)) throw new Refused(`${this.ownName} did not allow this computer.`);
   }
 
-  async allow(id: string): Promise<void> {
-    const asking = this.asking.get(id);
-    if (!asking) throw new Error('This computer is no longer waiting. Make a new link for it.');
-    await this.list.add({ key: asking.pc.key, name: asking.pc.name, kind: 'computer' });
-    asking.decide(true);
-  }
-
-  /** Turns a waiting computer away. Returns false when it was not waiting. */
-  turnAway(id: string): boolean {
-    const asking = this.asking.get(id);
-    asking?.decide(false);
-    return asking !== undefined;
-  }
-
   /** Spends the link the caller brought. A worker is in at once, a computer has to wait. */
-  private async useLink(id: string, hello: LinkHello): Promise<Asking | null> {
-    if (!hello.join)
+  private async useLink(id: string, { join, key, name }: LinkHello): Promise<Asking | null> {
+    if (!join)
       throw new Refused(
         `${this.ownName} does not have this PC on its list. If you just added it, try again in a moment. Otherwise join with a new link.`,
       );
-    const link = this.links.get(hello.join);
-    this.links.delete(hello.join);
+    const link = this.links.get(join);
+    this.links.delete(join);
     if (!link || link.until <= Date.now())
       throw new Refused(
         `This link was already used or is older than ten minutes. Make a new one on ${this.ownName}.`,
       );
-    if (link.kind === 'computer') return this.ask(id, hello);
-    await this.list.add({ key: hello.key, name: hello.name, kind: 'worker' });
+    if (link.kind === 'computer') return this.ask(id, { key, name });
+    await this.list.add({ key, name, kind: 'worker' });
     return null;
   }
 
-  private ask(id: string, { key, name }: LinkHello): Asking {
+  private ask(id: string, pc: Asking['pc']): Asking {
     let decide: Asking['decide'] = () => undefined;
     const allowed = new Promise<boolean>((resolve) => {
-      decide = resolve;
+      decide = (answer) => {
+        clearTimeout(timer);
+        this.asking.delete(id);
+        resolve(answer);
+      };
+      const timer = setTimeout(decide, JOIN_MS, false).unref();
     });
-    const timer = setTimeout(() => {
-      decide(false);
-    }, JOIN_MS);
-    timer.unref();
-    void allowed.then(() => {
-      clearTimeout(timer);
-      this.asking.delete(id);
-    });
-    const asking = { name, pc: { key, name }, allowed, decide };
+    const asking = { pc, allowed, decide };
     this.asking.set(id, asking);
     return asking;
   }

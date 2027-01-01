@@ -22,6 +22,7 @@ const HELP = `Two computers, mac and linux, and a worker, vm, on this machine wi
   npm run link -- mac ping vm              ask another PC for an answer
   npm run link -- mac control linux off    stop linux from controlling mac, or on
   npm run link -- mac remove linux         remove a PC, or turn a waiting one away
+  npm run link -- vm leave                 make a PC forget all others
   npm run link -- down                     stop them and delete their data
   npm run link -- check                    go through all of it with fresh copies
 
