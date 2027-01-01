@@ -6,9 +6,9 @@ const DEFAULT_EXECUTION_MODE_STORAGE_KEY = 'droid-default-worktree-mode-v1';
 export function defaultChatExecutionMode(): ChatExecutionMode {
   try {
     const value = getLocalStorage()?.getItem(DEFAULT_EXECUTION_MODE_STORAGE_KEY);
-    return value === 'worktree' || value === 'persistent-worktree' ? value : 'local';
+    return value === 'local' || value === 'persistent-worktree' ? value : 'worktree';
   } catch {
-    return 'local';
+    return 'worktree';
   }
 }
 
