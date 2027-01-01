@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import * as wire from '@droidex/protocol/wire';
 import { randomNonce, signIdentity } from '../../../packages/remote/src/index.js';
 import { dialPc, IncomingLinks, Refused, Unreachable, type ProvenCaller } from './dialPc.js';
@@ -68,6 +69,7 @@ export class MyPcs {
     this.incoming = new IncomingLinks(store, {
       relayUrl,
       budget: this.budget,
+      signal: this.stopping.signal,
       admit: (caller) => this.admit(caller),
       onConnected: this.onConnected.bind(this),
     });
@@ -167,20 +169,11 @@ export class MyPcs {
       return { untold: [], linkedThere: [] };
     }
     const child = this.list.isChild(id) ? this.list.get(id) : undefined;
-    const childLinks = child ? this.linksFor(id) : [];
-    for (const link of childLinks) this.links.delete(link);
-    let linkedThere: string[];
-    try {
-      linkedThere = await this.list.remove(id);
-    } catch (error) {
-      for (const link of childLinks) if (!link.closed) this.links.add(link);
-      throw error;
-    }
+    const linkedThere = await this.list.remove(id);
     const goodbye = refusal('This PC is no longer on the list.', true);
-    for (const link of childLinks) void link.closeWith(goodbye).catch(() => undefined);
     const [untold, toldChild] = await Promise.all([
       this.kind === 'computer' ? this.tellOwn() : Promise.resolve<string[]>([]),
-      child && childLinks.length === 0 ? this.tellRemoved(child, goodbye) : Promise.resolve(true),
+      child ? this.tellRemoved(child, goodbye) : Promise.resolve(true),
     ]);
     if (child && !toldChild) untold.push(child.name);
     return { untold, linkedThere };
@@ -233,18 +226,28 @@ export class MyPcs {
   }
   private async comeBack<T>(step: () => Promise<T>, gaveUp: string): Promise<T> {
     let lostAt: number | null = null;
+    let pauseMs = RETRY_MS;
     for (;;) {
       const startedAt = Date.now();
+      let wait = 0;
       try {
         return await step();
       } catch (error) {
         const now = Date.now();
         if (error instanceof PipeClosed) {
-          if (lostAt === null || now - startedAt > HELD_MS) lostAt = now;
+          if (lostAt === null || now - startedAt > HELD_MS) {
+            lostAt = now;
+            pauseMs = RETRY_MS;
+          }
         } else if (lostAt === null || !(error instanceof Unreachable)) throw error;
-        if (this.stopping.signal.aborted || now - lostAt > COME_BACK_MS) throw new Error(gaveUp);
+        const left = COME_BACK_MS - (now - lostAt);
+        if (this.stopping.signal.aborted || left <= 0) throw new Error(gaveUp);
+        wait = Math.min(pauseMs, left);
       }
-      await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+      await delay(wait, undefined, { signal: this.stopping.signal, ref: false }).catch(() => {
+        throw new Error(gaveUp);
+      });
+      pauseMs *= 2;
     }
   }
   private async admit({ id, hello, pipe, letThrough }: ProvenCaller): Promise<void> {
@@ -299,12 +302,14 @@ export class MyPcs {
     return false;
   }
   private async checkJoin(id: string, { join, key, name }: wire.LinkHello): Promise<Asking | null> {
-    const existing = this.asking.get(id);
-    if (existing) return existing;
     const link = join ? this.joinSecrets.get(join) : undefined;
     if (join) this.joinSecrets.delete(join);
-    if (!link || link.until <= Date.now())
+    const existing = this.asking.get(id);
+    if (!link || link.until <= Date.now()) {
+      if (existing) return existing;
       throw new Refused('This link was already used or is older than ten minutes. Make a new one.');
+    }
+    existing?.decide(false);
     if (link.kind === 'worker') {
       try {
         await this.list.add({ key, name, kind: 'worker' });
@@ -369,12 +374,8 @@ export class MyPcs {
     pipe.attach(pcId, startId, {
       answer: async (call) => {
         if (!this.list.isOwn(pcId)) await this.pagesReady;
-        if (call.method.startsWith('list.') && !this.list.isOwn(pcId)) {
-          this.links.delete(pipe);
-          void pipe
-            .closeWith(refusal('This PC is no longer linked here.', true))
-            .catch(() => undefined);
-        }
+        if (call.method.startsWith('list.') && !this.list.isOwn(pcId))
+          pipe.send(refusal('This PC is no longer linked here.', true));
         return this.desk.answer(pcId, call);
       },
       refused: ({ notListed }) => {
@@ -383,6 +384,7 @@ export class MyPcs {
       },
     });
     this.links.add(pipe);
+    // Skip when askAgain itself opened this line, or each repeat would restart with the short pause.
     if (ask && this.list.isOwn(pcId)) void this.askAgain(pcId);
     return pipe;
   }
@@ -430,8 +432,8 @@ export class MyPcs {
       const { pipe } = await this.dial(child);
       await pipe.closeWith(goodbye);
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      return error instanceof Refused && error.notListed;
     }
   }
   private canAsk(pcId: string): boolean {
@@ -447,7 +449,10 @@ export class MyPcs {
         this.askLater(pcId, ASK_MAX_MS, ASK_FIRST_MS);
       return true;
     } catch (error) {
-      const wait = error instanceof Unreachable ? Math.max(delay, ASK_OFF_MS) : delay;
+      const wait =
+        error instanceof Unreachable || error instanceof Refused
+          ? Math.max(delay, ASK_OFF_MS)
+          : delay;
       this.askLater(pcId, wait, wait * 2);
       return false;
     }

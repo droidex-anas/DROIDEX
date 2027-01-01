@@ -167,7 +167,7 @@ test(
       third.storage.saveList = saveList;
       return Promise.reject(new Error('The disk is full.'));
     };
-    assert.deepEqual((await mac.remove(linux.id)).untold, ['third']);
+    assert.deepEqual((await mac.remove(linux.id)).untold, ['third', 'linux']);
     await until(third.pcs, () => !third.pcs.list.get(linux.id));
   },
 );
@@ -177,7 +177,7 @@ test('linux, removed while third was off, does not get in there first', async (t
   const [off, linux] = [await add(t, mac, 'third'), await add(t, mac, 'linux')];
   linux.pcs.stop();
   off.pcs.stop();
-  assert.deepEqual((await mac.remove(linux.id)).untold, ['third']);
+  assert.deepEqual((await mac.remove(linux.id)).untold, ['third', 'linux']);
   const third = await open(t, 'third', off.storage);
   await third.invite('worker'); // It is on the relay when this returns.
   await assert.rejects(dialAs(await LinkStore.open(linux.storage), off.id), /not on the list/);
@@ -219,3 +219,27 @@ test('linux does not keep its control when the user adds it again as a worker', 
   );
   assert.ok(!isIn || !mac.list.mayControl(linux.id), 'it joined as a worker, and controls mac');
 });
+
+test(
+  'refusing a list call from a former parent keeps the line open for calls',
+  { timeout: 5000 },
+  async (t) => {
+    const macKeys = memory();
+    const firstMac = await open(t, 'mac', macKeys);
+    const [linux, b] = [await add(t, firstMac, 'linux'), await add(t, firstMac, 'b')];
+    const macId = b.pcs.list.pcs.find((pc) => pc.name === 'mac')?.id ?? '';
+    await b.pcs.remove(macId);
+    const { link } = await linux.pcs.invite('computer');
+    let allowed: Promise<unknown> | undefined;
+    await b.pcs.join(link, () => {
+      allowed = linux.pcs.allow(linux.pcs.waiting[0]?.id ?? '');
+    });
+    await allowed;
+    await until(b.pcs, () => b.pcs.list.mayControl(macId));
+    firstMac.stop();
+    const mac = await open(t, 'mac', macKeys);
+    await assert.rejects(mac.call(b.id, 'list.refresh', null), /Only a directly linked PC/);
+    assert.equal(mac.hasLink(b.id), true, 'refusing list.refresh must not close the open line');
+    await mac.call(b.id, 'ping', null);
+  },
+);
