@@ -55,6 +55,16 @@ function entryCounts(state: LinkState, pc: ListedPc): boolean {
   return true;
 }
 
+/** A removal that came through a removed computer does not count against the PC that removed it. */
+function removalCounts(state: LinkState, entry: RemovedPc): boolean {
+  if (!mayVouch(state, entry.removedBy)) return false;
+  return !(entry.via ?? []).some((id) => removalOf(state, id)?.removedBy === entry.id);
+}
+
+const removalTainted = (state: LinkState, entry: RemovedPc) =>
+  Boolean(entry.via?.includes(entry.id)) ||
+  (entry.removedBy !== state.ownId && cameThrough(state, entry.removedBy, entry.id));
+
 function prune(state: LinkState): void {
   for (let count = -1; count !== state.added.length; ) {
     count = state.added.length;
@@ -185,14 +195,10 @@ export class PcList {
           ...removed.filter((entry) => !isListed(draft, entry.id)),
         ];
         for (const entry of ordered) {
-          if (!mayVouch(draft, entry.removedBy)) continue;
+          if (!removalCounts(draft, entry)) continue;
           const existing = removalOf(draft, entry.id);
           if (existing) {
-            const existingTainted =
-              existing.removedBy !== draft.ownId &&
-              cameThrough(draft, existing.removedBy, entry.id);
-            const entryTainted = cameThrough(draft, entry.removedBy, entry.id);
-            if (!existingTainted || entryTainted) continue;
+            if (!removalTainted(draft, existing) || removalTainted(draft, entry)) continue;
           } else if (!canAcceptRemoved(draft, entry)) continue;
           await this.applyRemoval(draft, entry);
           changed = true;
