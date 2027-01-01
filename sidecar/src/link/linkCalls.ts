@@ -44,6 +44,8 @@ export type LinkInput<M extends LinkMethod> = z.input<(typeof LINK_CALLS)[M]['in
 export type LinkOutput<M extends LinkMethod> = z.output<(typeof LINK_CALLS)[M]['output']>;
 
 const MAX_RUNNING = 64;
+const MAX_RUNNING_PER_PC = 16;
+const MAX_SYNC_PER_PC = 4;
 // A call sent again after this long is not started: its first answer may already
 // be forgotten. So answers are kept for longer than that.
 const MAX_AGE_MS = 5 * 60_000;
@@ -59,6 +61,8 @@ export class CallDesk {
   /** New on every start, because what ran before is not remembered. */
   readonly startId = crypto.randomUUID();
   private readonly calls = new Map<string, Started>();
+  private readonly runningByPc = new Map<string, number>();
+  private readonly syncingByPc = new Map<string, number>();
   private running = 0;
 
   constructor(
@@ -94,14 +98,26 @@ export class CallDesk {
       return refuse(
         `The line to ${this.ownName} was lost, and it can’t tell whether it already did this. Check there before you ask again.`,
       );
-    if (this.running >= MAX_RUNNING)
+
+    const isSync = call.method === 'list.sync';
+    const counts = isSync ? this.syncingByPc : this.runningByPc;
+    const pcCount = counts.get(callerId) ?? 0;
+    if (
+      isSync
+        ? pcCount >= MAX_SYNC_PER_PC
+        : pcCount >= MAX_RUNNING_PER_PC || this.running >= MAX_RUNNING
+    )
       return refuse(`${this.ownName} is busy. Try again in a moment.`);
 
     const started: Started = { answer: this.run(call, call.method), finishedAt: null };
     this.calls.set(key, started);
-    this.running++;
+    counts.set(callerId, pcCount + 1);
+    if (!isSync) this.running++;
     void started.answer.then(() => {
-      this.running--;
+      if (!isSync) this.running--;
+      const left = (counts.get(callerId) ?? 1) - 1;
+      if (left > 0) counts.set(callerId, left);
+      else counts.delete(callerId);
       started.finishedAt = Date.now();
     });
     return started.answer;
