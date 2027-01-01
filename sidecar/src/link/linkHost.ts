@@ -6,8 +6,7 @@ import type { DesktopLinkKeyStore } from '../linkKeyStore.js';
 import { RunError } from '../runs/git.js';
 import type { RunHost } from '../runs/runHost.js';
 import type { LinkedPc, LinkedPcs, RunMethod } from '../runs/runLink.js';
-import { Unreachable } from './dialPc.js';
-import { Refused } from './joinLink.js';
+import { Refused, Unreachable } from './dialPc.js';
 import type { linkFile } from './linkFile.js';
 import { sharedUserSchema, type LinkedUser, type UserLinks } from './linkedUser.js';
 import { MyPcs } from './myPcs.js';
@@ -87,6 +86,8 @@ export class LinkHost implements LinkedPcs {
         return this.linked.remove(request.id);
       case 'control':
         await this.linked.list.setMayControl(request.id, request.allowed);
+        // The list itself only reports who joins and leaves.
+        this.linked.list.onChange();
         return null;
       case 'ping': {
         const startedAt = performance.now();

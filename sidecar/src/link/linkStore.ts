@@ -1,28 +1,9 @@
 import { z } from 'zod';
-import {
-  addedPcSchema,
-  MAX_LIST_ADDED,
-  MAX_LIST_REMOVED,
-  pcIdSchema,
-  pcKeySchema,
-  pcKindSchema,
-  removedPcSchema,
-} from '@droidex/protocol/wire';
-import type { AddedPc } from '@droidex/protocol/wire';
+import * as wire from '@droidex/protocol/wire';
 import { fingerprint } from '../../../packages/remote/src/index.js';
 import { importIdentity, privateKeySchema } from '../remote/hostState.js';
 
-/**
- * Where a PC keeps its link data. The key and the list go to different places.
- *
- * Whoever reads the key can act as this PC on all others, so the caller guarantees:
- * - on a computer, `saveKey` writes to the system keychain and throws while it is locked;
- * - on a worker, it writes a file with mode 0600 in a folder with mode 0700, to a
- *   temporary file that is then renamed;
- * - `loadKey` returns null only if no key was ever saved. If it can't be read now, it throws.
- *
- * The list holds names and public keys, and no secret.
- */
+/** Key goes to keychain (computer) or 0600 file in 0700 dir (worker); list holds no secret. */
 export interface LinkStorage {
   loadKey: () => Promise<string | null>;
   saveKey: (secret: string) => Promise<void>;
@@ -31,29 +12,18 @@ export interface LinkStorage {
 }
 
 const stateSchema = z.object({
-  /** The PC this list belongs to. With another key it means nothing. */
-  ownId: pcIdSchema,
-  kind: pcKindSchema,
-  /** The relay keeps this PC's address for its key. */
+  ownId: wire.pcIdSchema,
+  kind: wire.pcKindSchema,
   claimed: z.boolean(),
-  added: z.array(addedPcSchema.extend({ id: pcIdSchema })).max(MAX_LIST_ADDED),
-  removed: z.array(removedPcSchema).max(MAX_LIST_REMOVED),
-  /** How another computer vouches for this PC, for those that don't know it. */
-  ownEntry: addedPcSchema.optional(),
-  /** Computers that may not control this one. */
-  mayNotControl: z.array(pcIdSchema).max(MAX_LIST_ADDED),
-  /** Computers explicitly turned on here even though an ancestor is off. */
-  mayControlAllowed: z.array(pcIdSchema).max(MAX_LIST_ADDED).optional(),
+  added: z.array(wire.addedPcSchema.extend({ id: wire.pcIdSchema })).max(wire.MAX_LIST_ADDED),
+  removed: z.array(wire.removedPcSchema).max(wire.MAX_LIST_REMOVED),
+  ownEntry: wire.addedPcSchema.optional(),
+  mayNotControl: z.array(wire.pcIdSchema).max(wire.MAX_LIST_ADDED),
+  mayControlAllowed: z.array(wire.pcIdSchema).max(wire.MAX_LIST_ADDED).optional(),
 });
 export type LinkState = z.infer<typeof stateSchema>;
-
-interface OwnKey {
-  privateKey: CryptoKey;
-  publicKey: AddedPc['key'];
-  id: string;
-}
-
-const emptyState = (ownId: string): LinkState => ({
+type OwnKey = Awaited<ReturnType<typeof readKey>>;
+const empty = (ownId: string): LinkState => ({
   ownId,
   kind: 'computer',
   claimed: false,
@@ -61,68 +31,48 @@ const emptyState = (ownId: string): LinkState => ({
   removed: [],
   mayNotControl: [],
 });
+export const pcAddress = (id: string) =>
+  `pc-${Buffer.from(id, 'base64url').toString('hex').slice(0, 26)}`;
 
-/** Where the relay finds the PC with this fingerprint. Only its key can claim the address. */
-export function pcAddress(id: string): string {
-  return `pc-${Buffer.from(id, 'base64url').toString('hex').slice(0, 26)}`;
-}
-
-/** This PC's key and what it knows about linked PCs. The only user of its storage. */
 export class LinkStore {
   private changes: Promise<unknown> = Promise.resolve();
-
   private constructor(
     private readonly storage: LinkStorage,
-    private own: OwnKey,
-    private current: LinkState,
-    /** The key as text, until it is saved. */
+    public identity: Readonly<OwnKey>,
+    public state: Readonly<LinkState>,
     private unsavedKey: string | null,
   ) {}
-
   static async open(storage: LinkStorage): Promise<LinkStore> {
     const saved = await storage.loadKey();
-    const secret = saved ?? (await createKey());
-    const own = await readKey(secret);
+    const { secret, own } = saved ? { secret: saved, own: await readKey(saved) } : await newKey();
     const list = await storage.loadList();
-    const state = list ? stateSchema.parse(JSON.parse(list)) : emptyState(own.id);
-    const current = state.ownId === own.id ? state : emptyState(own.id);
-    return new LinkStore(storage, own, current, saved ? null : secret);
+    const parsed = list ? stateSchema.parse(JSON.parse(list)) : null;
+    const state = parsed?.ownId === own.id ? parsed : empty(own.id);
+    return new LinkStore(storage, own, state, saved ? null : secret);
   }
-
-  get state(): Readonly<LinkState> {
-    return this.current;
-  }
-  get identity(): Readonly<OwnKey> {
-    return this.own;
-  }
-
-  /** Runs one change at a time on a copy, which counts once it is saved. */
   change(edit: (draft: LinkState) => Promise<void> | void): Promise<void> {
     return this.inTurn(async () => {
-      const draft = structuredClone(this.current);
+      const draft = structuredClone(this.state);
       await edit(draft);
       const text = JSON.stringify(draft);
-      if (text === JSON.stringify(this.current)) return;
-      if (this.unsavedKey) await this.storage.saveKey(this.unsavedKey);
-      this.unsavedKey = null;
+      if (text === JSON.stringify(this.state)) return;
+      if (this.unsavedKey) {
+        await this.storage.saveKey(this.unsavedKey);
+        this.unsavedKey = null;
+      }
       await this.storage.saveList(text);
-      this.current = draft;
+      this.state = draft;
     });
   }
-
-  /** Forgets every PC and makes a new key, since a removed one can never be used again. */
   startOver(): Promise<void> {
     return this.inTurn(async () => {
-      const secret = await createKey();
-      const own = await readKey(secret);
-      // The saved list names the old key, so it means nothing from here on.
+      const { secret, own } = await newKey();
       await this.storage.saveKey(secret);
       this.unsavedKey = null;
-      this.own = own;
-      this.current = emptyState(own.id);
+      this.identity = own;
+      this.state = empty(own.id);
     });
   }
-
   private inTurn(run: () => Promise<void>): Promise<void> {
     const done = this.changes.then(run);
     this.changes = done.catch(() => undefined);
@@ -130,19 +80,20 @@ export class LinkStore {
   }
 }
 
-async function createKey(): Promise<string> {
-  const algorithm = { name: 'ECDSA', namedCurve: 'P-256' };
-  const keys = await crypto.subtle.generateKey(algorithm, true, ['sign', 'verify']);
-  return JSON.stringify(await crypto.subtle.exportKey('jwk', keys.privateKey));
+async function newKey() {
+  const alg = { name: 'ECDSA', namedCurve: 'P-256' };
+  const { privateKey } = await crypto.subtle.generateKey(alg, true, ['sign', 'verify']);
+  const secret = JSON.stringify(await crypto.subtle.exportKey('jwk', privateKey));
+  return { secret, own: await readKey(secret) };
 }
-
-async function readKey(secret: string): Promise<OwnKey> {
+async function readKey(secret: string) {
   try {
-    const identity = await importIdentity(privateKeySchema.parse(JSON.parse(secret)));
-    const publicKey = pcKeySchema.parse(identity.publicKey);
-    return { privateKey: identity.privateKey, publicKey, id: await fingerprint(publicKey) };
+    const { privateKey, publicKey } = await importIdentity(
+      privateKeySchema.parse(JSON.parse(secret)),
+    );
+    const key = wire.pcKeySchema.parse(publicKey);
+    return { privateKey, publicKey: key, id: await fingerprint(key) };
   } catch {
-    // The cause could quote the key.
     throw new Error('The link key of this PC is damaged. Delete it and join again.');
   }
 }

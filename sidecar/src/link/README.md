@@ -61,16 +61,15 @@ gets that tool when it opens while a PC is linked.
 
 | File | Owns |
 | --- | --- |
-| `myPcs.ts` | This PC and its links. Start here |
+| `myPcs.ts` | This PC, join links, and its open links. Start here |
 | `linkStore.ts` | The key and everything saved, through the caller's `LinkStorage` |
-| `pcList.ts` | The signed list: add, remove, merge, who may control this PC |
-| `joinLink.ts` | One-time links and who waits for Allow |
-| `linkCalls.ts` | The table of calls, and that none runs twice |
-| `dialPc.ts`, `incomingLinks.ts` | Opening a link, and being dialled |
+| `pcList.ts` | The signed list: add, remove, merge, lineage, who may control this PC |
+| `linkCalls.ts` | The table of calls, per-PC running limits, and that none runs twice |
+| `dialPc.ts` | Opening a link, and being dialled |
+| `pcLink.ts` | Sealed pipes and calls both ways over `Tunnel` |
 | `linkHost.ts`, `windowLine.ts` | The links of an engine, and what its window asks |
 | `linkedUser.ts` | The line to Electron, which owns the user ID all linked computers share |
 | `linkFile.ts`, `thisPc.ts` | The list on disk, and this PC's name and relay |
-| `pcLink.ts`, `sealedPipe.ts` | Calls both ways, and small messages before big ones |
 
 A new call is one entry in `LINK_CALLS`.
 

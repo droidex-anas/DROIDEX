@@ -8,12 +8,10 @@ import { createWorkerLinkKeyStore } from '../../linkKeyStore.js';
 import { signIdentity } from '../../../../packages/remote/src/index.js';
 import { REMOTE_DESKTOP_METHODS } from '../../../../packages/remote/src/application.js';
 import { dialPc } from '../dialPc.js';
-import { readJoinLink } from '../joinLink.js';
 import { linkFile } from '../linkFile.js';
 import { LinkStore, type LinkStorage } from '../linkStore.js';
-import { MyPcs } from '../myPcs.js';
-import { PcLink } from '../pcLink.js';
-import { LinkBudget } from '../sealedPipe.js';
+import { MyPcs, readJoinLink } from '../myPcs.js';
+import { linkBudget, type PcLink } from '../pcLink.js';
 import { UserCheck } from './checkUser.js';
 import { areRunning, ask, cutLines, messageOf, startCopies, stopCopies } from './copies.js';
 import { soon, Steps } from './steps.js';
@@ -329,14 +327,14 @@ async function dialAs(
   const { pipe, welcome } = await dialPc({
     relayUrl,
     to,
-    budget: new LinkBudget(),
+    budget: linkBudget(),
     signal: new AbortController().signal,
     hello: async (proof) => {
       const signature = await signIdentity(privateKey, proof);
       return { type: 'hello', key, name: 'other', signature, startId };
     },
   });
-  return new PcLink(to.id, welcome.startId, pipe, {
+  return pipe.attach(to.id, welcome.startId, {
     answer: ({ id }) => Promise.resolve({ type: 'answer', id, ok: true, value: null }),
     refused: () => undefined,
   });
