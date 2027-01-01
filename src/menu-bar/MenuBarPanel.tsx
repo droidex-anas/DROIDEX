@@ -47,21 +47,22 @@ export function MenuBarPanel({ api }: { api: MenuBarApi }) {
   useRestWhileHidden();
   useMainWindowTheme();
   const takesToApp = useWayToApp(api);
+  const [isHomeRead, setHomeRead] = useState(false);
   return (
     <StoreActionTaker takes={takesToApp}>
-      <BotHost welcome={false} inPanel />
-      <Shell api={api} />
+      <BotHost welcome={false} inPanel onHomeRead={setHomeRead} />
+      <Shell api={api} isHomeRead={isHomeRead} />
     </StoreActionTaker>
   );
 }
 
-function Shell({ api }: { api: MenuBarApi }) {
+function Shell({ api, isHomeRead }: { api: MenuBarApi; isHomeRead: boolean }) {
   const { panel } = api;
   const view = usePanelView(panel);
   const isTall = useIsTall();
   const { loaded, met } = useBotStatus();
   const isVisible = useDocumentVisible();
-  const hasMessages = useBot((state) => state.homeLoaded || state.status === 'error');
+  const hasFailed = useBot((state) => state.status === 'error');
   const content = useRef<HTMLDivElement>(null);
   const ready = useCallback(() => {
     const show = async () => {
@@ -155,7 +156,7 @@ function Shell({ api }: { api: MenuBarApi }) {
         <MeetInApp onOpenApp={openApp} />
       ) : (
         wasShown &&
-        hasMessages &&
+        (isHomeRead || hasFailed) &&
         BotChat && (
           <LazyBoundary
             error={

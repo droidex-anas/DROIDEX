@@ -33,13 +33,16 @@ const FIRST_USAGE_AGE_MS = 60_000;
 export default function BotHost({
   welcome,
   inPanel = false,
+  onHomeRead,
 }: {
   welcome: boolean;
   inPanel?: boolean;
+  /** The first read of its messages is over, also where it failed. */
+  onHomeRead?: (isOver: true) => void;
 }) {
   const store = useStoreApi();
   const { loaded, met, name, look, usage } = useBotStatus();
-  useLoadBot(inPanel);
+  useLoadBot(inPanel, onHomeRead);
   useEffect(rememberBot, [met, name, look]);
   useEffect(rememberUsage, [loaded, usage]);
   useEffect(() => followStatus(() => store.getState().settingsOpen, store.subscribe), [store]);
@@ -86,7 +89,7 @@ function InitialIcon() {
 }
 
 /** If it cannot start, its chat says why. */
-function useLoadBot(inPanel: boolean) {
+function useLoadBot(inPanel: boolean, onHomeRead?: (isOver: true) => void) {
   const connected = useStoreSelector((state) => state.connection === 'connected');
   const found = useBot((state) => state.snapshot !== null);
   useEffect(() => {
@@ -104,8 +107,12 @@ function useLoadBot(inPanel: boolean) {
     };
   }, [connected, found, inPanel]);
   useEffect(() => {
-    if (found) bot.readHome().catch(() => undefined);
-  }, [found]);
+    if (!found) return;
+    void bot
+      .readHome()
+      .catch(() => undefined)
+      .then(() => onHomeRead?.(true));
+  }, [found, onHomeRead]);
 }
 
 function readUpTo(): number {
