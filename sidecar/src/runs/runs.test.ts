@@ -37,7 +37,7 @@ const KEY_JSON = '{"private_key": "-----BEGIN PRIVATE KEY-----do-not-send"}\n';
 const PRIVATE_FILES = [
   ...['.env.local', 'prod.env', '.envrc', 'server.PEM', 'a.key', 'a.p8', 'a.p12', 'a.pfx'],
   ...['a.ppk', 'a.jks', 'a.keystore', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519_work'],
-  ...['.npmrc', '.netrc', '_netrc', '.pypirc', '.pgpass', '.git-credentials'],
+  ...['.npmrc', '.yarnrc.yml', '.netrc', '_netrc', '.pypirc', '.pgpass', '.git-credentials'],
   ...['credentials', 'credentials.json', 'application_default_credentials.json', 'kubeconfig'],
   ...['.aws/config', '.azure/a', '.gcloud/a', '.kube/a/b', '.ssh/a', '.gnupg/a', 'account.json'],
   ...['.env~', '.env-production', '.env_backup', '.env copy', 'a.key.bak', 'b.PEM.old~'],

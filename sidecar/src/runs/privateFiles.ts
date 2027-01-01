@@ -6,7 +6,7 @@ const PRIVATE_NAMES = [
   /^\.env(rc|[^a-z].*)?$/i,
   /\.(env|pem|key|p8|p12|pfx|ppk|jks|keystore)$/i,
   /^id_(rsa|dsa|ecdsa|ed25519)/i,
-  /^(\.npmrc|\.netrc|_netrc|\.pypirc|\.pgpass|\.git-credentials)$/i,
+  /^(\.npmrc|\.yarnrc(\.yml)?|\.netrc|_netrc|\.pypirc|\.pgpass|\.git-credentials)$/i,
   /^(credentials|credentials\.json|application_default_credentials\.json|kubeconfig)$/i,
 ];
 /** Everything in these folders is private. */

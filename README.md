@@ -154,9 +154,12 @@ Release builds send two kinds of data, and you can turn off each one under
   ID and this switch. The counting service, PostHog, also sees the IP address the
   request comes from, and is told not to look up a location from it.
 
-DROIDEX never sends your prompts, messages, file contents, repository names, or
+DROIDEX never sends us your prompts, messages, file contents, repository names, or
 paths. Reports you send with `/bug` or `/feedback` go out only when you submit
 them.
+
+When you run a command on [a PC you linked](docs/link.md), your project's files go
+to that PC only, sealed so that the relay between them can't read them.
 
 Found a security problem? Please do not open a public issue. Follow
 [`SECURITY.md`](SECURITY.md).

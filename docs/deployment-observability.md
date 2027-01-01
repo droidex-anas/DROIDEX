@@ -204,8 +204,8 @@ incidental sensitive data. Restrict Sentry project access to release/incident
 operators and configure retention in Sentry before public distribution.
 
 Packaged app launches also create Sentry Release Health sessions. DROIDEX stores
-the user ID and PC ID before Sentry starts and puts them on each envelope as it
-leaves, so Release Health can report app sessions, unique active users, crash-free sessions, and
+the user ID and PC ID before Sentry starts and puts the user ID on each envelope as it
+leaves, and the PC ID on each crash, so Release Health can report app sessions, unique active users, crash-free sessions, and
 observed version adoption without intentionally collecting account identity or
 product activity. The user ID is shared by a user's linked
 PCs. Both IDs live in the Electron user-data directory: they can survive an app

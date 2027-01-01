@@ -404,7 +404,6 @@ export interface AnonymousIdentity {
   /** Shared by the user's linked PCs. Null while none is stored. */
   userId: string | null;
   pcId: string | null;
-  linkedPcs: { pcId: string; name: string }[];
   /** Null when nothing was sent under the stored user ID. */
   sent: {
     /** The daily count, to PostHog. */
