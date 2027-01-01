@@ -171,6 +171,8 @@ export interface BotHomeHost {
   exists: (appSessionId: string) => boolean;
   /** Whether it has a conversation to go on with. One cut short while it opened exists without one. */
   isResumable: (appSessionId: string) => boolean;
+  /** Resolves once a closing runtime has finished indexing its transcript, or undefined when not closing. */
+  waitForPendingClose?: (appSessionId: string) => Promise<void> | undefined;
   isLive: (appSessionId: string) => boolean;
   /** Whether it runs a turn, or agents of its own that wake it when they finish. */
   isWorking: (appSessionId: string) => boolean;
@@ -299,6 +301,7 @@ export function sessionManagerHomeHost(
     exists: (id) =>
       manager.sessionSummary(id) !== undefined || manager.registry.hasPersistedSession(id),
     isResumable: (id) => manager.sessionSummary(id) !== undefined,
+    waitForPendingClose: (id) => manager.lifecycle.waitForPendingClose(id),
     // A runtime that exited or is closing can stay registered until its cleanup ends.
     isLive: (id) => openSession(id) !== undefined,
     isWorking,
