@@ -12,7 +12,7 @@ export class Unreachable extends Error {}
 export class Refused extends Error {
   constructor(
     reason: string,
-    readonly isRemoved = false,
+    readonly notListed = false,
   ) {
     super(reason);
   }
@@ -47,7 +47,7 @@ export async function dialPc(dial: Dial) {
       const greeting = parsed.data;
       if (greeting.type === 'welcome') return { pipe, key, welcome: greeting };
       if (greeting.type === 'refused')
-        throw new Refused(greeting.reason, Boolean(greeting.isRemoved));
+        throw new Refused(greeting.reason, Boolean(greeting.notListed));
       // Only a first-time join with a link may wait for Allow; a listed PC must answer.
       if (!hello.join) throw noAnswer(dial.to.name);
       clearTimeout(deadline);

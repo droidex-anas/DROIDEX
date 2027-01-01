@@ -37,7 +37,8 @@ const commands: Partial<Record<string, (argument: string) => Promise<string> | s
     const parsed = pcKindSchema.safeParse(kind);
     if (!parsed.success)
       throw new Error(`Say which kind: ${run(`${name} invite worker`)} or computer.`);
-    return pcs.invite(parsed.data);
+    const { link, note } = await pcs.invite(parsed.data);
+    return note ? `${link}\n${note}` : link;
   },
   join: joinWith,
   allow: async (target) => {
@@ -48,13 +49,13 @@ const commands: Partial<Record<string, (argument: string) => Promise<string> | s
   },
   remove: async (target) => {
     const asking = pcs.waiting.find((pc) => pc.name === target);
-    const { kept, untold } = await pcs.remove(asking?.id ?? find(target).id);
+    const { untold, linkedThere } = await pcs.remove(asking?.id ?? find(target).id);
     if (asking) return `${target} was turned away.`;
-    const stay =
-      kept.length > 0
-        ? ` It had added ${kept.join(', ')}, which stays. Remove what you don’t know.`
+    const gone =
+      linkedThere.length > 0
+        ? ` ${linkedThere.join(', ')} came through it and left too, and still obey it.`
         : '';
-    return `${target} is removed and can’t come back with its old key.${stay}${learnLater(untold)}`;
+    return `${target} is removed.${gone}${learnLater(untold)}`;
   },
   leave: async () => {
     await pcs.leave();
@@ -83,7 +84,8 @@ const commands: Partial<Record<string, (argument: string) => Promise<string> | s
 function find(target: string): ListedPc {
   const found = pcs.list.pcs.find((pc) => pc.name === target);
   if (found) return found;
-  if (pcs.isRemoved) throw new Error(`${name} was removed from the list.`);
+  if (pcs.isRemoved && pcs.list.pcs.length === 0)
+    throw new Error(`${name} was removed from the list.`);
   const names = pcs.list.pcs.map((pc) => pc.name).join(', ') || 'no other PC yet';
   throw new Error(`${name} has no PC called “${target}” on its list. It has: ${names}.`);
 }
@@ -94,9 +96,10 @@ function learnLater(untold: string[]): string {
 
 function listPcs(): string {
   const describe = (pc: ListedPc) => {
-    const adder = pcs.list.get(pc.from)?.name ?? name;
+    const ownLabel = pcs.list.isParent(pc.id) ? 'parent' : `added on ${name}`;
+    const where = pc.via ? `from ${pc.via}` : ownLabel;
     const control = pcs.list.mayControl(pc.id) ? 'can control' : 'can’t control';
-    return `${pc.name}: ${pc.kind}, added by ${adder}, ${control} ${name}`;
+    return `${pc.name}: ${pc.kind}, ${where}, ${control} ${name}`;
   };
   const waiting = pcs.waiting.map(
     (pc) => `${pc.name}: wants to join. To let it in: ${run(`${name} allow ${pc.name}`)}`,

@@ -92,6 +92,17 @@ async function goThrough(steps: Steps, folder: string, relayUrl: string): Promis
   await soonSays('linux lists mac and vm too', ['linux', 'pcs'], both('mac', 'vm'));
   await soonSays('vm knows both computers', ['vm', 'pcs'], both('mac', 'linux'));
 
+  await works(
+    'inviting on linux warns to add on mac so all see each other',
+    ['linux', 'invite', 'computer'],
+    "PCs you added on mac won't see this one. To have them all see each other, add it on mac.",
+  );
+  await refused(
+    'linux points to mac when asked to remove a PC from mac’s page',
+    ['linux', 'remove', 'vm'],
+    'Remove it on mac, where you added it.',
+  );
+
   console.log(`      ${await works('mac reaches vm', ['mac', 'ping', 'vm'], 'answered')}`);
   await works('linux reaches vm, without mac between them', ['linux', 'ping', 'vm'], 'answered');
   await works('mac reaches linux', ['mac', 'ping', 'linux'], 'answered');
@@ -189,8 +200,8 @@ async function tryModified(steps: Steps, { relayUrl, link, run }: Modified): Pro
   steps.report('removing it closes its open link', await soon(() => second.closed));
   const back = await dialAs(store, relayUrl, mac).catch(messageOf);
   steps.report(
-    'it can’t come back with its old key',
-    typeof back === 'string' && back.includes('was removed'),
+    'it can’t come back without a new link',
+    typeof back === 'string' && back.includes('not on the list'),
   );
 }
 
@@ -241,7 +252,7 @@ async function dialAs(
         type: 'answer',
         id,
         ok: true,
-        value: method === 'list.sync' ? { pcs: [], removals: [] } : null,
+        value: method === 'list.page' ? [] : null,
       }),
     refused: () => undefined,
   });

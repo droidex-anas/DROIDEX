@@ -22,31 +22,22 @@ const remoteText = (max: number) =>
     .string()
     .max(max)
     .transform((text) => text.replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ').trim());
-// Check length before walking entries so an oversized array never builds millions of issues.
+// Check length before walking entries so an oversized page is refused unread.
 const boundedArray = <T extends z.ZodTypeAny>(item: T, max: number) =>
   z.custom<z.input<T>[]>((v) => Array.isArray(v) && v.length <= max).pipe(z.array(item));
 const uuid = z.string().uuid();
 
-export const MAX_PCS = 32;
-export const MAX_OWN_REMOVALS = 100;
-export const MAX_HEARD_REMOVALS = 100;
-export const MAX_REMOVALS = MAX_OWN_REMOVALS + MAX_HEARD_REMOVALS;
+export const MAX_CHILDREN = 32;
+export const MAX_PAGE_ENTRIES = MAX_CHILDREN + 1;
 
-export const syncPcSchema = z.object({
+export const pagePcSchema = z.object({
   key: pcKeySchema,
-  name: name.max(50),
+  name: pcNameSchema,
   kind: pcKindSchema,
 });
-export type SyncPc = z.infer<typeof syncPcSchema>;
-export const syncRemovalSchema = z.object({
-  pc: pcIdSchema,
-  keep: boundedArray(pcIdSchema, MAX_PCS + 1),
-});
-export const syncListSchema = z.object({
-  pcs: boundedArray(syncPcSchema, MAX_PCS),
-  removals: boundedArray(syncRemovalSchema, MAX_REMOVALS),
-});
-export type SyncList = z.infer<typeof syncListSchema>;
+export type PagePc = z.infer<typeof pagePcSchema>;
+export const pageSchema = boundedArray(pagePcSchema, MAX_PAGE_ENTRIES);
+export type Page = z.infer<typeof pageSchema>;
 
 export const linkHelloSchema = z.object({
   type: z.literal('hello'),
@@ -60,7 +51,7 @@ export type LinkHello = z.infer<typeof linkHelloSchema>;
 const refusedSchema = z.object({
   type: z.literal('refused'),
   reason: remoteText(500),
-  isRemoved: z.boolean().optional(),
+  notListed: z.boolean().optional(),
 });
 export type LinkRefused = z.infer<typeof refusedSchema>;
 const welcomeSchema = z.object({

@@ -9,16 +9,17 @@ import { PcList } from './pcList.js';
 
 const INPUTS: Record<keyof typeof LINK_CALLS, unknown> = {
   ping: null,
-  'list.sync': { pcs: [], removals: [] },
+  'list.page': null,
+  'list.refresh': null,
 };
 
-async function addPc(list: PcList, name: string, kind: 'computer' | 'worker') {
+async function makeKey() {
   const { publicKey } = await createIdentity();
-  await list.add({ key: pcKeySchema.parse(publicKey), name, kind });
-  return fingerprint(publicKey);
+  const key = pcKeySchema.parse(publicKey);
+  return { key, id: await fingerprint(key) };
 }
 
-test('only a listed computer may use a call, and nothing outside the table exists', async () => {
+test('call permissions match own entries, pages, kinds, and nothing outside the table exists', async () => {
   const store = await LinkStore.open({
     loadKey: async () => null,
     saveKey: async () => undefined,
@@ -27,10 +28,20 @@ test('only a listed computer may use a call, and nothing outside the table exist
   });
   const list = new PcList(store);
   const desk = new CallDesk(list, 'mac');
-  const computer = await addPc(list, 'linux', 'computer');
-  const worker = await addPc(list, 'vm', 'worker');
-  const removed = await addPc(list, 'old', 'computer');
-  await list.remove(removed);
+  const ownComputer = await makeKey();
+  const worker = await makeKey();
+  const removed = await makeKey();
+  const fromPage = await makeKey();
+
+  await list.add({ key: ownComputer.key, name: 'linux', kind: 'computer' });
+  await list.add({ key: worker.key, name: 'vm', kind: 'worker' });
+  await list.add({ key: removed.key, name: 'old', kind: 'computer' });
+  await list.remove(removed.id);
+  await list.savePage(
+    ownComputer.id,
+    [{ key: fromPage.key, name: 'desk', kind: 'computer' }],
+    () => true,
+  );
 
   const ask = async (from: string, method: string, input: unknown) => {
     const answer = await desk.answer(from, {
@@ -45,11 +56,20 @@ test('only a listed computer may use a call, and nothing outside the table exist
   };
 
   for (const [method, input] of Object.entries(INPUTS)) {
-    assert.equal(await ask(computer, method, input), true, `a computer may use ${method}`);
-    assert.equal(await ask(worker, method, input), false, `a worker may not use ${method}`);
-    assert.equal(await ask(removed, method, input), false, `a removed PC may not use ${method}`);
+    assert.equal(await ask(ownComputer.id, method, input), true, `own computer may use ${method}`);
+    assert.equal(
+      await ask(worker.id, method, input),
+      method === 'list.page',
+      `worker may only ask for the page (${method})`,
+    );
+    assert.equal(
+      await ask(fromPage.id, method, input),
+      method === 'ping',
+      `page-only computer may use ping but not list calls (${method})`,
+    );
+    assert.equal(await ask(removed.id, method, input), false, `removed PC may not use ${method}`);
   }
   for (const method of [...REMOTE_DESKTOP_METHODS, 'constructor', '__proto__'])
-    for (const from of [computer, worker, removed])
+    for (const from of [ownComputer.id, worker.id, fromPage.id, removed.id])
       assert.equal(await ask(from, method, null), false, `${method} is not a call between PCs`);
 });
