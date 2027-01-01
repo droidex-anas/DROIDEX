@@ -18,7 +18,7 @@ per computer among its own entries, and **`off`** (the ids forbidden to control 
    One step only: a page never holds what came from another page.
 2. **Own entries win** over every page for kind and name. This PC ignores itself on
    a page, a PC on two pages is shown once, ids are computed from the key, and taken
-   names get a number (own entries first).
+   names get a number (own entries first, pages of computers that are `off` last).
 3. **Pages (`list.page`):** a PC asks an own computer for its whole page (at most 33
    entries; anything longer is refused unread) and replaces the saved one. Only the
    answer to the newest question to that computer counts. Answers are never kept and

@@ -3,7 +3,7 @@ import { lstat } from 'node:fs/promises';
 
 /** Files that hold keys or sign-ins by their name, in any folder, whatever their case. */
 const PRIVATE_NAMES = [
-  /^\.env(rc|\..*)?$/i,
+  /^\.env(rc|[^a-z].*)?$/i,
   /\.(env|pem|key|p8|p12|pfx|ppk|jks|keystore)$/i,
   /^id_(rsa|dsa|ecdsa|ed25519)/i,
   /^(\.npmrc|\.netrc|_netrc|\.pypirc|\.pgpass|\.git-credentials)$/i,
@@ -16,11 +16,14 @@ export const PRIVATE_KEY = 'PRIVATE KEY-----';
 
 const MAX_NAMED = 10;
 
-export const isJson = (path: string) => /\.json$/i.test(path);
+/** A backup copy counts as the file it was made of. */
+const withoutBackup = (path: string) => path.replace(/(~|\.bak|\.old)+$/i, '');
+
+export const isJson = (path: string) => /\.json$/i.test(withoutBackup(path));
 
 /** Takes a path as Git gives it. A folder ends with a slash. */
 export function hasPrivateName(path: string): boolean {
-  const folders = path.split('/');
+  const folders = withoutBackup(path).split('/');
   const name = folders.pop() ?? '';
   return (
     PRIVATE_NAMES.some((pattern) => pattern.test(name)) ||

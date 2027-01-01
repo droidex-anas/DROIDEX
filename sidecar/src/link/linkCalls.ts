@@ -38,9 +38,9 @@ const runEntry = (method: RunMethod, needsControl: boolean) =>
     isList: false,
     input: z.unknown(),
     output: z.unknown(),
-    run: ({ runs, stopped, callerId }, input) => {
+    run: ({ runs, stopped, callerId, list }, input) => {
       if (!runs) throw new Error('This PC can’t run commands yet. Update DROIDEX on it.');
-      return runs[method](input, stopped, callerId);
+      return runs[method](input, stopped, callerId, list.mayControl(callerId));
     },
   });
 

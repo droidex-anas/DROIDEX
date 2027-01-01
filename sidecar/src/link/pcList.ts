@@ -51,8 +51,11 @@ function pageSources(
 ) {
   const ownIds = new Set(own.map((pc) => pc.id));
   const picked = new Map<string, { owner: SavedPc; entry: SavedPc; rank: number }>();
-  for (const owner of own) {
-    if (owner.kind !== 'computer') continue;
+  // Names are given out in this order, so a computer that is off can't take one from the others.
+  const computers = own
+    .filter((pc) => pc.kind === 'computer')
+    .sort((a, b) => Number(off.has(a.id)) - Number(off.has(b.id)));
+  for (const owner of computers) {
     const seen = new Set<string>();
     for (const entry of state.pages[owner.id] ?? []) {
       if (entry.id === state.ownId || ownIds.has(entry.id) || seen.has(entry.id)) continue;

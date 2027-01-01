@@ -61,7 +61,7 @@ function linkTo(
       Promise.resolve([{ id: 'pc-desktop', name: 'Desktop', kind: 'computer', online: true }]),
     async call(_pcId, method, input, signal = new AbortController().signal) {
       signal.throwIfAborted();
-      const answer = await host().handlers[method](input, signal, 'pc-laptop');
+      const answer = await host().handlers[method](input, signal, 'pc-laptop', true);
       onAnswer(method, answer, input);
       return answer;
     },
@@ -107,13 +107,14 @@ describe('sidecar/src/runs remote run orchestration', () => {
     await host.close();
     host = open();
     const signal = new AbortController().signal;
-    const again = await host.handlers['run.start'](sent, signal, 'pc-laptop');
+    const again = await host.handlers['run.start'](sent, signal, 'pc-laptop', true);
     assert.deepEqual(again, { status: 'finished' });
     // Another PC that knows the run's id learns nothing about it.
     const stranger = await host.handlers['run.follow'](
       { runId: result.runId, offset: 0 },
       signal,
       'pc-other',
+      true,
     );
     assert.deepEqual(stranger, { status: 'not found', data: '' });
     assert.equal(await readFile(countFile, 'utf8'), 'x');
@@ -122,10 +123,10 @@ describe('sidecar/src/runs remote run orchestration', () => {
     // A PC that is removed while its start is still being saved leaves nothing running.
     const runId = 'removed-meanwhile';
     const late = { ...(sent as object), runId, bundleBytes: 0 };
-    const starting = host.handlers['run.start'](late, signal, 'pc-laptop');
+    const starting = host.handlers['run.start'](late, signal, 'pc-laptop', true);
     await host.endRunsOf('pc-laptop');
     await starting;
-    const left = await host.handlers['run.follow']({ runId, offset: 0 }, signal, 'pc-laptop');
+    const left = await host.handlers['run.follow']({ runId, offset: 0 }, signal, 'pc-laptop', true);
     assert.equal((left as RunState).status, 'stopped');
   });
 

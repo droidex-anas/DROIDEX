@@ -26,6 +26,10 @@ This release has no page for it in the app yet. The window's calls are there
 One computer makes a link, which holds for ten minutes. The new PC opens it: a computer waits
 until you allow it, a worker is in at once.
 
+A worker gets the link as part of its command, so someone else signed in to that same PC could
+read it there and use it first. Your new PC then says that the link was already used. If you
+didn't use it yourself, remove the PC that joined with it and make a new link.
+
 **Add all your PCs from the same computer.** Each PC tells only what you linked on it, and
 nobody passes that on. This has three consequences:
 

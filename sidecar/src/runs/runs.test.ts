@@ -40,6 +40,8 @@ const PRIVATE_FILES = [
   ...['.npmrc', '.netrc', '_netrc', '.pypirc', '.pgpass', '.git-credentials'],
   ...['credentials', 'credentials.json', 'application_default_credentials.json', 'kubeconfig'],
   ...['.aws/config', '.azure/a', '.gcloud/a', '.kube/a/b', '.ssh/a', '.gnupg/a', 'account.json'],
+  ...['.env~', '.env-production', '.env_backup', '.env copy', 'a.key.bak', 'b.PEM.old~'],
+  'account.json.bak',
   'line\nbreak\t.pem',
 ];
 
@@ -96,7 +98,10 @@ describe('sidecar/src/runs critical invariants', () => {
     for (const file of PRIVATE_FILES) {
       for (const path of [`untracked/${file}`, `staged/${file}`, file]) {
         await mkdir(dirname(join(repo, path)), { recursive: true });
-        await writeFile(join(repo, path), file === 'account.json' ? KEY_JSON : 'do-not-send\n');
+        await writeFile(
+          join(repo, path),
+          file.startsWith('account.json') ? KEY_JSON : 'do-not-send\n',
+        );
       }
     }
     await git(repo, ['add', 'staged']);
