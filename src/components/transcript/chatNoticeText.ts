@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { autoFixPrompt, BOT_DEFAULT_NAME } from '@droidex/protocol';
+import { firstLine } from '../../lib/firstLine';
 
 /* DROIDEX writes prompts of its own into conversations: the first turn of a
    chat another chat or an outside agent started, a message sent from one,
@@ -181,15 +182,13 @@ function reports(text: string): ChatNotice[] | null {
     const count = Number(lineCount);
     const body = lines.slice(index + 1, index + 1 + count).join('\n');
     index += count;
+    const isRun = chat.startsWith(RUN_ID);
     found.push({
       lead: `Report from ${title}`,
-      body: outcome === 'failed' ? `Failed: ${body}` : body,
+      body: outcome === 'failed' && !isRun ? `Failed: ${body}` : body,
       chat,
       report: outcome === 'failed' || outcome === 'stopped' ? outcome : 'finished',
-      // Ahead of its output it says how the command ended and which private files stayed here.
-      ...(chat.startsWith(RUN_ID)
-        ? { isRun: true, preview: body.split('\nFull output', 1)[0].replaceAll('\n', ' · ') }
-        : {}),
+      ...(isRun ? { isRun, preview: firstLine(body) } : {}),
     });
   }
   return shown(found);

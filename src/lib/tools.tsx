@@ -809,6 +809,8 @@ const RUN_VERBS = new Map<unknown, string>([
   // Its result comes later, as a report.
   ['running', 'Started'],
   ['stopped', 'Stopped'],
+  // It may never have started there. A command that ends with an error is finished.
+  ['failed', "Couldn't finish"],
 ]);
 // An agent can name a PC by its id, which says nothing to the reader.
 const PC_ID = /^[\w-]{43}$/;
