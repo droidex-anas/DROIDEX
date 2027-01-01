@@ -4,7 +4,7 @@ import { dialPc, IncomingLinks, Refused, Unreachable, type ProvenCaller } from '
 import * as calls from './linkCalls.js';
 import { LinkStore, type LinkStorage } from './linkStore.js';
 import { linkBudget, PipeClosed, type PcLink } from './pcLink.js';
-import { PcList, type ListedPc } from './pcList.js';
+import { PcList } from './pcList.js';
 
 const COME_BACK_MS = 60_000;
 const HELD_MS = 5_000;
@@ -12,7 +12,7 @@ const RETRY_MS = 500;
 const TELL_MS = 10_000;
 const JOIN_MS = 10 * 60_000;
 const ASK_FIRST_MS = 500;
-const ASK_MAX_MS = 60_000;
+const ASK_MAX_MS = 10 * 60_000;
 const MAX_LINKS_PER_PC = 4;
 
 const refusal = (reason: string, notListed = false): wire.LinkRefused => ({
@@ -37,13 +37,6 @@ interface Asking {
   allowed: Promise<boolean>;
   decide: (allowed: boolean | Promise<boolean>) => void;
 }
-interface AskState {
-  need: number;
-  running: boolean;
-  attempt: number;
-  timer?: ReturnType<typeof setTimeout>;
-  waiters: ((confirmed: boolean) => void)[];
-}
 
 export class MyPcs {
   readonly list: PcList;
@@ -51,27 +44,20 @@ export class MyPcs {
   private readonly incoming: IncomingLinks;
   private readonly budget = linkBudget();
   private readonly links = new Set<PcLink>();
-  private readonly pendingCloses = new Set<Promise<void>>();
   private readonly dialling = new Map<string, Promise<PcLink>>();
   private readonly joinSecrets = new Map<string, { kind: wire.PcKind; until: number }>();
   private readonly asking = new Map<string, Asking>();
   private readonly stopping = new AbortController();
-  private nextPageSeq = 0;
-  private readonly pageSeq = new Map<string, number>();
-  private readonly pageDone = new Map<string, Promise<void>>();
-  private readonly askStates = new Map<string, AskState>();
+  private readonly pageReads = new Map<string, Promise<void>>();
+  private readonly askTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private pagesReady: Promise<void> = Promise.resolve();
   private releaseInitialGate?: () => void;
-  private lastPcs: readonly ListedPc[];
-  private lastChildren: Set<string>;
   private constructor(
     private readonly relayUrl: string,
     readonly name: string,
     private readonly store: LinkStore,
   ) {
     this.list = new PcList(store, this.dropUnlisted.bind(this));
-    this.lastPcs = this.list.pcs;
-    this.lastChildren = new Set(store.state.children.map((c) => c.id));
     this.desk = new calls.CallDesk(this.list, name, (callerId) => this.fetchPage(callerId));
     if (this.list.ownComputers.length > 0) {
       this.pagesReady = new Promise<void>((resolve) => {
@@ -104,22 +90,17 @@ export class MyPcs {
   }
   stop(): void {
     this.stopping.abort();
-    for (const asking of this.asking.values()) asking.decide(false);
-    this.clearAllAsks();
-    this.desk.stopAll();
+    this.clearAsks();
     this.releaseGate();
     this.closeAll();
   }
   async leave(): Promise<void> {
     for (const asking of this.asking.values()) asking.decide(false);
     this.joinSecrets.clear();
-    this.clearAllAsks();
-    this.pageSeq.clear();
-    this.pageDone.clear();
+    this.clearAsks();
+    this.pageReads.clear();
     await this.store.startOver();
-    this.lastPcs = [];
-    this.lastChildren = new Set();
-    this.desk.stopAll();
+    this.desk.forgetAll();
     this.releaseGate();
     this.pagesReady = Promise.resolve();
     this.closeAll();
@@ -184,8 +165,19 @@ export class MyPcs {
       asking.decide(false);
       return { untold: [], linkedThere: [] };
     }
-    const linkedThere = await this.list.remove(id);
-    await this.flushCloses();
+    const childLinks = this.list.isChild(id) ? this.linksFor(id) : [];
+    for (const link of childLinks) this.links.delete(link);
+    let linkedThere: string[];
+    try {
+      linkedThere = await this.list.remove(id);
+    } catch (error) {
+      for (const link of childLinks) if (!link.closed) this.links.add(link);
+      throw error;
+    }
+    for (const link of childLinks)
+      void link
+        .closeWith(refusal('This PC is no longer on the list.', true))
+        .catch(() => undefined);
     const untold = this.kind === 'computer' ? await this.tellOwn() : [];
     return { untold, linkedThere };
   }
@@ -215,9 +207,7 @@ export class MyPcs {
       this.releaseInitialGate = undefined;
       void refresh.finally(release);
     }
-    if (this.kind === 'computer') {
-      for (const pcId of [...this.askStates.keys()]) void this.askAgain(pcId);
-    }
+    if (this.kind === 'computer') void this.tellOwn();
   }
   private async refreshOwnPages(): Promise<void> {
     await Promise.allSettled(this.list.ownComputers.map((pc) => this.fetchPage(pc.id)));
@@ -322,7 +312,7 @@ export class MyPcs {
     this.asking.set(id, asking);
     return asking;
   }
-  private linkTo(pcId: string): Promise<PcLink> {
+  private linkTo(pcId: string, ask = true): Promise<PcLink> {
     const open = this.linksFor(pcId).at(-1);
     if (open) return Promise.resolve(open);
     const active = this.dialling.get(pcId);
@@ -337,7 +327,7 @@ export class MyPcs {
         );
       try {
         const { pipe, welcome } = await this.dial(pc);
-        return this.openLink(pcId, welcome.startId, pipe);
+        return this.openLink(pcId, welcome.startId, pipe, ask);
       } catch (error) {
         if (error instanceof Refused && error.notListed && this.list.isParent(pcId))
           await this.handleThrownOut(pcId);
@@ -349,7 +339,7 @@ export class MyPcs {
     this.dialling.set(pcId, promise);
     return promise;
   }
-  private openLink(pcId: string, startId: string, pipe: PcLink): PcLink {
+  private openLink(pcId: string, startId: string, pipe: PcLink, ask = true): PcLink {
     if (this.stopping.signal.aborted || !this.list.get(pcId)) {
       pipe.close();
       throw new Error('This PC is no longer linked.');
@@ -373,14 +363,11 @@ export class MyPcs {
       },
     });
     this.links.add(pipe);
-    if (this.kind === 'computer' && this.list.isOwn(pcId))
-      setImmediate(() => {
-        if (!this.askStates.get(pcId)?.running) void this.askAgain(pcId);
-      });
+    if (ask && this.kind === 'computer' && this.list.isOwn(pcId)) void this.askAgain(pcId);
     return pipe;
   }
   private async callList(pcId: string, method: 'list.page' | 'list.refresh') {
-    const link = await this.linkTo(pcId);
+    const link = await this.linkTo(pcId, method !== 'list.refresh');
     const deadline = setTimeout(link.close.bind(link), TELL_MS);
     const raw = await link
       .call({ id: crypto.randomUUID(), method, input: null, startId: link.startId, age: 0 })
@@ -390,9 +377,7 @@ export class MyPcs {
     return { link, raw };
   }
   private fetchPage(pcId: string): Promise<void> {
-    const seq = ++this.nextPageSeq;
-    this.pageSeq.set(pcId, seq);
-    const run = (async () => {
+    const read = async () => {
       const { link, raw } = await this.callList(pcId, 'list.page');
       const parsed = wire.pageSchema.safeParse(raw);
       if (!parsed.success) {
@@ -402,94 +387,49 @@ export class MyPcs {
       const saved = await this.list.savePage(
         pcId,
         parsed.data,
-        () => this.pageSeq.get(pcId) === seq,
+        () => this.pageReads.get(pcId) === run,
       );
-      if (!saved && this.pageSeq.get(pcId) !== seq) {
-        await this.pageDone.get(pcId);
-        return;
+      if (!saved) {
+        const newest = this.pageReads.get(pcId);
+        if (newest && newest !== run) await newest;
       }
-      await this.flushCloses();
-    })();
-    this.pageDone.set(pcId, run);
+    };
+    const run = read();
+    this.pageReads.set(pcId, run);
     return run;
   }
   private async handleThrownOut(parentId: string): Promise<void> {
     if (!(await this.list.thrownOut(parentId))) return;
-    await this.flushCloses();
     if (this.kind === 'computer') void this.tellOwn();
   }
-  private askAgain(pcId: string): Promise<boolean> {
-    if (this.kind !== 'computer' || !this.list.isOwn(pcId) || this.stopping.signal.aborted)
-      return Promise.resolve(true);
-    let state = this.askStates.get(pcId);
-    if (!state) {
-      state = { need: 0, running: false, attempt: 0, waiters: [] };
-      this.askStates.set(pcId, state);
-    }
-    state.need++;
-    state.attempt = 0;
-    if (state.timer) {
-      clearTimeout(state.timer);
-      state.timer = undefined;
-    }
-    const first = new Promise<boolean>((resolve) => {
-      state.waiters.push(resolve);
-    });
-    if (!state.running) void this.runAsk(pcId, state);
-    return first;
+  private canAsk(pcId: string): boolean {
+    return !this.stopping.signal.aborted && this.kind === 'computer' && this.list.isOwn(pcId);
   }
-  private async runAsk(pcId: string, state: AskState): Promise<void> {
-    const alive = () =>
-      !this.stopping.signal.aborted && this.list.isOwn(pcId) && this.askStates.get(pcId) === state;
-    state.running = true;
-    try {
-      while (alive()) {
-        const target = state.need;
-        const ok = await this.sendRefresh(pcId);
-        if (!alive()) return;
-        if (ok && state.need === target) {
-          this.clearAsk(pcId);
-          return;
-        }
-        if (ok || state.need !== target) {
-          state.attempt = 0;
-          continue;
-        }
-        this.settleAsk(state, false);
-        const delay = Math.min(ASK_FIRST_MS * 2 ** state.attempt, ASK_MAX_MS);
-        state.attempt++;
-        state.timer = setTimeout(() => {
-          state.timer = undefined;
-          if (!state.running) void this.runAsk(pcId, state);
-        }, delay).unref();
-        return;
-      }
-      if (this.askStates.get(pcId) === state) this.clearAsk(pcId);
-    } finally {
-      state.running = false;
-    }
-  }
-  private async sendRefresh(pcId: string): Promise<boolean> {
+  private async askAgain(pcId: string, delay = ASK_FIRST_MS): Promise<boolean> {
+    this.stopAsk(pcId);
+    if (!this.canAsk(pcId)) return true;
     try {
       await this.callList(pcId, 'list.refresh');
       return true;
     } catch {
+      if (this.canAsk(pcId)) {
+        this.stopAsk(pcId);
+        const timer = setTimeout(() => {
+          this.askTimers.delete(pcId);
+          void this.askAgain(pcId, Math.min(delay * 2, ASK_MAX_MS));
+        }, delay).unref();
+        this.askTimers.set(pcId, timer);
+      }
       return false;
     }
   }
-  private settleAsk(state: AskState, confirmed: boolean): void {
-    const waiters = state.waiters.splice(0);
-    for (const resolve of waiters) resolve(confirmed);
+  private stopAsk(pcId: string): void {
+    clearTimeout(this.askTimers.get(pcId));
+    this.askTimers.delete(pcId);
   }
-  private clearAsk(pcId: string): void {
-    const state = this.askStates.get(pcId);
-    if (!state) return;
-    if (state.timer) clearTimeout(state.timer);
-    this.settleAsk(state, true);
-    this.askStates.delete(pcId);
-  }
-  private clearAllAsks(): void {
-    for (const pcId of [...this.askStates.keys()]) this.clearAsk(pcId);
+  private clearAsks(): void {
+    for (const timer of this.askTimers.values()) clearTimeout(timer);
+    this.askTimers.clear();
   }
   private async tellOwn(skip?: string): Promise<string[]> {
     const untold: string[] = [];
@@ -504,40 +444,15 @@ export class MyPcs {
     return untold;
   }
   private dropUnlisted(): void {
-    const currentPcs = this.list.pcs;
-    const currentIds = new Set(currentPcs.map((pc) => pc.id));
-    const dropped = this.lastPcs.filter((pc) => !currentIds.has(pc.id));
-    const droppedChildren = new Set([...this.lastChildren].filter((id) => !this.list.isChild(id)));
-    this.lastPcs = currentPcs;
-    this.lastChildren = new Set(this.store.state.children.map((c) => c.id));
-    for (const id of new Set([...dropped.map((pc) => pc.id), ...droppedChildren])) {
-      this.desk.stopPc(id);
-      this.clearAsk(id);
-      this.pageSeq.delete(id);
-      this.pageDone.delete(id);
-    }
+    for (const id of [...this.askTimers.keys()]) if (!this.list.isOwn(id)) this.stopAsk(id);
+    for (const id of [...this.pageReads.keys()])
+      if (!this.list.isOwn(id)) this.pageReads.delete(id);
     for (const link of [...this.links]) {
-      if (link.closed) {
+      if (link.closed || !this.list.get(link.pcId)) {
         this.links.delete(link);
-        continue;
-      }
-      if (currentIds.has(link.pcId) && !droppedChildren.has(link.pcId)) continue;
-      this.links.delete(link);
-      if (droppedChildren.has(link.pcId)) {
-        const done = link
-          .closeWith(refusal('This PC is no longer on the list.', true))
-          .catch(() => undefined)
-          .finally(() => {
-            this.pendingCloses.delete(done);
-          });
-        this.pendingCloses.add(done);
-      } else {
         link.close();
       }
     }
-  }
-  private async flushCloses(): Promise<void> {
-    if (this.pendingCloses.size > 0) await Promise.all([...this.pendingCloses]);
   }
   private dial(to: { id: string; name: string }, join?: string, onWaiting?: () => void) {
     const { privateKey, publicKey: key } = this.store.identity;

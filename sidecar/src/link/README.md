@@ -23,8 +23,8 @@ per computer among its own entries, and **`off`** (the ids forbidden to control 
    entries; anything longer is refused unread) and replaces the saved one. Only the
    answer to the newest question to that computer counts. Answers are never kept and
    repeated. A worker gets only computers and is never asked.
-4. **Ask me again (`list.refresh`):** sent to own entries after Allow, after Remove,
-   and on every new line. It is confirmed only after the other side fetches and saves
+4. **Ask me again (`list.refresh`):** sent to own entries when a computer comes online,
+   after Allow, after Remove, and on every new line. It is confirmed only after the other side fetches and saves
    the new page and ends the lines and commands of whoever left it. Until confirmed,
    it is repeated with longer and longer pauses.
 5. **Coming online:** a PC asks its own computers for their pages before taking calls
@@ -95,7 +95,7 @@ the old list no longer counts. The key is never part of an error, a log or the l
 | `myPcs.ts` | This PC, join links, page refreshes, and its open links. Start here |
 | `linkStore.ts` | The key and saved state (`parent`, `children`, `pages`, `off`) |
 | `pcList.ts` | Own entries, saved pages, and deriving the list, names, kind, and control |
-| `linkCalls.ts` | The table of calls, per-PC running limits, cancellation, and deduplication |
+| `linkCalls.ts` | The table of calls, per-PC running limits, and deduplication |
 | `dialPc.ts` | Opening a link, and being dialled |
 | `pcLink.ts` | Sealed pipes and calls both ways over `Tunnel` |
 

@@ -6,7 +6,6 @@ import type { PcList } from './pcList.js';
 interface CallContext {
   list: PcList;
   callerId: string;
-  signal: AbortSignal;
   refresh: (callerId: string) => Promise<void>;
 }
 interface LinkCallEntry<I extends z.ZodTypeAny, O extends z.ZodTypeAny> {
@@ -69,7 +68,6 @@ interface CallEntry {
 }
 interface PcCalls {
   calls: Map<string, CallEntry>;
-  active: Set<AbortController>;
   evictedAt: number;
   running: number;
   syncing: number;
@@ -93,14 +91,7 @@ export class CallDesk {
     private readonly onRefresh: (callerId: string) => Promise<void> = () => Promise.resolve(),
   ) {}
 
-  /** Aborts running commands for a dropped PC while keeping its running count and call ids. */
-  stopPc(pcId: string): void {
-    const pc = this.pcs.get(pcId);
-    if (!pc) return;
-    for (const controller of pc.active) controller.abort();
-  }
-  stopAll(): void {
-    for (const pc of this.pcs.values()) for (const controller of pc.active) controller.abort();
+  forgetAll(): void {
     this.pcs.clear();
   }
 
@@ -157,7 +148,6 @@ export class CallDesk {
   private start(callerId: string, call: LinkCall, method: LinkMethod, now: number) {
     const pc = this.pcs.get(callerId) ?? {
       calls: new Map(),
-      active: new Set(),
       evictedAt: 0,
       running: 0,
       syncing: 0,
@@ -165,13 +155,10 @@ export class CallDesk {
     const { isList } = LINK_CALLS[method];
     if (isList ? pc.syncing >= MAX_SYNC_PER_PC : pc.running >= MAX_RUNNING_PER_PC) return null;
     this.pcs.set(callerId, pc);
-    const controller = new AbortController();
-    pc.active.add(controller);
-    const answer = this.run(callerId, call, method, controller.signal);
+    const answer = this.run(callerId, call, method);
     if (isList) {
       pc.syncing++;
       void answer.finally(() => {
-        pc.active.delete(controller);
         pc.syncing--;
       });
       return answer;
@@ -180,7 +167,6 @@ export class CallDesk {
     pc.calls.set(call.id, started);
     pc.running++;
     void answer.finally(() => {
-      pc.active.delete(controller);
       pc.running--;
       started.finishedAt = Date.now();
       trim(pc);
@@ -188,22 +174,16 @@ export class CallDesk {
     return answer;
   }
 
-  private async run(
-    callerId: string,
-    call: LinkCall,
-    method: LinkMethod,
-    signal: AbortSignal,
-  ): Promise<LinkAnswer> {
+  private async run(callerId: string, call: LinkCall, method: LinkMethod): Promise<LinkAnswer> {
     try {
       const def = LINK_CALLS[method] as LinkCallEntry<z.ZodTypeAny, z.ZodTypeAny>;
       const parsed = def.input.safeParse(call.input);
       if (!parsed.success)
         throw new Error(`${this.ownName} did not understand this. Update DROIDEX on both PCs.`);
       const value: unknown = await def.run(
-        { list: this.list, callerId, signal, refresh: this.onRefresh },
+        { list: this.list, callerId, refresh: this.onRefresh },
         parsed.data,
       );
-      if (signal.aborted) throw new Error(`This PC is no longer on ${this.ownName}’s list.`);
       return { type: 'answer', id: call.id, ok: true, value };
     } catch (cause) {
       const msg = cause instanceof Error ? cause.message : `${this.ownName} could not do this.`;
