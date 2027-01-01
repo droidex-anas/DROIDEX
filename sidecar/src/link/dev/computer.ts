@@ -99,7 +99,9 @@ const commands: Partial<Record<string, (argument: string) => Promise<string>>> =
       linkedThere.length > 0
         ? ` Gone with it, but still linked there: ${linkedThere.join(', ')}.`
         : '';
-    return `${target} is removed.${gone}${learnLater(untold)}`;
+    const others = untold.filter((pc) => pc !== target);
+    const later = others.length < untold.length ? ' It can’t be reached and learns it later.' : '';
+    return `${target} is removed.${later}${gone}${learnLater(others)}`;
   },
   control: async (words) => {
     const [, target = '', value] = /^(.*) (on|off)$/.exec(words) ?? [];

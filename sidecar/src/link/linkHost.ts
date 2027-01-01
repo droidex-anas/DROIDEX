@@ -12,11 +12,13 @@ import { sharedUserSchema, type LinkedUser, type UserLinks } from './linkedUser.
 import { MyPcs } from './myPcs.js';
 import { Declined } from './pcLink.js';
 
-// A link works for ten minutes. A PC that is alone stays reachable a little longer.
-const ALONE_MS = 11 * 60_000;
 const ANSWER_MS = 10_000;
 
-const savedSchema = z.object({ parent: z.unknown(), children: z.array(z.unknown()) });
+const savedSchema = z.object({
+  claimed: z.boolean(),
+  parent: z.unknown(),
+  children: z.array(z.unknown()),
+});
 
 const inPlainWords = (error: unknown) =>
   isDamagedList(error)
@@ -34,8 +36,8 @@ interface Options {
 }
 
 /**
- * The links of the PC this engine runs on. Without any linked PC there is no line to
- * the relay, and the key is neither made nor read.
+ * The links of the PC this engine runs on. Before its first link, and after `leave`, there
+ * is no line to the relay, and the key is neither made nor read.
  */
 export class LinkHost implements LinkedPcs {
   private pcs: MyPcs | undefined;
@@ -43,7 +45,6 @@ export class LinkHost implements LinkedPcs {
   private problem: string | null = null;
   private joining: YourPcs['joining'] = null;
   private readonly answered = new Map<string, boolean>();
-  private alone: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
   private hadParent = false;
   /** The computers that have what this one has to say about the user. */
@@ -56,13 +57,15 @@ export class LinkHost implements LinkedPcs {
     });
   }
 
-  /** Opens the links if another PC is linked. What goes wrong is part of the state. */
+  /** Opens the links if there ever was one. What goes wrong is part of the state. */
   async start(): Promise<void> {
     try {
       const saved = await this.options.file.loadList();
       const own = saved ? savedSchema.parse(JSON.parse(saved)) : null;
-      if (own?.parent || own?.children.length) await this.open();
-      else await this.follow({ status: 'left', linkedPcs: 0 });
+      if (!own?.parent && !own?.children.length)
+        await this.follow({ status: 'left', linkedPcs: 0 });
+      // Also with an empty list, so that a PC that was off when it was removed hears of it.
+      if (own?.claimed) await this.open();
     } catch (error) {
       this.problem = errMsg(inPlainWords(error));
       this.changed();
@@ -117,7 +120,7 @@ export class LinkHost implements LinkedPcs {
   }
 
   hasPcs(): boolean {
-    return this.opening !== undefined;
+    return this.pcs ? this.pcs.list.pcs.length > 0 : this.opening !== undefined;
   }
 
   /**
@@ -187,7 +190,6 @@ export class LinkHost implements LinkedPcs {
   private changed(): void {
     if (this.stopped) return;
     this.options.onChange(this.state);
-    this.closeWhenAlone();
     if (this.pcs) this.followUser(this.pcs);
   }
 
@@ -273,11 +275,7 @@ export class LinkHost implements LinkedPcs {
       await this.leave();
       pcs = await this.open();
     }
-    try {
-      return await pcs.invite(kind);
-    } finally {
-      this.closeWhenAlone();
-    }
+    return pcs.invite(kind);
   }
 
   private async join(link: string): Promise<{ name: string; kind: PcKind }> {
@@ -311,20 +309,10 @@ export class LinkHost implements LinkedPcs {
   }
 
   private close(): void {
-    clearTimeout(this.alone);
     this.pcs?.stop();
     this.pcs = undefined;
     this.opening = undefined;
     this.answered.clear();
-  }
-
-  private closeWhenAlone(): void {
-    clearTimeout(this.alone);
-    const { pcs } = this;
-    if (!pcs || pcs.list.pcs.length > 0 || pcs.waiting.length > 0 || this.joining) return;
-    this.alone = setTimeout(() => {
-      this.close();
-    }, ALONE_MS).unref();
   }
 
   private async askAgain(): Promise<void> {
