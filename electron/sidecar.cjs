@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const { createConnectorVault } = require('./connectorVault.cjs');
+const { createLinkKeyStore } = require('./linkKeyStore.cjs');
 const { createTerminalAdmissionChannel } = require('./terminalAdmission.cjs');
 const { forkUtilitySidecar } = require('./utilitySidecar.cjs');
 
@@ -26,6 +27,7 @@ const FACTORY_API_KEY_READ_WARNING =
 function createSidecarSupervisor(options) {
   const canvasAssetSecret = crypto.randomBytes(32).toString('hex');
   const connectorVault = createConnectorVault({ userData: () => options.userData() });
+  const linkKeyStore = createLinkKeyStore({ userData: () => options.userData() });
   const spawnProcess = options.spawnProcess || forkUtilitySidecar;
   const output = options.stdout || process.stdout;
   const errorOutput = options.stderr || process.stderr;
@@ -313,6 +315,7 @@ function createSidecarSupervisor(options) {
           if (nextChild.connected) nextChild.send(reply, () => undefined);
         };
         if (connectorVault.answer(message, send)) return;
+        if (linkKeyStore.answer(message, send)) return;
         options.onMessage?.(message, send, () => activeRun !== run);
       });
     });

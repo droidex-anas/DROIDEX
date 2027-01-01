@@ -57,4 +57,4 @@ function createConnectorVault({ userData, safeStorage = lazySafeStorage }) {
   return { answer };
 }
 
-module.exports = { createConnectorVault };
+module.exports = { createConnectorVault, lazySafeStorage };
