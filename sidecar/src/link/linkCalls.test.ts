@@ -9,7 +9,7 @@ import { PcList } from './pcList.js';
 
 const INPUTS: Record<keyof typeof LINK_CALLS, unknown> = {
   ping: null,
-  'list.sync': { added: [], removed: [] },
+  'list.sync': { pcs: [], removals: [] },
 };
 
 async function addPc(list: PcList, name: string, kind: 'computer' | 'worker') {

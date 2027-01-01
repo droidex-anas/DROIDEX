@@ -83,6 +83,7 @@ const commands: Partial<Record<string, (argument: string) => Promise<string> | s
 function find(target: string): ListedPc {
   const found = pcs.list.pcs.find((pc) => pc.name === target);
   if (found) return found;
+  if (pcs.isRemoved) throw new Error(`${name} was removed from the list.`);
   const names = pcs.list.pcs.map((pc) => pc.name).join(', ') || 'no other PC yet';
   throw new Error(`${name} has no PC called “${target}” on its list. It has: ${names}.`);
 }
@@ -93,7 +94,7 @@ function learnLater(untold: string[]): string {
 
 function listPcs(): string {
   const describe = (pc: ListedPc) => {
-    const adder = pcs.list.get(pc.addedBy)?.name ?? name;
+    const adder = pcs.list.get(pc.from)?.name ?? name;
     const control = pcs.list.mayControl(pc.id) ? 'can control' : 'can’t control';
     return `${pc.name}: ${pc.kind}, added by ${adder}, ${control} ${name}`;
   };

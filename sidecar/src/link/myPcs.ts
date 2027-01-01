@@ -11,10 +11,22 @@ const HELD_MS = 5_000;
 const RETRY_MS = 500;
 const TELL_MS = 10_000;
 const JOIN_MS = 10 * 60_000;
+const MAX_LINKS_PER_PC = 4;
+
+const refusal = (reason: string, isRemoved = false): wire.LinkRefused => ({
+  type: 'refused',
+  reason,
+  ...(isRemoved ? { isRemoved: true } : {}),
+});
 
 export function readJoinLink(text: string): { id: string; secret: string } {
   const [prefix, id, secret, ...rest] = text.trim().split('.');
-  if (prefix !== 'droidex' || !wire.pcIdSchema.safeParse(id).success || !secret || rest.length > 0)
+  if (
+    prefix !== 'droidex' ||
+    !wire.pcIdSchema.safeParse(id).success ||
+    !wire.joinSecretSchema.safeParse(secret).success ||
+    rest.length > 0
+  )
     throw new Error('This is not a join link. Copy the whole link from your computer.');
   return { id, secret };
 }
@@ -34,12 +46,14 @@ export class MyPcs {
   private readonly joinSecrets = new Map<string, { kind: wire.PcKind; until: number }>();
   private readonly asking = new Map<string, Asking>();
   private readonly stopping = new AbortController();
+  private lastPcs: readonly ListedPc[];
   private constructor(
     private readonly relayUrl: string,
     readonly name: string,
     private readonly store: LinkStore,
   ) {
     this.list = new PcList(store);
+    this.lastPcs = this.list.pcs;
     this.list.onChange = this.dropUnlisted.bind(this);
     this.desk = new calls.CallDesk(this.list, name);
     this.incoming = new IncomingLinks(store, {
@@ -57,8 +71,14 @@ export class MyPcs {
   get kind(): wire.PcKind {
     return this.store.state.kind;
   }
+  get isRemoved(): boolean {
+    return this.list.isRemoved;
+  }
   get waiting(): { id: string; name: string }[] {
     return [...this.asking].map(([id, { pc }]) => ({ id, name: pc.name }));
+  }
+  hasLink(pcId: string): boolean {
+    return this.linksFor(pcId).length > 0;
   }
   stop(): void {
     this.stopping.abort();
@@ -66,11 +86,14 @@ export class MyPcs {
   }
   async leave(): Promise<void> {
     await this.store.startOver();
+    this.lastPcs = [];
+    this.desk.forgetAll();
     this.closeAll();
   }
   async invite(kind: wire.PcKind): Promise<string> {
     if (this.kind !== 'computer')
       throw new Error(`${this.name} is a worker. Make the link on a computer.`);
+    if (this.isRemoved) throw new Error('This PC was removed. Let it leave its list first.');
     await this.incoming.goOnline();
     for (const [old, { until }] of this.joinSecrets)
       if (until <= Date.now()) this.joinSecrets.delete(old);
@@ -82,7 +105,7 @@ export class MyPcs {
     const { id, secret } = readJoinLink(joinLink);
     if (id === this.store.identity.id)
       throw new Error('This link was made on this PC. Use it on the one you want to add.');
-    if (this.list.removal(this.store.identity.id)) await this.leave();
+    if (this.isRemoved) await this.leave();
     if (this.list.pcs.length > 0)
       throw new Error(`${this.name} is already linked. Let it leave its list first.`);
     const ownId = this.store.identity.id;
@@ -134,11 +157,18 @@ export class MyPcs {
       if (link.closed) link = await this.linkTo(pcId);
       return link.call({ id, method, input, startId, age: Math.max(0, Date.now() - sentAt) });
     }, 'The line to the other PC was lost and did not come back. It may still have done this, so check there before you ask again.');
-    return calls.LINK_CALLS[method].output.parse(value);
+    const parsed = calls.LINK_CALLS[method].output.safeParse(value);
+    if (!parsed.success)
+      throw new Error('The other PC sent an answer this one did not understand.');
+    return parsed.data;
   }
   private closeAll(): void {
     this.incoming.relay.stop();
     for (const link of this.links) link.close();
+  }
+  private linksFor(pcId: string): PcLink[] {
+    for (const link of this.links) if (link.closed) this.links.delete(link);
+    return [...this.links].filter((link) => link.pcId === pcId);
   }
   private async comeBack<T>(step: () => Promise<T>, gaveUp: string): Promise<T> {
     let lostAt: number | null = null;
@@ -166,37 +196,41 @@ export class MyPcs {
       const asking = isNew ? await this.checkJoin(id, hello) : null;
       if (asking) {
         send({ type: 'waiting' });
-        if (!(await asking.allowed)) throw new Refused(`${this.name} did not allow this computer.`);
+        if (!(await asking.allowed))
+          throw new Refused('This computer did not allow the join request.');
       }
+      if (this.linksFor(id).length >= MAX_LINKS_PER_PC)
+        throw new Refused('Too many open lines from this PC.');
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      await pipe.closeWith({ type: 'refused', reason: error.message, removal: error.removal });
+      await pipe.closeWith(refusal(error.message, error.isRemoved));
       return;
     }
     const kind = this.list.get(id)?.kind;
-    if (kind) send({ type: 'welcome', name: this.name, kind, startId: this.desk.startId });
+    if (!kind) {
+      pipe.close();
+      return;
+    }
+    send({ type: 'welcome', name: this.name, kind, startId: this.desk.startId });
     this.openLink(id, hello.startId, pipe);
     if (isNew && kind === 'worker') void this.reach(this.list.pcs, id);
   }
   private async checkJoin(id: string, { join, key, name }: wire.LinkHello): Promise<Asking | null> {
-    const removal = this.list.removal(id);
-    if (removal)
+    if (this.list.isRemovedPc(id))
       throw new Refused(
-        `This PC was removed from ${this.name}’s list. To link it again, make a new link on ${this.name} and join with it.`,
-        removal,
+        'This PC was removed from the list. To link it again, make a new link on a computer and join with it.',
+        true,
       );
     const existing = this.asking.get(id);
     if (existing) return existing;
     if (!join)
       throw new Refused(
-        `${this.name} does not have this PC on its list. If you just added it, try again in a moment. Otherwise join with a new link.`,
+        'This PC is not on the list. If you just added it, try again in a moment. Otherwise join with a new link.',
       );
     const link = this.joinSecrets.get(join);
     this.joinSecrets.delete(join);
     if (!link || link.until <= Date.now())
-      throw new Refused(
-        `This link was already used or is older than ten minutes. Make a new one on ${this.name}.`,
-      );
+      throw new Refused('This link was already used or is older than ten minutes. Make a new one.');
     if (link.kind === 'worker') {
       await this.list.add({ key, name, kind: 'worker' });
       return null;
@@ -215,19 +249,24 @@ export class MyPcs {
     return asking;
   }
   private linkTo(pcId: string): Promise<PcLink> {
-    const open = [...this.links].find((link) => link.pcId === pcId && !link.closed);
+    const open = this.linksFor(pcId).at(0);
     if (open) return Promise.resolve(open);
     const active = this.dialling.get(pcId);
     if (active) return active;
     const promise = (async () => {
       const pc = this.list.get(pcId);
-      if (!pc) throw new Error(`This PC is not on ${this.name}’s list.`);
+      if (!pc)
+        throw new Error(
+          this.isRemoved
+            ? 'This PC was removed from the list.'
+            : `This PC is not on ${this.name}’s list.`,
+        );
       try {
         const { pipe, welcome } = await this.dial(pc);
         return this.openLink(pcId, welcome.startId, pipe);
       } catch (error) {
-        if (error instanceof Refused && error.removal)
-          await this.list.merge({ added: [], removed: [error.removal] });
+        if (error instanceof Refused && error.isRemoved && this.list.get(pcId)?.kind === 'computer')
+          await this.list.markRemoved();
         throw error;
       }
     })().finally(() => {
@@ -237,15 +276,19 @@ export class MyPcs {
     return promise;
   }
   private openLink(pcId: string, startId: string, pipe: PcLink): PcLink {
-    if (this.stopping.signal.aborted || !this.list.get(pcId)) {
+    if (
+      this.stopping.signal.aborted ||
+      !this.list.get(pcId) ||
+      this.linksFor(pcId).length >= MAX_LINKS_PER_PC
+    ) {
       pipe.close();
       throw new Error('This PC is no longer linked.');
     }
-    for (const link of this.links) if (link.closed) this.links.delete(link);
     pipe.attach(pcId, startId, {
       answer: (call) => this.desk.answer(pcId, call),
-      refused: ({ removal }) => {
-        if (removal) void this.list.merge({ added: [], removed: [removal] }).catch(() => undefined);
+      refused: ({ isRemoved }) => {
+        if (isRemoved && this.list.get(pcId)?.kind === 'computer')
+          void this.list.markRemoved().catch(() => undefined);
       },
     });
     this.links.add(pipe);
@@ -253,34 +296,62 @@ export class MyPcs {
     return pipe;
   }
   private async tell(link: PcLink): Promise<void> {
-    const pc = this.list.get(link.pcId);
-    if (!pc || this.kind !== 'computer') return;
-    const input = this.list.signedListFor(pc.kind);
-    const { startId } = link;
-    const deadline = setTimeout(link.close.bind(link), TELL_MS);
-    try {
-      await link.call({ id: crypto.randomUUID(), method: 'list.sync', input, startId, age: 0 });
-    } finally {
-      clearTimeout(deadline);
+    if (this.kind !== 'computer') return;
+    for (let round = 0; round < 2; round++) {
+      const pc = this.list.get(link.pcId);
+      if (!pc || link.closed) return;
+      const input = this.list.listFor(pc.kind);
+      const { startId } = link;
+      const deadline = setTimeout(link.close.bind(link), TELL_MS);
+      const raw = await link
+        .call({ id: crypto.randomUUID(), method: 'list.sync', input, startId, age: 0 })
+        .finally(() => {
+          clearTimeout(deadline);
+        });
+      if (pc.kind !== 'computer') return;
+      const answer = wire.syncListSchema.safeParse(raw);
+      if (!answer.success) {
+        link.close();
+        return;
+      }
+      if (!(await this.list.takeSyncAnswer(pc.id, answer.data, input))) return;
     }
   }
   private async reach(pcs: readonly ListedPc[], skip?: string): Promise<string[]> {
     const untold: string[] = [];
-    const tell = ({ id, name }: ListedPc) =>
-      this.linkTo(id)
-        .then((link) => this.tell(link))
-        .catch(() => {
-          untold.push(name);
-        });
-    await Promise.all(pcs.filter((pc) => pc.id !== skip).map(tell));
+    await Promise.all(
+      pcs
+        .filter((pc) => pc.id !== skip)
+        .map(({ id, name }) =>
+          this.linkTo(id)
+            .then((link) => this.tell(link))
+            .catch(() => void untold.push(name)),
+        ),
+    );
     return untold;
   }
   private dropUnlisted(): void {
+    const dropped = this.lastPcs.filter((pc) => !this.list.get(pc.id));
+    this.lastPcs = this.list.pcs;
+    if (this.list.isRemoved) this.desk.forgetAll();
+    else for (const pc of dropped) this.desk.forget(pc.id);
+    const told = new Set<string>();
+    const say = (removed: boolean) =>
+      refusal(
+        removed ? 'This PC was removed from the list.' : 'This PC is no longer on the list.',
+        removed,
+      );
     for (const link of this.links) {
       if (link.closed || this.list.get(link.pcId)) continue;
-      const reason = `This PC is no longer on ${this.name}’s list.`;
-      void link.closeWith({ type: 'refused', reason, removal: this.list.removal(link.pcId) });
+      told.add(link.pcId);
+      void link.closeWith(say(this.list.isRemovedPc(link.pcId)));
     }
+    if (this.kind !== 'computer' || this.list.isRemoved || this.stopping.signal.aborted) return;
+    for (const pc of dropped)
+      if (this.list.isRemovedPc(pc.id) && !told.has(pc.id))
+        void this.dial(pc)
+          .then(({ pipe }) => pipe.closeWith(say(true)))
+          .catch(() => undefined);
   }
   private dial(to: { id: string; name: string }, join?: string, onWaiting?: () => void) {
     const { privateKey, publicKey: key } = this.store.identity;

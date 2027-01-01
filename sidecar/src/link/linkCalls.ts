@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { signedListSchema } from '@droidex/protocol/wire';
+import { syncListSchema } from '@droidex/protocol/wire';
 import type { LinkAnswer, LinkCall, PcKind } from '@droidex/protocol/wire';
 import type { PcList } from './pcList.js';
 
@@ -8,7 +8,7 @@ interface LinkCallEntry<I extends z.ZodTypeAny, O extends z.ZodTypeAny> {
   needsControl: boolean;
   input: I;
   output: O;
-  run: (list: PcList, input: z.output<I>) => Promise<z.input<O>>;
+  run: (list: PcList, input: z.output<I>, callerId: string) => Promise<z.input<O>>;
 }
 const entry = <I extends z.ZodTypeAny, O extends z.ZodTypeAny>(v: LinkCallEntry<I, O>) => v;
 
@@ -23,38 +23,56 @@ export const LINK_CALLS = {
   'list.sync': entry({
     from: ['computer'],
     needsControl: false,
-    input: signedListSchema,
-    output: z.null(),
-    run: async (list, input) => {
-      await list.merge(input);
-      return null;
-    },
+    input: syncListSchema,
+    output: syncListSchema,
+    run: (list, input, callerId) => list.receiveSync(callerId, input),
   }),
 };
 export type LinkMethod = keyof typeof LINK_CALLS;
 export type LinkInput<M extends LinkMethod> = z.input<(typeof LINK_CALLS)[M]['input']>;
 export type LinkOutput<M extends LinkMethod> = z.output<(typeof LINK_CALLS)[M]['output']>;
 
-const MAX_RUNNING = 64;
 const MAX_RUNNING_PER_PC = 16;
 const MAX_SYNC_PER_PC = 4;
+const MAX_KEPT_PER_PC = 4096;
 const MAX_AGE_MS = 5 * 60_000;
 const KEEP_ANSWER_MS = 10 * 60_000;
 
 interface CallEntry {
   answer: Promise<LinkAnswer>;
+  startedAt: number;
   finishedAt: number | null;
+}
+interface PcCalls {
+  calls: Map<string, CallEntry>;
+  evictedAt: number;
+  running: number;
+  syncing: number;
+}
+
+function trim(pc: PcCalls): void {
+  for (const [id, item] of pc.calls) {
+    if (pc.calls.size <= MAX_KEPT_PER_PC) break;
+    if (item.finishedAt === null) continue;
+    pc.calls.delete(id);
+    if (item.startedAt > pc.evictedAt) pc.evictedAt = item.startedAt;
+  }
 }
 
 export class CallDesk {
   readonly startId = crypto.randomUUID();
-  private readonly calls = new Map<string, CallEntry>();
-  private readonly counts = { call: new Map<string, number>(), sync: new Map<string, number>() };
-  private running = 0;
+  private readonly pcs = new Map<string, PcCalls>();
   constructor(
     private readonly list: PcList,
     private readonly ownName: string,
   ) {}
+
+  forget(pcId: string): void {
+    this.pcs.delete(pcId);
+  }
+  forgetAll(): void {
+    this.pcs.clear();
+  }
 
   answer(callerId: string, call: LinkCall): Promise<LinkAnswer> {
     const refuse = (error: string): Promise<LinkAnswer> =>
@@ -70,56 +88,68 @@ export class CallDesk {
       return refuse(
         `${from.name} is a ${from.kind}, so ${this.ownName} does nothing it asks. To change that, remove it and join it again as a computer.`,
       );
-    const before = Date.now() - KEEP_ANSWER_MS;
-    for (const [k, { finishedAt }] of this.calls)
-      if (finishedAt !== null && finishedAt < before) this.calls.delete(k);
-    const key = `${callerId} ${call.id}`;
-    const known = this.calls.get(key);
+    const now = Date.now();
+    const pc = this.pcs.get(callerId);
+    if (pc)
+      for (const [id, { finishedAt }] of pc.calls)
+        if (finishedAt !== null && finishedAt < now - KEEP_ANSWER_MS) pc.calls.delete(id);
+    const known = pc?.calls.get(call.id);
     if (known) return known.answer;
     if (wanted.needsControl && !this.list.mayControl(callerId))
       return refuse(
         `${from.name} may not control ${this.ownName}. Turn “Can control this computer” on for it on ${this.ownName}.`,
       );
-    if (call.startId !== this.startId || call.age > MAX_AGE_MS)
+    const stale =
+      call.startId !== this.startId ||
+      call.age > MAX_AGE_MS ||
+      (pc !== undefined && pc.evictedAt > 0 && call.age > 0 && now - call.age <= pc.evictedAt);
+    if (stale)
       return refuse(
         `The line to ${this.ownName} was lost, and it can’t tell whether it already did this. Check there before you ask again.`,
       );
-    const busy = `${this.ownName} is busy. Try again in a moment.`;
-    return this.start(key, callerId, call, method) ?? refuse(busy);
+    return (
+      this.start(callerId, call, method, now) ??
+      refuse(`${this.ownName} is busy. Try again in a moment.`)
+    );
   }
 
-  private start(key: string, callerId: string, call: LinkCall, method: LinkMethod) {
+  private start(callerId: string, call: LinkCall, method: LinkMethod, now: number) {
+    const pc = this.pcs.get(callerId) ?? { calls: new Map(), evictedAt: 0, running: 0, syncing: 0 };
     const isSync = method === 'list.sync';
-    const map = isSync ? this.counts.sync : this.counts.call;
-    const n = map.get(callerId) ?? 0;
-    if (isSync ? n >= MAX_SYNC_PER_PC : n >= MAX_RUNNING_PER_PC || this.running >= MAX_RUNNING)
-      return null;
-    const started = { answer: this.run(call, method), finishedAt: null as number | null };
-    this.calls.set(key, started);
-    map.set(callerId, n + 1);
-    if (!isSync) this.running++;
+    if (isSync ? pc.syncing >= MAX_SYNC_PER_PC : pc.running >= MAX_RUNNING_PER_PC) return null;
+    this.pcs.set(callerId, pc);
+    const started: CallEntry = {
+      answer: this.run(callerId, call, method),
+      startedAt: now,
+      finishedAt: null,
+    };
+    pc.calls.set(call.id, started);
+    if (isSync) pc.syncing++;
+    else pc.running++;
     void started.answer.then(() => {
-      if (!isSync) this.running--;
-      const left = (map.get(callerId) ?? 1) - 1;
-      if (left > 0) map.set(callerId, left);
-      else map.delete(callerId);
-      started.finishedAt = Date.now();
+      if (isSync) {
+        pc.syncing--;
+        pc.calls.delete(call.id);
+      } else {
+        pc.running--;
+        started.finishedAt = Date.now();
+        trim(pc);
+      }
     });
     return started.answer;
   }
 
-  private async run(call: LinkCall, method: LinkMethod): Promise<LinkAnswer> {
+  private async run(callerId: string, call: LinkCall, method: LinkMethod): Promise<LinkAnswer> {
     try {
       const def = LINK_CALLS[method] as LinkCallEntry<z.ZodTypeAny, z.ZodTypeAny>;
-      const value: unknown = await def.run(this.list, def.input.parse(call.input));
+      const parsed = def.input.safeParse(call.input);
+      if (!parsed.success)
+        throw new Error(`${this.ownName} did not understand this. Update DROIDEX on both PCs.`);
+      const value: unknown = await def.run(this.list, parsed.data, callerId);
       return { type: 'answer', id: call.id, ok: true, value };
     } catch (cause) {
       const msg = cause instanceof Error ? cause.message : `${this.ownName} could not do this.`;
-      const error =
-        cause instanceof z.ZodError
-          ? `${this.ownName} did not understand this. Update DROIDEX on both PCs.`
-          : msg.slice(0, 2000);
-      return { type: 'answer', id: call.id, ok: false, error };
+      return { type: 'answer', id: call.id, ok: false, error: msg.slice(0, 2000) };
     }
   }
 }

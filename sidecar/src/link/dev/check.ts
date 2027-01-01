@@ -109,6 +109,9 @@ async function goThrough(steps: Steps, folder: string, relayUrl: string): Promis
   await soonSays('so does linux reach mac', ['linux', 'ping', 'mac'], answers);
 
   await works('mac removes linux', ['mac', 'remove', 'linux'], 'is removed');
+  await soonSays('linux cleared its list', ['linux', 'pcs'], (text) =>
+    text.includes('No other PC'),
+  );
   await refused('linux can’t reach mac any more', ['linux', 'ping', 'mac'], 'removed');
   await soonSays('vm heard of it', ['vm', 'pcs'], (text) => !text.includes('linux'));
   await refused('vm refuses linux too', ['linux', 'ping', 'vm'], 'removed');
@@ -233,7 +236,13 @@ async function dialAs(
     },
   });
   return pipe.attach(to.id, welcome.startId, {
-    answer: ({ id }) => Promise.resolve({ type: 'answer', id, ok: true, value: null }),
+    answer: ({ id, method }) =>
+      Promise.resolve({
+        type: 'answer',
+        id,
+        ok: true,
+        value: method === 'list.sync' ? { pcs: [], removals: [] } : null,
+      }),
     refused: () => undefined,
   });
 }
