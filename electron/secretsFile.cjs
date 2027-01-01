@@ -3,19 +3,42 @@
 // read-modify-write. Only DROIDEX's keychain entry can read the file or write
 // one it will accept.
 
+const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 
 /** A failure the user or agent can act on; its message is shown as is and never holds a value. */
 class SecretsRefusal extends Error {}
 
+function isKeychainAvailable(safeStorage) {
+  return (
+    Boolean(safeStorage.isEncryptionAvailable()) &&
+    safeStorage.getSelectedStorageBackend?.() !== 'basic_text'
+  );
+}
+
 function keychainProblem(safeStorage) {
-  if (
-    !safeStorage.isEncryptionAvailable() ||
-    safeStorage.getSelectedStorageBackend?.() === 'basic_text'
-  ) {
-    return 'Secrets need the system keychain. Unlock it and restart DROIDEX.';
+  return isKeychainAvailable(safeStorage)
+    ? null
+    : 'Secrets need the system keychain. Unlock it and restart DROIDEX.';
+}
+
+async function writeAtomicFile(targetPath, bytes) {
+  const temporary = `${targetPath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  // Flushed before the rename, so a crash cannot leave a truncated file in its place.
+  const handle = await fs.open(temporary, 'wx', 0o600);
+  let renamed = false;
+  try {
+    try {
+      await handle.writeFile(bytes);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await fs.rename(temporary, targetPath);
+    renamed = true;
+  } finally {
+    if (!renamed) await fs.unlink(temporary).catch(() => {});
   }
-  return null;
 }
 
 /**
@@ -65,16 +88,7 @@ function createSecretsFile({ filePath, safeStorage, empty, isValid, unreadable }
       if (next === current) return false;
       const problem = keychainProblem(safeStorage);
       if (problem) throw new SecretsRefusal(problem);
-      const temporary = `${filePath()}.tmp`;
-      // Flushed before the rename, so a crash cannot leave a truncated file in its place.
-      const handle = await fs.open(temporary, 'w', 0o600);
-      try {
-        await handle.writeFile(safeStorage.encryptString(JSON.stringify(next)));
-        await handle.sync();
-      } finally {
-        await handle.close();
-      }
-      await fs.rename(temporary, filePath());
+      await writeAtomicFile(filePath(), safeStorage.encryptString(JSON.stringify(next)));
       document = next;
       return true;
     });
@@ -85,4 +99,10 @@ function createSecretsFile({ filePath, safeStorage, empty, isValid, unreadable }
   return { loaded, update };
 }
 
-module.exports = { createSecretsFile, keychainProblem, SecretsRefusal };
+module.exports = {
+  createSecretsFile,
+  isKeychainAvailable,
+  keychainProblem,
+  SecretsRefusal,
+  writeAtomicFile,
+};

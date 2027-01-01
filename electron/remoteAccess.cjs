@@ -2,6 +2,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createKeepAwake } = require('./keepAwake.cjs');
+const { isKeychainAvailable, writeAtomicFile } = require('./secretsFile.cjs');
 
 function createRemoteAccess(options) {
   let hostPromise = null;
@@ -11,10 +12,7 @@ function createRemoteAccess(options) {
   const filename = path.join(options.app.getPath('userData'), 'remote-access.bin');
 
   function encryptionAvailable() {
-    if (
-      !options.safeStorage.isEncryptionAvailable() ||
-      options.safeStorage.getSelectedStorageBackend?.() === 'basic_text'
-    ) {
+    if (!isKeychainAvailable(options.safeStorage)) {
       throw new Error(
         'Remote access requires the operating system keychain. Unlock it and restart Droidex.',
       );
@@ -36,9 +34,7 @@ function createRemoteAccess(options) {
   function save(value) {
     const run = writes.then(async () => {
       encryptionAvailable();
-      const temporary = `${filename}.tmp`;
-      await fs.writeFile(temporary, options.safeStorage.encryptString(value), { mode: 0o600 });
-      await fs.rename(temporary, filename);
+      await writeAtomicFile(filename, options.safeStorage.encryptString(value));
     });
     writes = run.catch(() => {});
     return run;
