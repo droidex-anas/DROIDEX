@@ -281,6 +281,20 @@ many other PCs this one is linked with. The user ID opens nothing and must never
 decide access. The same file keeps the last content of each kind that was sent, for
 Settings.
 
+Linked computers share the user ID and the counting switch over their sealed link.
+`electron/linkedUser.cjs` decides what follows, and keeps how far this PC is in
+`<userData>/user-link.json`:
+
+- A computer that joins notes that first, and sends nothing until it has the user ID
+  of the computer that invited it. It keeps its PC ID. If counting was off on it, it
+  goes off on all of them.
+- New IDs or a changed counting switch on one computer apply to all of them, also to
+  one that was off at the time: the later change wins. Each gets a new PC ID too.
+- A computer that leaves or was removed makes a new user ID and a new PC ID. The
+  others keep theirs.
+- A worker never gets the user ID and sends nothing. A computer with DROIDEX that
+  joined as a worker sends only the bug reports its user writes.
+
 Each event sets `$process_person_profile` to false, so PostHog keeps no profile,
 and `$geoip_disable` to true, so it looks up no location. PostHog still receives
 the connection's IP address; keep it from being stored under **Settings >

@@ -8,6 +8,7 @@ import type { LinkedPcs, RunHandlers, RunMethod } from '../runs/runLink.js';
 import { Unreachable } from './dialPc.js';
 import { Refused } from './joinLink.js';
 import type { linkFile } from './linkFile.js';
+import { sharedUserSchema, type LinkedUser, type UserLinks } from './linkedUser.js';
 import { MyPcs } from './myPcs.js';
 import { Declined } from './pcLink.js';
 
@@ -23,6 +24,7 @@ interface Options {
   keys: DesktopLinkKeyStore;
   file: ReturnType<typeof linkFile>;
   onChange: (state: YourPcs) => void;
+  user: LinkedUser;
   runs?: RunHandlers;
 }
 
@@ -38,14 +40,22 @@ export class LinkHost implements LinkedPcs {
   private readonly answered = new Map<string, boolean>();
   private alone: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
+  /** The computers that have what this one has to say about the user. */
+  private readonly synced = new Set<string>();
 
-  constructor(private readonly options: Options) {}
+  constructor(private readonly options: Options) {
+    options.user.onChange(() => {
+      this.synced.clear();
+      if (this.pcs) this.shareUser(this.pcs, this.pcs.list.pcs);
+    });
+  }
 
   /** Opens the links if another PC is linked. What goes wrong is part of the state. */
   async start(): Promise<void> {
     try {
       const saved = await this.options.file.loadList();
       if (saved && savedSchema.parse(JSON.parse(saved)).added.length > 0) await this.open();
+      else await this.follow({ status: 'left', linkedPcs: 0 });
     } catch (error) {
       const isDamaged = error instanceof SyntaxError || error instanceof z.ZodError;
       this.problem = isDamaged
@@ -174,14 +184,59 @@ export class LinkHost implements LinkedPcs {
     if (this.stopped) return;
     this.options.onChange(this.state);
     this.closeWhenAlone();
+    if (this.pcs) this.followUser(this.pcs);
+  }
+
+  private followUser(pcs: MyPcs): void {
+    void this.follow(this.userLinks(pcs));
+    // A computer that was away learns what changed as soon as there is a link.
+    for (const { id } of pcs.list.pcs) if (!pcs.hasLink(id)) this.synced.delete(id);
+    this.shareUser(
+      pcs,
+      pcs.list.pcs.filter(({ id }) => pcs.hasLink(id)),
+    );
+  }
+
+  /** What fails is repeated with the next change, and when DROIDEX starts. */
+  private follow(links: UserLinks): Promise<void> {
+    return this.options.user.follow(links).catch((error: unknown) => {
+      console.error('The user ID does not follow the links:', errMsg(error));
+    });
+  }
+
+  private userLinks(pcs: MyPcs): UserLinks {
+    const linkedPcs = pcs.list.pcs.length;
+    if (pcs.isRemoved) return { status: 'left', linkedPcs: 0 };
+    if (this.joining) return { status: 'joining', linkedPcs };
+    if (pcs.kind === 'worker') return { status: 'worker', linkedPcs };
+    const isJoined = pcs.list.pcs.some(({ kind }) => kind === 'computer');
+    return { status: isJoined ? 'joined' : 'alone', linkedPcs };
+  }
+
+  private shareUser(pcs: MyPcs, others: readonly { id: string; kind: PcKind }[]): void {
+    if (pcs.kind === 'worker') return;
+    for (const { id, kind } of others) {
+      if (kind === 'worker' || this.synced.has(id)) continue;
+      this.synced.add(id);
+      this.syncUser(pcs, id).catch(() => this.synced.delete(id));
+    }
+  }
+
+  private async syncUser(pcs: MyPcs, id: string): Promise<void> {
+    const { user } = this.options;
+    const theirs = await pcs.call(id, 'user.sync', await user.sync(null));
+    if (this.pcs === pcs) await user.sync(sharedUserSchema.parse(theirs));
   }
 
   private open(): Promise<MyPcs> {
-    const { name, relayUrl, runs, keys, file } = this.options;
+    const { name, relayUrl, runs, user, keys, file } = this.options;
     const onChange = () => {
       this.changed();
     };
-    this.opening ??= MyPcs.open({ name, relayUrl, runs, onChange }, { ...keys, ...file }).then(
+    this.opening ??= MyPcs.open(
+      { name, relayUrl, runs, user, onChange },
+      { ...keys, ...file },
+    ).then(
       (pcs) => {
         if (this.stopped) {
           pcs.stop();
@@ -227,6 +282,8 @@ export class LinkHost implements LinkedPcs {
     setJoining('connecting');
     try {
       const pcs = await this.ready();
+      // Saved before anything can arrive, so a crash never counts under the old user ID.
+      await this.options.user.follow({ status: 'joining', linkedPcs: 0 });
       return await pcs.join(link, () => {
         setJoining('waiting');
       });
@@ -241,6 +298,7 @@ export class LinkHost implements LinkedPcs {
     await this.options.keys.deleteKey();
     await this.options.file.deleteList();
     this.close();
+    await this.follow({ status: 'left', linkedPcs: 0 });
     this.problem = null;
     this.changed();
   }

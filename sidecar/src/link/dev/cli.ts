@@ -26,6 +26,7 @@ Each has its own data and home folder. None touches your own DROIDEX.
   npm run link -- mac remove linux         remove a PC, or turn a waiting one away
   npm run link -- mac run vm <folder> <command>   run a command there, as run_on does in a chat
   npm run link -- mac chat claude <folder> <message>   start a chat (or codex, droid)
+  npm run link -- mac ids                  show its user ID and PC ID
   npm run link -- vm kill                  end the worker as a crash would
   npm run link -- linux leave              make a PC forget all others
   npm run link -- down                     stop them and delete their data

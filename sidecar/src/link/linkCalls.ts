@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { signedListSchema } from '@droidex/protocol/wire';
 import type { LinkAnswer, LinkCall, PcKind } from '@droidex/protocol/wire';
 import type { RunHandlers, RunMethod } from '../runs/runLink.js';
+import { sharedUserSchema, type LinkedUser } from './linkedUser.js';
 import type { PcList } from './pcList.js';
 
 /** What a call works with on the PC that answers it. */
@@ -9,6 +10,8 @@ interface Answering {
   list: PcList;
   /** They check their input themselves. */
   runs?: RunHandlers;
+  /** Absent on a worker, which counts nobody. */
+  user?: Pick<LinkedUser, 'sync'>;
   /** Aborted when DROIDEX stops here. */
   stopped: AbortSignal;
 }
@@ -58,6 +61,17 @@ export const LINK_CALLS = {
     run: async ({ list }, input) => {
       await list.merge(input);
       return null;
+    },
+  }),
+  /** Each side takes the later user ID and counting switch of the two. */
+  'user.sync': entry({
+    from: ['computer'],
+    needsControl: false,
+    input: sharedUserSchema,
+    output: sharedUserSchema,
+    run: ({ user }, input) => {
+      if (!user) throw new Error('This PC has no user ID.');
+      return user.sync(input);
     },
   }),
   'run.probe': runEntry('run.probe'),

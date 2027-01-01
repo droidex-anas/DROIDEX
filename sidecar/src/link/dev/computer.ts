@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { pcKindSchema } from '@droidex/protocol/wire';
 import type { YourPcs, YourPcsAnswers, YourPcsReply, YourPcsRequest } from '@droidex/protocol/wire';
 import { chat } from './chat.js';
+import { createCounting } from './counting.js';
 import { messageOf } from './copies.js';
 
 const [name = '', folder = ''] = process.argv.slice(2);
@@ -42,12 +43,14 @@ const { createSidecarSupervisor } = fromElectron('./sidecar.cjs') as {
 
 let engine: ChildProcess | undefined;
 const pushes = new EventEmitter<{ state: [YourPcs] }>();
+const counting = createCounting(fromElectron, profile);
 const supervisor = createSidecarSupervisor({
   entryPath: () => join(root, 'sidecar/src/index.ts'),
   // tsx takes the paths to the packages from the tsconfig.json here.
   cwd: () => join(root, 'sidecar'),
   userData: () => profile,
   historyDir: () => join(profile, 'history'),
+  onMessage: counting.answer,
   onYourPcs: (state: YourPcs) => pushes.emit('state', state),
   // The folder tells its process apart, so that `down` finds it.
   spawnProcess: (entry: string, options: { cwd: string; env: NodeJS.ProcessEnv }) =>
@@ -108,6 +111,7 @@ const commands: Partial<Record<string, (argument: string) => Promise<string>>> =
     const { ms } = await ask({ type: 'ping', id: await find(target, 'pcs') });
     return `${target} answered in ${String(ms)} ms.`;
   },
+  ...counting.commands,
   run: runOn,
   chat: async (words) =>
     chat(await supervisor.start(), words, join(folder, `${name}-chat-${String(Date.now())}.md`)),

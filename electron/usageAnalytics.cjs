@@ -59,7 +59,6 @@ function createUsageAnalytics({
       reportedDay = null;
       await identity.forget();
     });
-    if (enabled) void reportActive();
     return { enabled };
   }
 
@@ -120,9 +119,13 @@ function createUsageAnalytics({
     return event;
   }
 
-  function registerIpc(desktopIpc) {
+  function registerIpc(desktopIpc, linkedUser) {
     desktopIpc.handle('usage-analytics-preference-get', preference);
-    desktopIpc.handle('usage-analytics-preference-set', ({ enabled }) => setEnabled(enabled));
+    desktopIpc.handle('usage-analytics-preference-set', async ({ enabled }) => {
+      const saved = await linkedUser.changeHere('switchRound', () => setEnabled(enabled));
+      if (enabled) void reportActive();
+      return saved;
+    });
   }
 
   return { registerIpc, preference, setEnabled, reportActive };

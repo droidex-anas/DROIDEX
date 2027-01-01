@@ -22,6 +22,11 @@ test('a PC without links never touches the keychain, and one whose key is lost c
       deleteList: () => Promise.resolve(void (list = null)),
     },
     onChange: () => undefined,
+    user: {
+      follow: () => Promise.resolve(),
+      sync: () => Promise.reject(new Error('No other computer is linked.')),
+      onChange: () => undefined,
+    },
   });
 
   await host.start();

@@ -66,6 +66,7 @@ gets that tool when it opens while a PC is linked.
 | `linkCalls.ts` | The table of calls, and that none runs twice |
 | `dialPc.ts`, `incomingLinks.ts` | Opening a link, and being dialled |
 | `linkHost.ts`, `windowLine.ts` | The links of an engine, and what its window asks |
+| `linkedUser.ts` | The line to Electron, which owns the user ID all linked computers share |
 | `linkFile.ts`, `thisPc.ts` | The list on disk, and this PC's name and relay |
 | `pcLink.ts`, `sealedPipe.ts` | Calls both ways, and small messages before big ones |
 

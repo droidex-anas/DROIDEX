@@ -12,6 +12,7 @@ import {
   type LinkMethod,
   type LinkOutput,
 } from './linkCalls.js';
+import type { LinkedUser } from './linkedUser.js';
 import { LinkStore, type LinkStorage } from './linkStore.js';
 import { PcLink } from './pcLink.js';
 import { PcList, type ListedPc } from './pcList.js';
@@ -29,6 +30,7 @@ interface Options {
   name: string;
   /** What this PC does when another one asks it to run something. */
   runs?: RunHandlers;
+  user?: Pick<LinkedUser, 'sync'>;
   /** The list, who waits for Allow or an open link changed. */
   onChange?: () => void;
 }
@@ -49,7 +51,7 @@ export class MyPcs {
     readonly name: string,
     private readonly store: LinkStore,
     private readonly onChange: () => void,
-    runs: RunHandlers | undefined,
+    answering: Pick<Options, 'runs' | 'user'>,
   ) {
     this.list = new PcList(store);
     this.list.onChange = () => {
@@ -57,7 +59,10 @@ export class MyPcs {
       this.onChange();
     };
     this.joinLinks = new JoinLinks(this.list, name);
-    this.desk = new CallDesk({ list: this.list, runs, stopped: this.stopping.signal }, name);
+    this.desk = new CallDesk(
+      { ...answering, list: this.list, stopped: this.stopping.signal },
+      name,
+    );
     this.incoming = new IncomingLinks(store, {
       relayUrl,
       budget: this.budget,
@@ -68,11 +73,11 @@ export class MyPcs {
   }
 
   static async open(
-    { relayUrl, name, runs, onChange = () => undefined }: Options,
+    { relayUrl, name, runs, user, onChange = () => undefined }: Options,
     storage: LinkStorage,
   ): Promise<MyPcs> {
     const store = await LinkStore.open(storage);
-    const pcs = new MyPcs(relayUrl, pcNameSchema.parse(name), store, onChange, runs);
+    const pcs = new MyPcs(relayUrl, pcNameSchema.parse(name), store, onChange, { runs, user });
     // A PC without links needs no line to the relay.
     if (pcs.list.pcs.length > 0) pcs.incoming.start();
     return pcs;

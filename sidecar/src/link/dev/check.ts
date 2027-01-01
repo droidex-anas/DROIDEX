@@ -14,6 +14,7 @@ import { LinkStore, type LinkStorage } from '../linkStore.js';
 import { MyPcs } from '../myPcs.js';
 import { PcLink } from '../pcLink.js';
 import { LinkBudget } from '../sealedPipe.js';
+import { UserCheck } from './checkUser.js';
 import { areRunning, ask, cutLines, messageOf, startCopies, stopCopies } from './copies.js';
 
 /** Returns whether every step went as it should. */
@@ -24,12 +25,15 @@ export async function check(folder: string): Promise<boolean> {
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   const steps = new Steps();
+  const user = new UserCheck(steps, folder);
   try {
+    await user.listen();
     const port = await startCopies(folder);
-    await goThrough(steps, folder, `ws://127.0.0.1:${String(port)}`);
+    await goThrough(steps, folder, `ws://127.0.0.1:${String(port)}`, user);
   } catch (error) {
     steps.report('the check could go on to its end', false, messageOf(error));
   } finally {
+    user.close();
     await stopCopies(folder);
   }
   steps.report('everything is stopped again', !areRunning(folder));
@@ -37,7 +41,7 @@ export async function check(folder: string): Promise<boolean> {
   return steps.failed === 0;
 }
 
-class Steps {
+export class Steps {
   failed = 0;
   report(what: string, ok: boolean, detail = ''): void {
     if (!ok) this.failed++;
@@ -45,7 +49,12 @@ class Steps {
   }
 }
 
-async function goThrough(steps: Steps, folder: string, relayUrl: string): Promise<void> {
+async function goThrough(
+  steps: Steps,
+  folder: string,
+  relayUrl: string,
+  user: UserCheck,
+): Promise<void> {
   const run = (name: string, command: string, argument?: string) =>
     ask(folder, name, command, argument);
   const works = async (what: string, [name, command, argument]: Words, part = '') => {
@@ -99,9 +108,12 @@ async function goThrough(steps: Steps, folder: string, relayUrl: string): Promis
   ]);
   await works('linux uses it and has to wait', ['linux', 'join', computerLink], 'waits for Allow');
   await refused('linux can do nothing before Allow', ['linux', 'ping', 'mac'], 'no PC called');
+  await user.beforeAllow();
   await works('mac allows linux', ['mac', 'allow', 'linux'], 'is linked');
   await soonSays('mac lists linux and vm as on', ['mac', 'pcs'], isOn('linux', 'vm'));
   await soonSays('linux lists mac and vm as on', ['linux', 'pcs'], isOn('mac', 'vm'));
+
+  await user.whileLinked();
 
   console.log(`      ${await works('mac reaches vm', ['mac', 'ping', 'vm'], 'answered')}`);
   await works('linux reaches vm, without mac between them', ['linux', 'ping', 'vm'], 'answered');
@@ -148,6 +160,7 @@ async function goThrough(steps: Steps, folder: string, relayUrl: string): Promis
   await works('mac removes linux', ['mac', 'remove', 'linux'], 'is removed');
   await refused('linux can’t reach mac any more', ['linux', 'ping', 'mac'], 'removed');
   await refused('vm refuses linux too', ['linux', 'ping', 'vm'], 'removed');
+  await user.afterRemoval();
   const again = await works('mac makes linux a new link', ['mac', 'invite', 'computer']);
   await works('linux can join again with it', ['linux', 'join', again], 'waits for Allow');
   await works('mac turns linux away', ['mac', 'remove', 'linux'], 'turned away');
@@ -324,7 +337,7 @@ async function dialAs(
 }
 
 /** PCs tell each other in the background, which takes a moment. */
-async function soon(test: () => boolean | Promise<boolean>): Promise<boolean> {
+export async function soon(test: () => boolean | Promise<boolean>): Promise<boolean> {
   for (let tries = 0; tries < 50; tries++) {
     if (await test()) return true;
     await new Promise((resolve) => setTimeout(resolve, 100));

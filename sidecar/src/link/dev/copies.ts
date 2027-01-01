@@ -68,6 +68,7 @@ function environment(folder: string, name: string): NodeJS.ProcessEnv {
       ? `ws://127.0.0.1:${readFileSync(port, 'utf8')}`
       : undefined,
     DELAY_MS: process.env.DELAY_MS,
+    COUNT_URL: process.env.COUNT_URL,
   };
 }
 

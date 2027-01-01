@@ -8,9 +8,11 @@ import { CallDesk, LINK_CALLS } from './linkCalls.js';
 import { LinkStore } from './linkStore.js';
 import { PcList } from './pcList.js';
 
+const USER = { userId: null, idRound: 0, isCounting: true, switchRound: 0 };
 const INPUTS: Record<keyof typeof LINK_CALLS, unknown> = {
   ping: null,
   'list.sync': { added: [], removed: [] },
+  'user.sync': USER,
   'run.probe': {},
   'run.chunk': {},
   'run.start': {},
@@ -40,7 +42,9 @@ test('only a listed computer may use a call, and nothing outside the table exist
     saveList: async () => undefined,
   });
   const list = new PcList(store);
-  const desk = new CallDesk({ list, runs: RUNS, stopped: new AbortController().signal }, 'mac');
+  const user = { sync: async () => USER };
+  const stopped = new AbortController().signal;
+  const desk = new CallDesk({ list, runs: RUNS, user, stopped }, 'mac');
   const computer = await addPc(list, 'linux', 'computer');
   const worker = await addPc(list, 'vm', 'worker');
   const removed = await addPc(list, 'old', 'computer');

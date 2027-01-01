@@ -20,6 +20,7 @@ import { configureAutomationLookup } from './automations/automationSessionLookup
 import type { AutomationManager } from './automations/AutomationManager.js';
 import { LinkHost } from './link/linkHost.js';
 import { linkFile } from './link/linkFile.js';
+import { createDesktopLinkedUser } from './link/linkedUser.js';
 import { linkRelayUrl, thisPcName } from './link/thisPc.js';
 import { answerWindow, pushToWindow } from './link/windowLine.js';
 import { createRunHost } from './runs/runHost.js';
@@ -301,6 +302,7 @@ const link = new LinkHost({
   name: thisPcName(),
   relayUrl: linkRelayUrl(),
   keys: createDesktopLinkKeyStore(),
+  user: createDesktopLinkedUser(),
   file: linkFile(join(linkFolder, 'list.json')),
   onChange: pushToWindow,
   runs: runHost.handlers,
