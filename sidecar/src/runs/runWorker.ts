@@ -9,12 +9,14 @@ import {
   defaultCommandRunner,
   descendantsOf,
   listProcesses,
+  sameProcess,
+  tolerantCommandRunner,
   type ProcessRecord,
 } from '../processes/processTree.js';
 import { isNoSpaceError, noSpaceError } from './git.js';
 
 const DEFAULT_MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
-const TAIL_BYTES = 8 * 1024;
+export const TAIL_BYTES = 8 * 1024;
 const STREAM_CLOSE_GRACE_MS = 200;
 
 export interface RunCommandOptions {
@@ -26,6 +28,7 @@ export interface RunCommandOptions {
   skippedEnv?: boolean;
   signal?: AbortSignal;
   onOutput?: (chunk: string) => void;
+  onStart?: (pid: number) => void;
 }
 
 export interface RunCommandResult {
@@ -94,6 +97,13 @@ async function terminateRun(pid: number | undefined): Promise<void> {
       }
     }
   }
+}
+
+/** Ends a command that outlived a crash of DROIDEX, unless its process ID now belongs to another. */
+export async function endLeftover(left: Pick<ProcessRecord, 'pid' | 'startedAt'>): Promise<void> {
+  const table = await listProcesses(tolerantCommandRunner, Date.now);
+  const observed = table.find(({ pid }) => pid === left.pid);
+  if (sameProcess(left, observed)) await terminateRun(left.pid);
 }
 
 async function waitForClose(
@@ -200,6 +210,7 @@ export async function runCommand(options: RunCommandOptions): Promise<RunCommand
     env: { ...childEnv(), CI: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  if (child.pid !== undefined) options.onStart?.(child.pid);
   const onAbort = () => {
     if (state.stopped) return;
     state.stopped = true;

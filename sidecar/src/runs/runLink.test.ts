@@ -97,6 +97,7 @@ describe('sidecar/src/runs remote run orchestration', () => {
     const client = new RemoteRuns({
       pcs,
       dataDir: await makeTempDir('droidex-runlink-client-'),
+      hasResult: () => false,
       onResult: () => assert.fail('The tool call was still waiting.'),
     });
     const command = node(`require("fs").appendFileSync(${JSON.stringify(countFile)}, "x")`);
@@ -137,6 +138,7 @@ describe('sidecar/src/runs remote run orchestration', () => {
       pcs,
       dataDir,
       waitMs: 500,
+      hasResult: () => false,
       onResult: () => assert.fail('A stopped run has no result.'),
     });
     const long = node(

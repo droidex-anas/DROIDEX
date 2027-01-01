@@ -95,7 +95,6 @@ import { captureTurnFiles, SessionFiles } from './library/libraryCapture.js';
 import { resolveTurnAttachments } from './library/libraryTurnAttachments.js';
 import { promptWithoutWaitingReports } from './sidebar/reportBack.js';
 import type { LinkedPcs } from './runs/runLink.js';
-import type { RemoteRuns } from './runs/runClient.js';
 import { createSessionRemoteRuns } from './runs/runTools.js';
 import { stripLeadingTeammateTags } from './teammates/teammateTags.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
@@ -640,7 +639,7 @@ export class SessionManager {
   private readonly canvasTurns: CanvasTurns;
   private readonly projectExports = new ProjectExports();
   private readonly prWatch?: PrWatchService;
-  readonly remoteRuns?: RemoteRuns;
+  private readonly remoteRuns: ReturnType<typeof createSessionRemoteRuns>;
   private readonly projectTools: ProjectSessionTools | undefined;
   private readonly browsers: SessionBrowsers;
   private readonly designReferences: DesignReferences;
@@ -732,9 +731,12 @@ export class SessionManager {
       (event) => {
         this.emitStored(() => event);
         this.sidebarSessions.needsYou.organizationChanged();
-        // A hidden chat stops following its PRs, with or without a window.
-        for (const [appSessionId, chat] of Object.entries(event.chats))
-          if (isHidden(chat)) this.prWatch?.remove(appSessionId);
+        // A hidden chat stops following its PRs and its runs, with or without a window.
+        for (const [appSessionId, chat] of Object.entries(event.chats)) {
+          if (!isHidden(chat)) continue;
+          this.prWatch?.remove(appSessionId);
+          void this.remoteRuns?.stopForSession(appSessionId);
+        }
       },
       (appSessionId) => chatStarter(this.sessionSummary(appSessionId)),
     );
@@ -798,9 +800,7 @@ export class SessionManager {
     this.projectForSession = options.projectForSession;
     this.projectTools = options.projectTools;
     this.prWatch = options.prWatch;
-    this.remoteRuns = createSessionRemoteRuns(options.linkedPcs, droidexUserDataDir(), (id, a) =>
-      this.sidebarSessions.reports.answered(id, a),
-    );
+    this.remoteRuns = createSessionRemoteRuns(options.linkedPcs, this.sidebarSessions.reports);
     const canvasHost = resolveCanvasHost(options);
     this.canvasTurns = canvasHost.canvasTurns;
     const deps = options.dependencies;
@@ -956,6 +956,7 @@ export class SessionManager {
         this.registry.updateSummary(id, patch);
       },
       emit,
+      remoteRuns: this.remoteRuns,
       // An approved Spec plan runs in Auto; a failed approval returns to planning.
       setProviderSpecMode: async (appSessionId, spec) => {
         await this.registry
@@ -1288,6 +1289,7 @@ export class SessionManager {
       forgetInteractions: (appSessionId) => {
         this.interactions.forgetSession(appSessionId);
       },
+      stopRemoteRuns: (appSessionId) => void this.remoteRuns?.stopForSession(appSessionId),
       cancelSecrets: (appSessionId) => {
         this.interactions.cancelSecrets(appSessionId);
         this.toolServers.cancelBotSecrets(appSessionId);
@@ -1592,8 +1594,8 @@ export class SessionManager {
   async resumeReports(): Promise<void> {
     await this.whenSessionsKnown();
     if (!this.shutdownStarted) {
-      this.sidebarSessions.reports.start();
       await this.remoteRuns?.resumePending();
+      this.sidebarSessions.reports.start();
     }
   }
 
@@ -2023,7 +2025,6 @@ export class SessionManager {
         await Promise.all([
           this.sidebarSessions.stopped(cmd.appSessionId),
           this.chatLaunches.onWorkerStop?.(cmd.appSessionId),
-          this.remoteRuns?.stopForSession(cmd.appSessionId),
           this.lifecycle.interrupt(cmd.appSessionId),
         ]);
       },
@@ -2386,7 +2387,6 @@ export class SessionManager {
     await Promise.all([
       this.sidebarSessions.stopped(appSessionId, true),
       this.chatLaunches.onWorkerStop?.(appSessionId),
-      this.remoteRuns?.stopForSession(appSessionId),
       this.lifecycle.close(appSessionId),
     ]);
   }

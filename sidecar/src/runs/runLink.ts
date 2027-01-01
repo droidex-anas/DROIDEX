@@ -1,3 +1,4 @@
+import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { z } from 'zod';
 import { HEX_HASH, RunError } from './git.js';
@@ -65,6 +66,8 @@ const runResult = z.object({
 export const hostRun = z.object({
   status: runStatus.exclude(['not found']),
   savedAt: z.number(),
+  /** The command's shell while it runs, so a crash of DROIDEX does not leave it behind. */
+  process: z.object({ pid: z.number(), startedAt: z.number() }).optional(),
   result: runResult.optional(),
 });
 
@@ -138,6 +141,14 @@ export function parseRunCall<T>(schema: z.ZodType<T>, raw: unknown): T {
   );
 }
 
+/** The result of a command that gave none itself. */
+export const NO_RESULT: RunResult = {
+  exitCode: null,
+  durationMs: 0,
+  tail: '',
+  outputTruncated: false,
+};
+
 /** Runs the work for one key in order, and for different keys side by side. */
 export function keyedQueue() {
   const tails = new Map<string, Promise<unknown>>();
@@ -158,3 +169,9 @@ export const fileSize = (path: string): Promise<number> =>
     ({ size }) => size,
     () => 0,
   );
+
+export async function readPart(path: string, offset: number, maxBytes: number): Promise<Buffer> {
+  const end = Math.min(await fileSize(path), offset + maxBytes) - 1;
+  if (end < offset) return Buffer.alloc(0);
+  return Buffer.concat(await createReadStream(path, { start: offset, end }).toArray());
+}

@@ -20,7 +20,13 @@ import {
 import { shouldAutoApproveLoadTools } from './deferredTools.js';
 import { SIMULATOR_CONFIRMATION, shouldAutoApproveSimulator } from './simulator/simulatorPolicy.js';
 import { shouldAutoApproveLibraryTool } from './library/libraryMcpPolicy.js';
-import { shouldAutoApproveSessionsTool, type TeammateAccess } from './sessionsMcpPolicy.js';
+import {
+  isRunOnTool,
+  shouldAutoApproveSessionsTool,
+  type TeammateAccess,
+} from './sessionsMcpPolicy.js';
+import { withRunTargets } from './runs/runApproval.js';
+import type { RemoteRuns } from './runs/runClient.js';
 import { shouldAutoApproveProjectTool } from './projects/projectMcpPolicy.js';
 import { projectToolRole } from './projects/projectSessionTools.js';
 import {
@@ -124,6 +130,7 @@ export interface SessionInteractionsDependencies {
   setProviderSpecMode: (appSessionId: string, spec: boolean) => Promise<void>;
   setAutonomy: (appSessionId: string, autonomy: Autonomy) => Promise<boolean>;
   emit: (event: ServerEvent) => void;
+  remoteRuns?: RemoteRuns | undefined;
   emitError: (error: InteractionError) => void;
   /** An approval or question starts waiting for an answer. */
   requestOpened?: (appSessionId: string, requestId: string, ask: NeedsYouAsk) => void;
@@ -262,10 +269,7 @@ export class SessionInteractions {
           ) !== 'none'
         );
       },
-      sessionFolder: () => {
-        const session = this.dependencies.getLiveSession(ref.id)?.summary;
-        return session?.workspaceKind === 'none' ? undefined : session?.cwd;
-      },
+      sessionFolder: () => this.sessionFolder(ref.id),
       requestApproval: (approval) => this.decideApproval(ref.id, approval),
       requestQuestion: (questions, validateTyped, signal) =>
         this.askQuestion(ref.id, questions, { validateTyped, signal }),
@@ -379,6 +383,11 @@ export class SessionInteractions {
     };
   }
 
+  private sessionFolder(sessionId: string): string | undefined {
+    const session = this.dependencies.getLiveSession(sessionId)?.summary;
+    return session?.workspaceKind === 'none' ? undefined : session?.cwd;
+  }
+
   /** Whether a turn the PR watcher started may not take this step. */
   private isBlockedInTurn(
     live: InteractionLiveSession | undefined,
@@ -430,6 +439,7 @@ export class SessionInteractions {
       !approval.signal?.aborted &&
       this.dependencies.getLiveSession(sessionId) === liveSession &&
       liveSession.session === providerSession;
+    const isPlanning = () => liveSession.summary.interactionMode === 'spec';
     const autoApproved = (unattended: boolean) => {
       if (!isCurrent() || liveSession.closePromise) return false;
       const autonomy = liveSession.session.autonomy;
@@ -444,18 +454,19 @@ export class SessionInteractions {
               unattended,
               tool.input,
             ) ||
-            shouldAutoApproveSessionsTool(
-              tool.serverName,
-              tool.toolName,
-              autonomy,
-              unattended,
-              tool.input,
-              sessionId,
-              // What wakes Auto-fix is written by others, so it gets no way past this chat's level.
-              liveSession.turn?.typedTurn?.autoFix ? undefined : this.dependencies.teammates,
-            ) ||
+            (!(isPlanning() && isRunOnTool(tool)) &&
+              shouldAutoApproveSessionsTool(
+                tool.serverName,
+                tool.toolName,
+                autonomy,
+                unattended,
+                tool.input,
+                sessionId,
+                // What wakes Auto-fix is written by others, so it gets no way past this chat's level.
+                liveSession.turn?.typedTurn?.autoFix ? undefined : this.dependencies.teammates,
+              )) ||
             shouldAutoApproveCanvasTool(tool.serverName, tool.toolName) ||
-            (liveSession.summary.interactionMode !== 'spec' &&
+            (!isPlanning() &&
               (shouldAutoApproveBrowserTool(tool.serverName, tool.toolName, autonomy) ||
                 shouldAutoApproveComputerUse(tool.serverName, tool.toolName))) ||
             shouldAutoApproveSimulator(tool.serverName, tool.toolName) ||
@@ -476,6 +487,12 @@ export class SessionInteractions {
     ) {
       return 'proceed_once';
     }
+    if (this.dependencies.remoteRuns && tools.some(isRunOnTool))
+      approval = await withRunTargets(
+        approval,
+        this.dependencies.remoteRuns,
+        this.sessionFolder(sessionId),
+      );
     if (!isCurrent()) return 'cancel';
     // Only the user lets a Bot chat use an app: no rule, level or grant of Bot's answers that card.
     const isBotAppCard =
@@ -526,14 +543,19 @@ export class SessionInteractions {
     }
     return await new Promise<PermissionOutcome>((resolve) => {
       const { request, signature } = approval;
+      // A grant DROIDEX keeps itself is not the harness's to remember, which could reach further.
+      const answer = (outcome: PermissionOutcome) => {
+        resolve(request.alwaysMeans && outcome === 'proceed_always' ? 'proceed_once' : outcome);
+      };
       // What a gated agent still asks is decided every time, apart from a level for an app,
       // which only the user gives a Bot chat.
       const canAlwaysAllow =
         request.canAlwaysAllow &&
         Boolean(signature) &&
+        !(isPlanning() && tools.some(isRunOnTool)) &&
         (!isGatedAgent(liveSession.summary) || isBotAppCard);
       if (canAlwaysAllow && signature && scope.permissionGrants.has(signature)) {
-        resolve('proceed_always');
+        answer('proceed_always');
         return;
       }
       const asked = { ...request, canAlwaysAllow };
@@ -547,7 +569,7 @@ export class SessionInteractions {
       scope.pendingPermissions.set(request.requestId, {
         resolve: (outcome) => {
           approval.signal?.removeEventListener('abort', cancel);
-          resolve(outcome);
+          answer(outcome);
         },
         approval: { ...approval, request: asked },
       });

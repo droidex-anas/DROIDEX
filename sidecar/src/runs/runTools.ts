@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { z } from 'zod';
+import { droidexUserDataDir } from '../droidexPaths.js';
 import { sessionTool } from '../mcpToolUtils.js';
 import { RUN_ASK_ID, type ReportBack } from '../sidebar/reportBack.js';
 import { RemoteRuns, type RemoteRunReport } from './runClient.js';
@@ -11,7 +12,7 @@ const RUN_ON_DESCRIPTION =
 const PC_LIST_DESCRIPTION =
   "List the user's linked PCs, whether each one answers and its kind. Call this before run_on when you need to choose a PC.";
 
-const runOnInput = z.object({
+export const runOnInput = z.object({
   command: z
     .string()
     .min(1)
@@ -63,15 +64,16 @@ function resultText(report: RemoteRunReport): string {
 /** The engine's runs on linked PCs. A result no tool call waits for wakes its chat. */
 export function createSessionRemoteRuns(
   pcs: LinkedPcs | undefined,
-  userDataDir: string,
-  answered: ReportBack['answered'],
+  reports: ReportBack,
 ): RemoteRuns | undefined {
   if (!pcs) return undefined;
   return new RemoteRuns({
     pcs,
-    dataDir: join(userDataDir, 'remote-runs'),
+    dataDir: join(droidexUserDataDir(), 'remote-runs'),
+    hasResult: (appSessionId, runId) =>
+      reports.isWaiting({ ask: `${RUN_ASK_ID}${runId}` }, appSessionId),
     onResult: (appSessionId, report) =>
-      answered(appSessionId, {
+      reports.answered(appSessionId, {
         source: `${RUN_ASK_ID}${report.pc}`,
         ask: `${RUN_ASK_ID}${report.runId}`,
         outcome: report.status,
