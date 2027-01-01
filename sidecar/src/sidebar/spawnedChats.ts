@@ -84,13 +84,14 @@ export class SpawnedChats {
       profile && profile !== 'main'
         ? await this.sessions.altCatalog(profile).catch(() => undefined)
         : (await this.sessions.catalog()).find(({ provider }) => provider === harness);
-    return login?.models.map((model) => ({
-      id: model.id,
-      name: model.displayName,
-      // Persistent mode is no level: nothing starts an hours-long turn by itself.
-      levels: model.supportedReasoningEfforts?.filter((level) => level !== 'persistent'),
-      default: model.defaultReasoningEffort,
-    }));
+    return login?.models
+      .filter((model) => !model.unavailableReason)
+      .map((model) => ({
+        id: model.id,
+        name: model.displayName,
+        levels: model.supportedReasoningEfforts?.filter((level) => level !== 'persistent'),
+        default: model.defaultReasoningEffort,
+      }));
   }
 
   async start(caller: SessionCaller, requested: ChatStartInput) {

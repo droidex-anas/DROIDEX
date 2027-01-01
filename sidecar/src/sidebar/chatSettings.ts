@@ -129,9 +129,13 @@ function nearestEffort(model: ModelInfo | undefined, wanted: ReasoningEffort) {
   );
 }
 
-/** The level named for the task, else the teammate's own. Auto starts at medium. */
+/**
+ * The level named for the task, else the teammate's own. Auto starts at medium.
+ * Persistent mode is no level: nothing starts an hours-long turn by itself.
+ */
 export function teammateEffort(ai: Teammate['ai'], asked: ReasoningEffort | undefined) {
-  return asked ?? (ai.use === 'auto' ? 'medium' : ai.effort);
+  if (asked && asked !== 'persistent') return asked;
+  return ai.use === 'auto' ? 'medium' : ai.effort;
 }
 
 /**
