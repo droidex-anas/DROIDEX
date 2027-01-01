@@ -97,7 +97,7 @@ async function resetPrivateToHead(repoRoot: string, env: Record<string, string>)
   if (unreadable) {
     throw new RunError(
       'GIT_FAILED',
-      `"${nameFiles([unreadable])}" may be private and has a name that can't be read. Rename it and try again.`,
+      `"${nameFiles([unreadable]) ?? ''}" may be private and has a name that can't be read. Rename it and try again.`,
     );
   }
   const json = changed.map(({ path }) => path).filter(isJson);
@@ -106,8 +106,12 @@ async function resetPrivateToHead(repoRoot: string, env: Record<string, string>)
     // Against an empty tree, every line counts as new. As text, so .gitattributes hides no file.
     const empty = await execGit(repoRoot, ['hash-object', '-t', 'tree', '--stdin'], { input: '' });
     const search = ['--text', '--no-textconv', '--name-only', `-G${PRIVATE_KEY}`, empty.trim()];
-    const found = await execGit(repoRoot, [...diff, ...search, '--', ...json], { env });
-    for (const path of fromNulList(found)) withKey.add(path);
+    // In parts, since Windows takes no more than 32,767 characters on one command line.
+    for (let i = 0; i < json.length; i += 100) {
+      const part = json.slice(i, i + 100);
+      const found = await execGit(repoRoot, [...diff, ...search, '--', ...part], { env });
+      for (const path of fromNulList(found)) withKey.add(path);
+    }
   }
   const reset = changed.filter(({ path }) => hasPrivateName(path) || withKey.has(path));
   if (reset.length > 0) {
@@ -232,15 +236,17 @@ export async function createSnapshot(folder: string): Promise<ProjectSnapshot> {
       execGit(repoRoot, listOthers, { env }).then(fromNulList),
       execGit(repoRoot, [...listOthers, '--ignored', '--directory'], { env }).then(fromNulList),
     ]);
-    const isPrivate = async (path: string) =>
-      hasPrivateName(path) || (isJson(path) && (await holdsPrivateKey(join(repoRoot, path))));
+    const isPrivate = async (path: string, maxBytes?: number) =>
+      hasPrivateName(path) ||
+      (isJson(path) && (await holdsPrivateKey(join(repoRoot, path), maxBytes)));
     const kept: { path: string; note?: string }[] = [];
     const untracked: string[] = [];
     for (const path of others) {
       if (await isPrivate(path)) kept.push({ path });
       else if (!path.endsWith('/')) untracked.push(path);
     }
-    for (const path of ignored) if (await isPrivate(path)) kept.push({ path });
+    // These are never sent, only named, so a large one isn't read to its end.
+    for (const path of ignored) if (await isPrivate(path, 1024 * 1024)) kept.push({ path });
     kept.push(...(await resetPrivateToHead(repoRoot, env)));
     if (untracked.length > 0) {
       await execGit(
