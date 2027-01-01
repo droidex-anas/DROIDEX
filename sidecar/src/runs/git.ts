@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { childEnv } from '../childEnv.js';
+import { errMsg } from '../errors.js';
 import { HOOKS_OFF } from '../gitWorktrees.js';
 
 export type RunErrorCode =
@@ -21,7 +22,7 @@ export class RunError extends Error {
 
 export const HEX_HASH = /^[0-9a-f]{40,64}$/;
 export const SAFE_BRANCH_REF = /^refs\/heads\/[^\s~^:?*[\]\\]+$/;
-const MAX_GIT_BUFFER = 32 * 1024 * 1024;
+const GIT_LIMIT_MS = 120_000;
 const GIT_KILL_GRACE_MS = 2_000;
 
 export function assertHash(value: string, label: string): string {
@@ -32,47 +33,22 @@ export function assertHash(value: string, label: string): string {
 export function isNoSpaceError(error: unknown): boolean {
   if (error instanceof RunError && error.code === 'NO_SPACE') return true;
   if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOSPC') return true;
-  return /no space left on device|ENOSPC/i.test(
-    error instanceof Error ? error.message : String(error),
-  );
+  return /no space left on device|ENOSPC/i.test(errMsg(error));
 }
 
 export const noSpaceError = () =>
   new RunError('NO_SPACE', 'There is no disk space left on this PC. Free up space and try again.');
 
-function signalGroup(pid: number | undefined, signal: 'SIGTERM' | 'SIGKILL'): void {
-  if (pid === undefined) return;
-  for (const target of [-pid, pid]) {
-    try {
-      process.kill(target, signal);
-      return;
-    } catch {
-      // Try direct pid if process group already ended.
-    }
-  }
-}
-
-function groupStillAlive(pid: number | undefined): boolean {
-  if (pid === undefined) return false;
-  try {
-    process.kill(-pid, 0);
-    return true;
-  } catch (err) {
-    return !(err instanceof Error && 'code' in err && err.code === 'ESRCH');
-  }
-}
-
 export function execGit(
   cwd: string,
   args: readonly string[],
-  options: {
-    env?: Record<string, string>;
-    input?: Buffer | string;
-    timeoutMs?: number;
-    signal?: AbortSignal;
-  } = {},
+  {
+    env,
+    input,
+    signal,
+  }: { env?: Record<string, string>; input?: Buffer | string; signal?: AbortSignal } = {},
 ): Promise<string> {
-  if (options.signal?.aborted) {
+  if (signal?.aborted) {
     return Promise.reject(new RunError('GIT_FAILED', 'The operation was aborted.'));
   }
   return new Promise((resolve, reject) => {
@@ -84,90 +60,57 @@ export function execGit(
         GIT_ASKPASS: '',
         SSH_ASKPASS: '',
         SSH_ASKPASS_REQUIRE: 'never',
-        ...options.env,
+        ...env,
       },
       detached: true,
-      stdio: [options.input !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
-
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
-    let stdoutBytes = 0;
-    let stderrBytes = 0;
-    let settled = false;
-    let abortReason = '';
+    child.on('error', (error) => {
+      reject(new RunError('GIT_FAILED', error.message));
+    });
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    let stopReason = '';
     let killTimer: ReturnType<typeof setTimeout> | undefined;
-    let pollTimer: ReturnType<typeof setInterval> | undefined;
 
-    const finish = (err?: Error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
+    const signalGroup = (value: 'SIGTERM' | 'SIGKILL') => {
+      if (child.pid === undefined) return;
+      try {
+        process.kill(-child.pid, value);
+      } catch {
+        // Already exited.
+      }
+    };
+    const ended = AbortSignal.any([AbortSignal.timeout(GIT_LIMIT_MS), ...(signal ? [signal] : [])]);
+    const onEnd = () => {
+      stopReason = signal?.aborted ? 'The operation was aborted.' : 'Git command timed out.';
+      signalGroup('SIGTERM');
+      killTimer = setTimeout(() => {
+        signalGroup('SIGKILL');
+        // A process that left the group may hold these open.
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, GIT_KILL_GRACE_MS);
+    };
+    ended.addEventListener('abort', onEnd, { once: true });
+
+    child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
+    child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
+    child.stdin.on('error', () => undefined);
+    child.stdin.end(input);
+    child.on('close', (code) => {
+      ended.removeEventListener('abort', onEnd);
       clearTimeout(killTimer);
-      clearInterval(pollTimer);
-      options.signal?.removeEventListener('abort', onAbort);
-      if (!err) {
-        resolve(Buffer.concat(stdoutChunks).toString('utf8'));
+      if (code === 0 && !stopReason) {
+        resolve(Buffer.concat(stdout).toString('utf8'));
         return;
       }
       const detail =
-        abortReason || Buffer.concat(stderrChunks).toString('utf8').trim() || err.message;
-      reject(
-        isNoSpaceError(err) || isNoSpaceError(detail)
-          ? noSpaceError()
-          : new RunError('GIT_FAILED', detail),
-      );
-    };
-    const stopWith = (reason: string) => {
-      if (abortReason) return;
-      abortReason = reason;
-      signalGroup(child.pid, 'SIGTERM');
-      killTimer = setTimeout(() => {
-        signalGroup(child.pid, 'SIGKILL');
-        child.stdout?.destroy();
-        child.stderr?.destroy();
-        finish(new Error(reason));
-      }, GIT_KILL_GRACE_MS);
-    };
-    const onAbort = () => {
-      stopWith('The operation was aborted.');
-    };
-    options.signal?.addEventListener('abort', onAbort, { once: true });
-    const timer = setTimeout(() => {
-      stopWith('Git command timed out.');
-    }, options.timeoutMs ?? 120_000);
-
-    child.stdout?.on('data', (chunk: Buffer) => {
-      stdoutBytes += chunk.length;
-      if (stdoutBytes > MAX_GIT_BUFFER) {
-        stopWith('Git command output exceeded buffer limit.');
-        return;
-      }
-      stdoutChunks.push(chunk);
+        stopReason ||
+        Buffer.concat(stderr).toString('utf8').trim() ||
+        `git exited with ${String(code ?? 'a signal')}`;
+      reject(isNoSpaceError(detail) ? noSpaceError() : new RunError('GIT_FAILED', detail));
     });
-    child.stderr?.on('data', (chunk: Buffer) => {
-      stderrBytes += chunk.length;
-      if (stderrBytes <= MAX_GIT_BUFFER) stderrChunks.push(chunk);
-    });
-    child.on('error', finish);
-    child.on('close', (code, sig) => {
-      if (abortReason && groupStillAlive(child.pid)) {
-        pollTimer ??= setInterval(() => {
-          if (!groupStillAlive(child.pid)) finish(new Error(abortReason));
-        }, 50);
-        return;
-      }
-      finish(
-        code === 0 && !abortReason
-          ? undefined
-          : new Error(`git exited with ${String(code ?? sig ?? 'error')}`),
-      );
-    });
-    if (options.input !== undefined && child.stdin) {
-      child.stdin.on('error', () => undefined);
-      child.stdin.end(options.input);
-    }
   });
 }
 
