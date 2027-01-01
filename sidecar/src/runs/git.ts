@@ -6,13 +6,10 @@ import { HOOKS_OFF } from '../gitWorktrees.js';
 export class RunError extends Error {}
 
 export const HEX_HASH = /^[0-9a-f]{40,64}$/;
+/** Where a bundle holds its commit, and a project copy the one it last ran. */
+export const RUN_REF = 'refs/droidex/run';
 const GIT_LIMIT_MS = 120_000;
 const GIT_KILL_GRACE_MS = 2_000;
-
-export function assertHash(value: string, label: string): string {
-  if (!HEX_HASH.test(value)) throw new RunError(`Invalid ${label}.`);
-  return value;
-}
 
 export function execGit(
   cwd: string,
@@ -85,22 +82,4 @@ export function execGit(
       reject(new Error(detail));
     });
   });
-}
-
-export async function filterExistingCommits(
-  repoDir: string,
-  candidates: readonly string[],
-  env?: Record<string, string>,
-): Promise<string[]> {
-  const valid = [...new Set(candidates.filter((id) => HEX_HASH.test(id)))];
-  if (valid.length === 0) return [];
-  const raw = await execGit(repoDir, ['cat-file', '--batch-check=%(objectname) %(objecttype)'], {
-    env,
-    input: `${valid.join('\n')}\n`,
-  });
-  return raw
-    .split('\n')
-    .map((line) => line.trim().split(' '))
-    .filter(([oid, kind]) => kind === 'commit' && Boolean(oid) && HEX_HASH.test(oid))
-    .map(([oid]) => oid);
 }

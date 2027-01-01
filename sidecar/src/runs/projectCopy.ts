@@ -3,13 +3,8 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { readJson } from '../jsonFiles.js';
-import { HEX_HASH, RunError, execGit, filterExistingCommits } from './git.js';
+import { RUN_REF, RunError, execGit } from './git.js';
 import { runCommand } from './runWorker.js';
-
-export interface FetchProjectBaseResult {
-  have: string[];
-  lastRun?: string;
-}
 
 export interface ApplyProjectSnapshotResult {
   copyDir: string;
@@ -36,65 +31,14 @@ const copyGitEnv = (copyDir: string) => ({
 const execCopyGit = (copyDir: string, args: readonly string[], signal?: AbortSignal) =>
   execGit(copyDir, args, { env: copyGitEnv(copyDir), signal });
 
-async function ensureCopyRepo(copiesDir: string, projectId: string): Promise<string> {
-  const copyDir = join(copiesDir, projectId);
-  await mkdir(copyDir, { recursive: true });
+/** The commit of the last run here. None in a new or damaged copy, which the next run makes anew. */
+export async function lastRunIn(copyDir: string): Promise<string | undefined> {
   try {
-    await execCopyGit(copyDir, ['rev-list', '-1', '--all']);
     await execCopyGit(copyDir, ['ls-files', '--', '.droidex-check']);
+    return (await execCopyGit(copyDir, ['rev-parse', '--verify', `${RUN_REF}^{commit}`])).trim();
   } catch {
-    // New or damaged. Only .git is made anew, which keeps node_modules and other ignored files.
-    await rm(join(copyDir, '.git'), { recursive: true, force: true });
-    await execCopyGit(copyDir, ['init', '-q']);
+    return undefined;
   }
-  return copyDir;
-}
-
-/** Without GitHub, the asking PC sends the whole project instead. */
-async function fetchRemote(
-  copyDir: string,
-  originUrl?: string,
-  upstreamRef?: string,
-  signal?: AbortSignal,
-): Promise<void> {
-  if (!originUrl) return;
-  try {
-    // As one pack, so a fetch that is ended midway leaves no half commit behind.
-    const fetch = ['-c', 'fetch.unpackLimit=1', 'fetch', '-q', '--no-tags', '--', originUrl];
-    await execCopyGit(copyDir, [...fetch, '+HEAD:refs/droidex/origin/HEAD'], signal);
-    if (upstreamRef) {
-      const upstream = `+${upstreamRef}:refs/droidex/origin/upstream`;
-      await execCopyGit(copyDir, [...fetch, upstream], signal).catch(() => undefined);
-    }
-  } catch (err) {
-    if (signal?.aborted) throw err;
-  }
-}
-
-/**
- * Fetch what the Git remote already has into this PC's project copy, then
- * return which of the asking PC's offered commits this copy already holds.
- */
-export async function fetchProjectBase(options: {
-  copiesDir: string;
-  projectId: string;
-  originUrl?: string;
-  upstreamRef?: string;
-  offer: readonly string[];
-  signal?: AbortSignal;
-}): Promise<FetchProjectBaseResult> {
-  const copyDir = await ensureCopyRepo(options.copiesDir, options.projectId);
-  await fetchRemote(copyDir, options.originUrl, options.upstreamRef, options.signal);
-  const [lastRunRaw, offerHave] = await Promise.all([
-    execCopyGit(copyDir, ['rev-parse', '--verify', 'refs/droidex/run^{commit}']).then(
-      (s) => s.trim(),
-      () => '',
-    ),
-    filterExistingCommits(copyDir, options.offer, copyGitEnv(copyDir)),
-  ]);
-  const lastRun = HEX_HASH.test(lastRunRaw) ? lastRunRaw : undefined;
-  const have = lastRun ? [...new Set([...offerHave, lastRun])] : offerHave;
-  return { have, lastRun };
 }
 
 /**
@@ -110,11 +54,17 @@ export async function applyProjectSnapshot(options: {
   signal?: AbortSignal;
 }): Promise<ApplyProjectSnapshotResult> {
   const { commit, signal } = options;
-  const copyDir = await ensureCopyRepo(options.copiesDir, options.projectId);
+  const copyDir = join(options.copiesDir, options.projectId);
+  if (!(await lastRunIn(copyDir))) {
+    // Only .git is made anew, which keeps node_modules and other ignored files.
+    await rm(join(copyDir, '.git'), { recursive: true, force: true });
+    await mkdir(copyDir, { recursive: true });
+    await execCopyGit(copyDir, ['init', '-q']);
+  }
   if (options.bundlePath) {
     await execCopyGit(
       copyDir,
-      ['fetch', '-q', '--no-tags', '--', options.bundlePath, '+refs/droidex/run:refs/droidex/run'],
+      ['fetch', '-q', '--no-tags', '--', options.bundlePath, `+${RUN_REF}:${RUN_REF}`],
       signal,
     );
   }
@@ -125,7 +75,7 @@ export async function applyProjectSnapshot(options: {
   });
 
   await rm(join(copyDir, '.git', 'index.lock'), { force: true });
-  await execCopyGit(copyDir, ['update-ref', 'refs/droidex/run', commit]);
+  await execCopyGit(copyDir, ['update-ref', RUN_REF, commit]);
   await execCopyGit(copyDir, ['checkout', '-q', '-f', '--detach', commit]);
   await execCopyGit(copyDir, ['clean', '-ffdq']);
   return { copyDir, ...(await syncPackages(copyDir, signal)) };

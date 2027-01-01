@@ -7,7 +7,7 @@ import { RemoteRuns, type RemoteRunReport } from './runClient.js';
 import { MAX_COMMAND_CHARS, type LinkedPcs } from './runLink.js';
 
 const RUN_ON_DESCRIPTION =
-  "Run one command on another of the user's PCs, in a copy of this project as it is now, unsaved work included. Use it for tests, builds, installs, and other heavy work. Send the plain command itself without local shell wrappers or prefixes from this machine, since they may not exist on the other PC. Private files that Git doesn't track (.env, keys, sign-ins) are never sent and are named in the result, so run it on the project as it is, without making a copy that leaves them out; only a command that needs one of them may fail there.";
+  "Run one command on another of the user's PCs, in a copy of this project as it is now, unsaved work included. Use it for tests, builds, installs, and other heavy work. Send the plain command itself without local shell wrappers or prefixes from this machine, since they may not exist on the other PC. The copy has the project's files but no Git history or branches, so choose commands that don't compare with a branch, for example the full tests. Private files that Git doesn't track (.env, keys, sign-ins) are never sent and are named in the result, so run it on the project as it is, without making a copy that leaves them out; only a command that needs one of them may fail there.";
 
 const PC_LIST_DESCRIPTION =
   "List the user's linked PCs, whether each one answers and its kind. Call this before run_on when you need to choose a PC.";

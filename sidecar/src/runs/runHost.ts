@@ -2,15 +2,10 @@ import { EventEmitter, once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import type { z } from 'zod';
 import { errMsg } from '../errors.js';
 import { RunError } from './git.js';
-import {
-  applyProjectSnapshot,
-  fetchProjectBase,
-  type FetchProjectBaseResult,
-} from './projectCopy.js';
+import { applyProjectSnapshot, lastRunIn } from './projectCopy.js';
 import { RunFolders, isOver, runKey } from './runHostStore.js';
 import {
   NO_RESULT,
@@ -29,8 +24,6 @@ import {
 import { endLeftover, runCommand } from './runWorker.js';
 
 const RUN_LIMIT_MS = 60 * 60_000;
-const FETCH_LIMIT_MS = 2 * 60_000;
-const PROBE_WAIT_MS = 20_000;
 const FOLLOW_WAIT_MS = 25_000;
 // With a tail and install errors of control characters, an answer stays under 256 KB.
 const SLICE_BYTES = 96 * 1024;
@@ -47,7 +40,6 @@ export interface RunHost {
   close(): Promise<void>;
 }
 
-type Probe = z.infer<typeof RUN_CALLS.probe.input>;
 type Queued = z.infer<typeof RUN_CALLS.start.input> & { key: string };
 
 const clip = (text: string) => text.slice(-MAX_ERROR_CHARS);
@@ -60,8 +52,6 @@ export function createRunHost(
   const folders = new RunFolders(runsDir);
   const inOrder = keyedQueue();
   const queue: Queued[] = [];
-  /** The project copies being brought up to date, for runs that have not started. */
-  const bases = new Map<string, Promise<FetchProjectBaseResult>>();
   const changes = new EventEmitter().setMaxListeners(0);
   const closing = new AbortController();
   let active: { key: string; abort: AbortController; done: Promise<void> } | undefined;
@@ -81,18 +71,6 @@ export function createRunHost(
   };
   /** No call is answered before this, so nothing starts next to a command of the last time. */
   const recovered = recover();
-
-  /** Brings the project copy up to date from GitHub, for at most two minutes. */
-  const fetchBase = async (project: Probe) => {
-    const tooLong = AbortSignal.timeout(FETCH_LIMIT_MS);
-    const signal = AbortSignal.any([closing.signal, tooLong]);
-    try {
-      return await fetchProjectBase({ copiesDir, ...project, signal });
-    } catch (error) {
-      if (!tooLong.aborted) throw error;
-      return await fetchProjectBase({ copiesDir, ...project, originUrl: undefined });
-    }
-  };
 
   const carryOut = async (run: Queued, abort: AbortController) => {
     const startedAt = Date.now();
@@ -171,7 +149,6 @@ export function createRunHost(
         // Saved also for a run that is unknown here: its start may still be on the way.
         const savedAt = Date.now();
         await folders.save(key, { status: 'stopped', savedAt, result: NO_RESULT });
-        bases.delete(key);
         changes.emit(key);
         await rm(folders.file(key, 'bundle'), { force: true });
       }
@@ -191,13 +168,9 @@ export function createRunHost(
 
   return {
     handlers: {
-      'run.probe': handler(RUN_CALLS.probe, async (key, input) => {
-        const base = bases.get(key) ?? inOrder(input.projectId, () => fetchBase(input));
-        bases.set(key, base);
-        base.catch(() => bases.delete(key));
-        const ready = await Promise.race([base, delay(PROBE_WAIT_MS, undefined, { ref: false })]);
-        return ready ? { have: ready.have, lastRun: ready.lastRun } : {};
-      }),
+      'run.probe': handler(RUN_CALLS.probe, async (_key, { projectId }) => ({
+        lastRun: await lastRunIn(join(copiesDir, projectId)),
+      })),
       'run.chunk': handler(RUN_CALLS.chunk, (key, { offset, data }) =>
         inOrder(key, async () => {
           const bytes = Buffer.from(data, 'base64');
@@ -217,7 +190,6 @@ export function createRunHost(
             const sent = await fileSize(folders.file(key, 'bundle'));
             if (input.bundleBytes > 0 && sent !== input.bundleBytes) return stateOf(key);
             await folders.save(key, { status: 'queued', savedAt: Date.now() });
-            bases.delete(key);
             queue.push({ ...input, key });
             startNext();
             folders.prune().catch((error: unknown) => {
@@ -248,10 +220,8 @@ export function createRunHost(
 
     async endRunsOf(callerId) {
       await recovered;
-      // A run that is still being sent has only its base here. Its stop refuses a late start.
-      const keys = new Set([...folders.open().map(([key]) => key), ...bases.keys()]);
-      const own = [...keys].filter((key) => key.startsWith(runKey(callerId, '')));
-      await Promise.all(own.map(stop));
+      const own = folders.open().filter(([key]) => key.startsWith(runKey(callerId, '')));
+      await Promise.all(own.map(([key]) => stop(key)));
     },
     async close() {
       closing.abort();

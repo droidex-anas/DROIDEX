@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { appendFile, mkdir, readdir, realpath, rm, stat } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { errMsg } from '../errors.js';
@@ -76,6 +76,8 @@ interface Job {
   stopped: AbortController;
   /** Ends the work when the run is stopped or DROIDEX quits. */
   signal: AbortSignal;
+  /** How far the project is on its way, such as "12 of 24 MB". None once the run is there. */
+  sending?: string;
   /** The tool call that still waits for the result. */
   watcher?: (report: RemoteRunReport) => void;
 }
@@ -140,12 +142,15 @@ export class RemoteRuns {
     signal?.removeEventListener('abort', stop);
     const saved = request.always ? { savedAsDefault: true } : {};
     if (report) return { ...report, ...saved };
+    const now = job.sending
+      ? `Still sending ${basename(project)} to ${pc.name}: ${job.sending}`
+      : `Still running on ${pc.name}`;
     return {
       status: 'running' as const,
       runId: run.runId,
       pc: pc.name,
       ...saved,
-      note: `Still running on ${pc.name}. Its result will wake this chat when it finishes. Do not wait or poll.`,
+      note: `${now}. Its result will wake this chat when it finishes. Do not wait or poll.`,
     };
   }
 
@@ -255,27 +260,29 @@ export class RemoteRuns {
   private async send(job: Job): Promise<boolean> {
     const { run } = job;
     const { runId, command } = run;
+    job.sending = 'packing its files';
     const folder = await realpath(run.folder);
     const snapshot = await createSnapshot(folder);
     run.notSent = snapshot.notSent;
     await this.save(run);
-    let have: string[] | undefined;
-    let lastRun: string | undefined;
-    while (!have)
-      ({ have, lastRun } = await this.ask(job, RUN_CALLS.probe, { runId, ...snapshot }));
-    const bundle = await createBundle({ ...snapshot, have, lastRun });
+    const { projectId } = snapshot;
+    const { lastRun } = await this.ask(job, RUN_CALLS.probe, { runId, projectId });
+    const bundle = await createBundle({ ...snapshot, lastRun });
     try {
       if (bundle.bytes > MAX_BUNDLE_BYTES)
-        throw new RunError('This project is too large to send: over 200 MB.');
+        throw new RunError(
+          `This project is too large to send: ${inMb(bundle.bytes)} MB, and ${inMb(MAX_BUNDLE_BYTES)} MB is the limit.`,
+        );
       const start = {
-        ...snapshot,
         runId,
+        projectId,
         command,
         commit: bundle.commit,
         bundleBytes: bundle.bytes,
         subpath: relative(snapshot.repoRoot, folder).replaceAll('\\', '/'),
       };
       for (let offset = 0; bundle.needed && offset < bundle.bytes; ) {
+        job.sending = `${inMb(offset)} of ${inMb(bundle.bytes)} MB`;
         const data = (await readPart(bundle.filePath, offset, CHUNK_BYTES)).toString('base64');
         offset = (await this.ask(job, RUN_CALLS.chunk, { runId, offset, data })).received;
       }
@@ -287,6 +294,7 @@ export class RemoteRuns {
         return (await this.call(job, RUN_CALLS.start, start)).status !== 'not found';
       });
     } finally {
+      job.sending = undefined;
       if (bundle.needed) await bundle.cleanup();
     }
   }
@@ -372,6 +380,8 @@ export class RemoteRuns {
     }
   }
 }
+
+const inMb = (bytes: number) => String(Math.ceil(bytes / 1024 ** 2));
 
 /** The system's own words, such as a full disk, don't say whose PC they are about. */
 const onThisPc = (error: unknown): never => {

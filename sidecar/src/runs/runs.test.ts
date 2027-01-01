@@ -115,11 +115,7 @@ describe('sidecar/src/runs critical invariants', () => {
 
     const snapshot = await createSnapshot(repo);
     assert.match(snapshot.notSent ?? '', /\.env \(committed version sent\).* and \d+ more$/);
-    const bundle = await createBundle({
-      repoRoot: snapshot.repoRoot,
-      commit: snapshot.commit,
-      have: [],
-    });
+    const bundle = await createBundle(snapshot);
     assert.equal(bundle.needed, true);
 
     try {
@@ -153,15 +149,12 @@ describe('sidecar/src/runs critical invariants', () => {
 
     assert.deepEqual(await repoState(repo), before);
 
-    // Also verify skip-worktree on a locally edited tracked .env still sends HEAD.
+    // Also verify skip-worktree on a locally edited tracked .env still sends HEAD, in a later run.
+    await writeFile(join(repo, 'unsaved.txt'), 'second run\n');
     await git(repo, ['update-index', '--skip-worktree', '.env']);
     const beforeSkip = await repoState(repo);
     const skipSnap = await createSnapshot(repo);
-    const skipBundle = await createBundle({
-      repoRoot: skipSnap.repoRoot,
-      commit: skipSnap.commit,
-      have: [],
-    });
+    const skipBundle = await createBundle({ ...skipSnap, lastRun: bundle.commit });
     try {
       const { copyDir } = await applyProjectSnapshot({
         copiesDir: copies,
@@ -170,19 +163,14 @@ describe('sidecar/src/runs critical invariants', () => {
         bundlePath: skipBundle.needed ? skipBundle.filePath : undefined,
       });
       assert.equal(await readFile(join(copyDir, '.env'), 'utf8'), 'TEMPLATE=from-head\n');
+      assert.equal(await readFile(join(copyDir, 'unsaved.txt'), 'utf8'), 'second run\n');
     } finally {
       if (skipBundle.needed) await skipBundle.cleanup();
     }
     assert.deepEqual(await repoState(repo), beforeSkip);
 
     // Also verify a failed bundle call leaves refs and index untouched.
-    await assert.rejects(
-      createBundle({
-        repoRoot: snapshot.repoRoot,
-        commit: '0'.repeat(40),
-        have: [],
-      }),
-    );
+    await assert.rejects(createBundle({ repoRoot: snapshot.repoRoot, tree: '0'.repeat(40) }));
     assert.deepEqual(await repoState(repo), beforeSkip);
   });
 

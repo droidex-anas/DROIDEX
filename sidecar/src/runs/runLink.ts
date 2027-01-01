@@ -71,15 +71,9 @@ export interface RunCall<Input, Answer> {
 export const RUN_CALLS = {
   probe: {
     method: 'run.probe',
-    input: z.object({
-      runId,
-      projectId: hash,
-      originUrl: z.string().max(2048).optional(),
-      upstreamRef: z.string().max(256).optional(),
-      offer: z.array(hash).max(512),
-    }),
-    /** Without `have`, GitHub is still being fetched there. Ask again. */
-    answer: z.object({ have: z.array(hash).optional(), lastRun: hash.optional() }),
+    input: z.object({ runId, projectId: hash }),
+    /** The commit of the project's last run there. Without one, all files have to go. */
+    answer: z.object({ lastRun: hash.optional() }),
   },
   chunk: {
     method: 'run.chunk',
