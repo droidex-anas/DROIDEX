@@ -3479,19 +3479,9 @@ export class SessionManager {
     await run(() => this.history.close());
     await run(() => this.chatOrganization.flush());
     if (catalogRefresh) {
+      const drained = delay(CATALOG_REFRESH_SHUTDOWN_DRAIN_MS, undefined, { ref: false });
       await run(async () => {
-        let drainTimer: NodeJS.Timeout | undefined;
-        try {
-          await Promise.race([
-            catalogRefresh,
-            new Promise<void>((resolve) => {
-              drainTimer = setTimeout(resolve, CATALOG_REFRESH_SHUTDOWN_DRAIN_MS);
-              drainTimer.unref();
-            }),
-          ]);
-        } finally {
-          if (drainTimer !== undefined) clearTimeout(drainTimer);
-        }
+        await Promise.race([catalogRefresh, drained]);
       });
     }
     if (firstError !== undefined)
