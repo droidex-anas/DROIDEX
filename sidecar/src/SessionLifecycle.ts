@@ -378,6 +378,7 @@ export interface SessionLifecycleDependencies {
   // A stopped turn takes its secret cards and runs with it, whatever the
   // provider does with its own pending prompts.
   cancelSecrets: (appSessionId: string) => void;
+  stopRemoteRuns: (appSessionId: string) => void;
   // Settles every approval, question and secret card the chat is waiting on.
   cancelPending: (appSessionId: string) => void;
   forgetEventFlow: (appSessionId: string) => void;
@@ -2116,13 +2117,11 @@ export class SessionLifecycle {
     if (mode === 'discard-pending') {
       this.noteStop(appSessionId);
       this.dependencies.projectExports.endSession(appSessionId);
-      const relaunch = this.relaunches.get(appSessionId);
+      this.relaunches.get(appSessionId)?.waiting.splice(0);
       this.relaunches.delete(appSessionId);
-      relaunch?.waiting.splice(0);
+      if (this.forkOpens.has(appSessionId)) this.forkOpens.set(appSessionId, 'closed');
     }
     const pendingResume = this.resumeOperations.get(appSessionId);
-    if (mode === 'discard-pending' && this.forkOpens.has(appSessionId))
-      this.forkOpens.set(appSessionId, 'closed');
     const liveSession = this.dependencies.registry.getLive(appSessionId);
     if (!liveSession) {
       await pendingResume;
@@ -3348,6 +3347,7 @@ export class SessionLifecycle {
 
   private noteStop(id: string): void {
     this.stops.set(this.chatKey(id), this.stopCount(id) + 1);
+    this.dependencies.stopRemoteRuns(this.chatKey(id));
   }
 
   // A chat is addressed by its own id or by its provider's, and one that is

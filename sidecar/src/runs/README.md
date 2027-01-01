@@ -1,8 +1,29 @@
 # `sidecar/src/runs/`
 
-Plain functions for snapshotting a Git project on one PC, recreating that exact
-copy on another PC, and running one command there. They know nothing about
-chats, harnesses, or the link transport.
+Runs one command on another of the user's PCs, in a copy of a Git project as it is
+now. `snapshot.ts`, `projectCopy.ts` and `runWorker.ts` are plain functions for
+packing, recreating and running. Around them, `runClient.ts` (the asking PC) and
+`runHost.ts` (the asked PC) keep a run going through lost lines and restarts.
+The link itself is the `LinkedPcs` seam in `runLink.ts`.
+
+## One record per run
+
+Each side saves one record per run, and everything follows from it.
+
+- **Asking PC:** `remote-runs/runs/<id>.json` is written before the first message
+  and deleted once the chat has the result or the other PC confirmed the stop. One
+  worker per record packs, sends, starts, follows and delivers. Each step may be
+  repeated, so after a lost line or a restart it goes on. The tool call only
+  watches it, for 45 seconds.
+- **Asked PC:** `runs/<caller>-<id>/` holds the record, the output and the bundle.
+  The caller is part of the name, so no other PC finds the run. The record is
+  saved before the command starts and kept for a day, so the same run never
+  starts twice. What a restart interrupts becomes failed, not run again.
+- A stop is saved first, then sent until it is confirmed. It is also remembered for a
+  run the asked PC doesn't know yet, because its start may still be on the way.
+
+One run at a time, for at most an hour each. Finished outputs go after a day, or the
+oldest first past 200 MB. On the asking PC they stay for seven days.
 
 ## What it never does
 
@@ -24,5 +45,5 @@ chats, harnesses, or the link transport.
 ## Run alone
 
 ```bash
-node tools/run-tests.mjs sidecar/src/runs/runs.test.ts
+node tools/run-tests.mjs sidecar/src/runs/runs.test.ts sidecar/src/runs/runLink.test.ts
 ```

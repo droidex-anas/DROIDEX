@@ -70,6 +70,8 @@ export function createSessionRemoteRuns(
   return new RemoteRuns({
     pcs,
     dataDir: join(droidexUserDataDir(), 'remote-runs'),
+    hasResult: (appSessionId, runId) =>
+      reports.isWaiting({ ask: `${RUN_ASK_ID}${runId}` }, appSessionId),
     onResult: (appSessionId, report) =>
       reports.answered(appSessionId, {
         source: `${RUN_ASK_ID}${report.pc}`,

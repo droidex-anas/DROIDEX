@@ -84,6 +84,8 @@ interface RemoteRunsOptions {
   dataDir: string;
   /** Takes a result no tool call waits for. Returns false when it could not be kept. */
   onResult: (appSessionId: string, report: RemoteRunReport) => boolean;
+  /** Whether the chat was already given this result, just before DROIDEX ended. */
+  hasResult: (appSessionId: string, runId: string) => boolean;
   /** How long the tool call waits. Tests make it short. */
   waitMs?: number;
 }
@@ -110,6 +112,7 @@ interface Job {
 export class RemoteRuns {
   readonly preferred: PreferredPcs;
   private readonly jobs = new Map<string, Job>();
+  private readonly stoppedAt = new Map<string, number>();
   private readonly inOrder = keyedQueue();
   private closed = false;
 
@@ -152,7 +155,8 @@ export class RemoteRuns {
     const job = this.launch(run);
     const stop = () => void this.stop(job);
     signal?.addEventListener('abort', stop);
-    if (signal?.aborted) stop();
+    // The chat may have been stopped while its PC was looked up.
+    if (signal?.aborted || (this.stoppedAt.get(appSessionId) ?? 0) >= calledAt) stop();
     const waitMs = (this.options.waitMs ?? TOOL_WAIT_MS) - (Date.now() - calledAt);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const report = await new Promise<RemoteRunReport | undefined>((done) => {
@@ -178,22 +182,24 @@ export class RemoteRuns {
 
   /** Ends the chat's runs. Each stop is saved, then sent until the other PC confirms it. */
   async stopForSession(appSessionId: string): Promise<void> {
+    this.stoppedAt.set(appSessionId, Date.now());
     const own = [...this.jobs.values()].filter(({ run }) => run.appSessionId === appSessionId);
     await Promise.all(own.map((job) => this.stop(job)));
   }
 
-  /** Goes on with the runs that the last start of DROIDEX left. */
+  /** Goes on with the runs that the last start of DROIDEX left, before kept results are sent. */
   async resumePending(): Promise<void> {
     for (const name of await namesIn(this.recordsDir)) {
       const runId = name.replace(/\.json$/, '');
       if (runId === name || this.jobs.has(runId)) continue;
       try {
-        this.launch(savedRun.parse(readJson(join(this.recordsDir, name))));
+        const run = savedRun.parse(readJson(join(this.recordsDir, name)));
+        if (this.options.hasResult(run.appSessionId, runId)) await this.forget(run);
+        else this.launch(run);
       } catch (error) {
         console.error('A saved run could not be read:', errMsg(error));
       }
     }
-    await this.deleteOldOutputs();
   }
 
   /** DROIDEX quits here. The runs go on over there, and the next start goes on with them. */
