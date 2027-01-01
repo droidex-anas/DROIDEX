@@ -1,17 +1,22 @@
 import { ExternalLink, Globe, RefreshCw } from '@droidex/icons';
-import type { BotSnapshot } from '@droidex/protocol';
 import { openExternal } from '../../../lib/onboarding';
 import { Button } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
 import { PanelHeader } from '../../ui/PanelHeader';
 import { Tooltip } from '../../ui/Tooltip';
-import { nameOf } from '../botView';
 import { useBotUi } from './botUi';
 import { handBackPage, takePage, useChatPage } from './pageControl';
 import { PageView, usePageLoad } from './PageView';
 
-/** The page the bot, or one of its agents, has open. It is live: you can use it too. */
-export function BrowserPage({ chat, snapshot }: { chat: string; snapshot: BotSnapshot }) {
+/** The page a chat's agent has open. It is live: you can use it too. */
+export function BrowserPage({
+  chat,
+  name,
+}: {
+  chat: string;
+  /** Whose page it is. */
+  name: string;
+}) {
   const browser = useChatPage(chat);
   const load = usePageLoad(chat, browser?.browserSessionId);
   // One page shows at a time, so this one comes back when the window closes.
@@ -73,9 +78,8 @@ export function BrowserPage({ chat, snapshot }: { chat: string; snapshot: BotSna
           className="mx-2 mb-2 flex shrink-0 items-center gap-3 rounded-lg bg-elevated py-2 pl-3.5 pr-2"
         >
           <p className="min-w-0 flex-1 text-pretty text-body text-secondary">
-            <span className="text-body-strong text-primary">You have this page.</span>{' '}
-            {chat === snapshot.home.activeAppSessionId ? nameOf(snapshot) : 'The agent'} can’t see
-            or use it until you hand it back.
+            <span className="text-body-strong text-primary">You have this page.</span> {name} can’t
+            see or use it until you hand it back.
           </p>
           <Button
             variant="primary"

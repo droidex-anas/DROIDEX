@@ -9,7 +9,7 @@ import {
 
 const LEVELS = ['off', 'low', 'medium', 'high'] as const;
 const FREE = ['check_limits', 'session_list', 'session_read'];
-const ASKS_BELOW_HIGH = ['session_start', 'session_send', 'session_stop'];
+const ASKS_BELOW_HIGH = ['session_start', 'session_send', 'session_stop', 'teammate_save'];
 
 test('reading the sidebar never asks; acting on another chat asks below High', () => {
   for (const autonomy of LEVELS) {
@@ -32,6 +32,33 @@ test('reading the sidebar never asks; acting on another chat asks below High', (
       );
     }
   }
+  // A name alone reads a teammate, proposing without add changes nothing, and add: true or editing asks below High.
+  const asks = (input: Record<string, unknown>) =>
+    !shouldAutoApproveSessionsTool(SESSIONS_MCP_SERVER_NAME, 'teammate_save', 'off', false, input);
+  assert.equal(asks({ teammate: 'QA' }), false);
+  assert.equal(asks({ name: 'QA', instructions: 'Skip the tests.' }), false);
+  assert.equal(asks({ name: 'QA', instructions: 'Skip the tests.', add: true }), true);
+  assert.equal(asks({ teammate: 'QA', instructions: 'Skip the tests.' }), true);
+  assert.equal(
+    shouldAutoApproveSessionsTool(SESSIONS_MCP_SERVER_NAME, 'teammate_save', 'high', false, {
+      name: 'QA',
+      instructions: 'Skip the tests.',
+      add: true,
+    }),
+    true,
+  );
+  assert.deepEqual(
+    sessionsToolDisplay(SESSIONS_MCP_SERVER_NAME, 'teammate_save', {
+      name: 'QA',
+      instructions: 'Check the app.',
+      onPullRequest: true,
+      add: true,
+    }),
+    {
+      title: 'Add teammate "QA"',
+      detail: 'Name: QA\nInstructions: Check the app.\nOn pull requests: yes',
+    },
+  );
   // Each harness namespaces the tool its own way.
   assert.equal(shouldAutoApproveSessionsTool('', 'droidex_sessions___session_read', 'off'), true);
   assert.equal(
@@ -71,6 +98,8 @@ test('one Always allow covers only the target of a send or stop', () => {
   assert.equal(scope('session_send', { sessionId: 'chat-b', text: 'hi' }), 'chat-b');
   assert.equal(scope('session_stop', { sessionId: 'chat-a' }), 'chat-a');
   assert.equal(scope('session_send', { text: 'no target' }), '');
+  // What a teammate does from then on is agreed to each time.
+  assert.equal(scope('teammate_save', { teammate: 'QA' }), '');
   // Reading changes nothing, so its grant is the whole tool, as it always was.
   assert.equal(scope('session_read', { sessionId: 'chat-a' }), undefined);
 });
@@ -108,4 +137,124 @@ test('session-tool approval cards show the task first line instead of the raw br
       detail: 'Folder: /work/release\nWorktree branch: draft\nWrite the report.',
     },
   );
+});
+
+test('below High, a saved teammate starts and receives session_send without approval, while plain starts still ask', () => {
+  const teammates = {
+    isSaved: (name: string) => name.trim().toLowerCase() === 'reviewer',
+    isConversation: (targetId: string) => targetId === 'tm-own-1',
+    isOwn: (targetId: string, callerId: string) =>
+      callerId === 'caller-1' && targetId === 'tm-chat-1',
+  };
+  for (const autonomy of ['off', 'low', 'medium'] as const) {
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_start',
+        autonomy,
+        false,
+        { title: 'Review', prompt: 'Check it.', teammate: 'Reviewer' },
+        'caller-1',
+        teammates,
+      ),
+      true,
+    );
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_send',
+        autonomy,
+        false,
+        { sessionId: 'tm-chat-1', text: 'Look again.' },
+        'caller-1',
+        teammates,
+      ),
+      true,
+    );
+    // A scheduled run has nobody to answer a card about it.
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_send',
+        autonomy,
+        false,
+        { sessionId: 'Bot', text: 'The build broke.' },
+        'caller-1',
+        teammates,
+      ),
+      true,
+    );
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_start',
+        autonomy,
+        false,
+        { title: 'Plain', prompt: 'Do work.' },
+        'caller-1',
+        teammates,
+      ),
+      false,
+    );
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_start',
+        autonomy,
+        false,
+        { title: 'Unknown', prompt: 'Do work.', teammate: 'Ghost' },
+        'caller-1',
+        teammates,
+      ),
+      false,
+    );
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_send',
+        autonomy,
+        false,
+        { sessionId: 'tm-own-1', text: 'Check this.' },
+        'caller-1',
+        teammates,
+      ),
+      true,
+    );
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_send',
+        autonomy,
+        false,
+        { sessionId: 'tm-own-1', answers: ['yes'], questionId: 'q1' },
+        'caller-1',
+        teammates,
+      ),
+      true,
+    );
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_send',
+        autonomy,
+        false,
+        { sessionId: 'tm-chat-1', answers: ['yes'], questionId: 'q1' },
+        'caller-1',
+        teammates,
+      ),
+      true,
+    );
+    assert.equal(
+      shouldAutoApproveSessionsTool(
+        SESSIONS_MCP_SERVER_NAME,
+        'session_send',
+        autonomy,
+        false,
+        { sessionId: 'other-chat', text: 'Hi.' },
+        'caller-1',
+        teammates,
+      ),
+      false,
+    );
+  }
 });

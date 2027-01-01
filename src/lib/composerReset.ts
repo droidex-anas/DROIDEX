@@ -8,14 +8,16 @@ let seedSequence = 0;
 export type ComposerSeed = ReturnType<typeof createComposerSeed>;
 
 // A seed goes to the composer of its chat, or with a null chat to the new-chat
-// draft in the tile `draftTileId`. One from the browser's prompt box leaves the
-// focus where it is, and one it sends goes out as that composer's own prompt.
+// draft in the tile `draftTileId` or the one `draftKey` names. One from the
+// browser's prompt box leaves the focus where it is, and one it sends goes out
+// as that composer's own prompt.
 export function createComposerSeed(
   text: string,
   replace = false,
   {
     appSessionId = null,
     draftTileId = null,
+    draftKey = null,
     send = false,
     focus = true,
     inPlaceOf,
@@ -23,6 +25,7 @@ export function createComposerSeed(
   }: {
     appSessionId?: string | null;
     draftTileId?: string | null;
+    draftKey?: string | null | undefined;
     send?: boolean;
     focus?: boolean;
     inPlaceOf?: string | undefined;
@@ -38,6 +41,7 @@ export function createComposerSeed(
     replace,
     appSessionId,
     draftTileId,
+    draftKey,
     send,
     focus,
     inPlaceOf,

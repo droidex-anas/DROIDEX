@@ -576,10 +576,11 @@ export interface TurnAttachmentResolution {
   missing: Extract<LibraryAttachmentCheckResult, { ok: false }>[];
 }
 
-interface SessionLaunch {
+export interface SessionLaunch {
   appSessionId?: string;
   provider: ProviderKind;
   cwd?: string;
+  teammate?: boolean;
 }
 
 interface SearchArtifactsInput {
@@ -1158,7 +1159,7 @@ export class LibraryService {
   }
 
   /** What a new chat outside any Project launches with. Its id may not be known yet. */
-  prepareLaunch({ appSessionId, provider, cwd }: SessionLaunch) {
+  prepareLaunch({ appSessionId, provider, cwd, teammate }: SessionLaunch) {
     const contextId = appSessionId ?? randomUUID();
     const ctx = this.prepareSessionContext({
       appSessionId: contextId,
@@ -1168,29 +1169,35 @@ export class LibraryService {
       bindSession: (id: string) => {
         this.bindSessionContext(contextId, id);
       },
-      ...this.launchOptions(provider, ctx),
+      ...this.launchOptions(provider, ctx, teammate),
     };
   }
 
   /** The same for a chat that opens again, in the folder and scope it had. */
-  restoreLaunch({ appSessionId, provider, cwd }: SessionLaunch & { appSessionId: string }) {
+  restoreLaunch({
+    appSessionId,
+    provider,
+    cwd,
+    teammate,
+  }: SessionLaunch & { appSessionId: string }) {
     const ctx =
       this.getSessionContext(appSessionId) ??
       this.prepareSessionContext({
         appSessionId,
         workspaceKey: cwd?.trim() ? cwd.trim() : undefined,
       });
-    return this.launchOptions(provider, ctx);
+    return this.launchOptions(provider, ctx, teammate);
   }
 
   /** Library options for a provider launch; the memory header is built fresh each time. */
-  private launchOptions(provider: ProviderKind, ctx: SessionContextRecord) {
+  private launchOptions(provider: ProviderKind, ctx: SessionContextRecord, teammate?: boolean) {
     // "No slot, no header": a harness without a native system prompt slot must never receive memory headers in user messages.
     const systemPromptAppend = takesHeader(provider)
       ? this.previewHeader({
           provider,
           projectId: ctx.projectId,
           workspaceKey: ctx.workspaceKey,
+          teammate,
         }).text
       : '';
     const extraEnv: Record<string, string> = { DROIDEX_OUTPUTS: ctx.outputsDir };
@@ -2971,6 +2978,7 @@ export class LibraryService {
     provider?: ProviderKind;
     projectId?: string;
     workspaceKey?: string;
+    teammate?: boolean;
   }): MemoryHeaderPreview {
     return buildMemoryHeader({
       profile: this.getProfile(),
@@ -2978,6 +2986,7 @@ export class LibraryService {
       provider: opts?.provider,
       projectId: opts?.projectId,
       workspaceKey: workspaceKeyOf(opts?.workspaceKey) ?? undefined,
+      teammate: opts?.teammate,
     });
   }
 

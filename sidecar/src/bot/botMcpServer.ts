@@ -34,6 +34,7 @@ import { RawArgsMcpServer, toolInputFailure } from '../mcpToolUtils.js';
 import type { StartedLocalMcpResources } from '../SessionLifecycle.js';
 import { SESSIONS_MCP_SERVER_NAME } from '../sessionsMcpPolicy.js';
 import { userSaidInput, type BotSends } from '../sidebar/sidebarMcpTools.js';
+import type { BotTeammatePropose } from '../teammates/teammateTools.js';
 import { objectValue } from '../values.js';
 import { NO_HOME_HERE, runsHome } from './botRoles.js';
 import { MESSAGE_TIMES } from './childDeliveries.js';
@@ -139,7 +140,9 @@ const HOME_TOOLS = [
         .optional()
         .describe('The one to revise. Leave it out for a new one: the answer gives its id.'),
       title: text(200),
-      goal: text(4_000),
+      goal: text(4_000).describe(
+        'What is to be achieved. If it fixes a GitHub issue, include the full link of that issue.',
+      ),
       scope: text(4_000),
       asked: text(200)
         .optional()
@@ -228,6 +231,11 @@ const HOME_TOOLS = [
         .optional()
         .describe(
           'True to have a writer add its commits to the branch or pull request in from, to finish or fix it. After a writer that stopped, it goes on in the same worktree, with what was not committed. Otherwise its work is a new branch.',
+        ),
+      alongside: text(500)
+        .optional()
+        .describe(
+          'Why a second fix of the same issue is wanted. Set it only after a start was refused over that issue and the user wants another fix beside it.',
         ),
       kind: childKind,
       depth: z.enum(BOT_DEPTHS),
@@ -414,7 +422,7 @@ const HOME_TOOLS = [
   ),
   declare(
     'session_start',
-    'Open a normal chat for the user in their sidebar, on any account, model and effort, and send its first message. It is theirs, to read and go on with. Work of a commitment goes to chat_start instead.',
+    'Open a normal chat for the user in their sidebar, on any account, model and effort, and send its first message. It is theirs, to read and go on with. Work of a commitment goes to chat_start instead, and work for a saved teammate to session_send with its name.',
     {
       title: text(120).describe('Its title in the sidebar.'),
       prompt: text(8_192).describe('The first message, with all its agent has to know.'),
@@ -603,6 +611,14 @@ const HELPER_TOOLS = [
     kind: childKind,
     depth: z.enum(BOT_DEPTHS),
   }),
+  declare(
+    'teammate_ask',
+    'Ask a saved teammate of the user’s, by name. Its answer comes back to you by itself and wakes you.',
+    {
+      teammate: text(40),
+      text: text(BOT_MESSAGE_LIMIT),
+    },
+  ),
 ];
 
 // Not every harness gives a reader Git, so it reads changes here.
@@ -765,7 +781,11 @@ export function createBotMcpServer(
 /** What a Bot session opens with: its system prompt and its tools' handlers. */
 export interface BotSessionServe {
   /** Bot itself, which also gets the rest of DROIDEX. */
-  home?: BotSends & { name: () => string };
+  home?: BotSends & {
+    name: () => string;
+    isUserTurn: () => boolean;
+    propose: BotTeammatePropose;
+  };
   guidance: string;
   handlers: Partial<Record<string, BotToolHandler>>;
   validateWorkspace?: (cwd: string) => Promise<void>;

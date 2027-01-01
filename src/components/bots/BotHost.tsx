@@ -60,6 +60,10 @@ export default function BotHost({
   );
 }
 
+/** From it or one of its teammates, and not from you or a note of the app's. */
+const isIts = ({ kind }: BotClientState['homeMessages'][number]) =>
+  kind === 'bot' || kind === 'teammate' || kind === 'proposal';
+
 function InitialIcon() {
   const api = menuBarApi();
   const connected = useStoreSelector((state) => state.connection === 'connected');
@@ -77,7 +81,7 @@ function InitialIcon() {
           name: nameOf(snapshot),
           look: lookOf(snapshot),
           mood: moodOf(snapshot, null),
-          unread: messages.filter(({ kind, at }) => kind === 'bot' && at > read).length,
+          unread: messages.filter((message) => isIts(message) && message.at > read).length,
         });
       })
       .catch(() => undefined);
@@ -175,7 +179,7 @@ function followStatus(
       quota = snapshot.quota;
       usage = withLastReading(accountUsage(snapshot), readBotStatus().usage);
     }
-    const its = homeMessages.filter((message) => message.kind === 'bot');
+    const its = homeMessages.filter(isIts);
     const latest = its.at(-1)?.at ?? 0;
     const chatVisible = isBotChatOpen() && !isSettingsOpen();
     let read = readUpTo();

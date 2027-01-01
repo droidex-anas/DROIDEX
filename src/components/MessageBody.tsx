@@ -5,11 +5,9 @@ import { splitJsonRender, hasJsonRender } from './jsonRenderSegments';
 import { StreamingMarkdown } from './StreamingMarkdown';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { parseTruncatedTail } from '../lib/tools';
+import { named } from '../lib/lazyNamed';
 
-const loadJsonRender = async () => {
-  const module = await import('./JsonRender');
-  return { default: module.JsonRender };
-};
+const loadJsonRender = named(() => import('./JsonRender'), 'JsonRender');
 const LazyJsonRender = lazy(loadJsonRender);
 
 // The speculative warm-up swallows only its own rejection branch; rendering

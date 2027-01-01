@@ -58,6 +58,19 @@ You can also ask in chat. The automation proposal card lets you review and edit
 the details before confirming. Direct creation requires a High-autonomy chat;
 unattended automation runs cannot create more automations.
 
+### Done by a teammate
+
+**Done by** gives a task to one of your teammates. Each run is then one of its
+jobs, on the model, autonomy, instructions and memory it has when the run
+starts, so the task keeps none of its own. In a teammate's own chat, "do this
+every morning" does the same. A run can tell [Bot](session-tools.md#teammates) what it
+found, and otherwise stays quiet.
+
+Bot can set up, change, pause and start a teammate's tasks for you. Removing a
+teammate deletes its tasks and their runs.
+
+## How runs take turns
+
 New-chat runs execute one at a time. Existing-conversation deliveries use a
 separate limit of two active scheduled turns, with one delivery per target.
 Historical delivery waits for capacity rather than opening a runtime when eight

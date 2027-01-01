@@ -23,6 +23,7 @@ import { ModelIcon } from '../../components/ModelIcon';
 import { PROVIDER_MARKS } from '../providers/providerIdentity';
 import { ProjectName } from '../projects/ProjectName';
 import { activeProduct, revealActiveTab, scrollTabsSideways, type ProductMode } from './tabStrip';
+import { TeammatesIcon } from '../teammates/TeammatesIcon';
 import { useTabItems, type TabItem } from './tabItems';
 import { TRANSITION } from '../../lib/motion';
 
@@ -63,6 +64,8 @@ function TabGlyph({ item }: { item: TabItem }) {
       return <Project className="size-icon-sm" />;
     case 'library':
       return <Books className="size-icon-sm" />;
+    case 'teammates':
+      return <TeammatesIcon />;
     case 'profile':
       return <CircleUser className="size-icon-sm" />;
   }

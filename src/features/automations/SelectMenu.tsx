@@ -1,4 +1,4 @@
-import { ChevronDown } from '@droidex/icons';
+import { ChevronDown, type IconComponent } from '@droidex/icons';
 import {
   Fragment,
   useCallback,
@@ -21,6 +21,7 @@ export interface SelectOption<Value extends string = string> {
   detail?: string;
   keywords?: string;
   danger?: boolean;
+  icon?: IconComponent;
 }
 
 export function SelectMenu<Value extends string>({
@@ -80,6 +81,7 @@ export function SelectMenu<Value extends string>({
             : 'text-secondary hover:bg-elevated/70 hover:text-primary'
         }`}
       >
+        {selected?.icon && <selected.icon className="size-icon-md shrink-0" />}
         <span className={`truncate ${selected?.danger ? 'text-danger' : ''}`}>
           {selected?.label ?? placeholder}
         </span>
@@ -176,6 +178,7 @@ function OptionPicker<Value extends string>({
       {!virtualized && option.danger && <Menu.Divider />}
       <Picker.Option
         index={optionWindow.start + localIndex}
+        icon={option.icon}
         checked={option.value === value}
         onSelect={() => {
           onChoose(option);

@@ -15,6 +15,11 @@ export function droidexUserDataDir(): string {
   );
 }
 
+/** Where a chat with no project folder runs: a teammate's in a folder that teammate keeps. */
+export function chatFolder(teammate?: { id: string }): string {
+  return join(droidexUserDataDir(), ...(teammate ? ['teammates', teammate.id] : ['chats']));
+}
+
 // Transcripts DROIDEX writes itself, for providers that keep no session file of
 // their own. Beside the profile rather than under ~/.factory because the Droid
 // CLI neither writes nor reads them, and a dev instance launched with its own

@@ -306,6 +306,7 @@ function codexSessionInput(
     extraEnv: input.extraEnv,
     appDesignSystem: input.appDesignSystem,
     ...(input.systemPromptAppend ? { systemPromptAppend: input.systemPromptAppend } : {}),
+    editableGuidance: input.editableGuidance,
     ...(input.disableNativeMemory ? { disableNativeMemory: input.disableNativeMemory } : {}),
     model: {
       ...(input.modelId ? { modelId: input.modelId } : {}),

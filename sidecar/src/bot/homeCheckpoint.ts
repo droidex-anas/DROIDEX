@@ -32,7 +32,19 @@ function recentWords(bot: BotRecord, omitsBot: boolean): string[] {
   const taken = new Set(bot.commitments.map(({ sourceMessageId }) => sourceMessageId));
   const words = bot.conversation.flatMap((message) => {
     if (message.kind === 'bot') return omitsBot ? [] : [`You: ${message.text}`];
+    if (message.kind === 'teammate')
+      return omitsBot ? [] : [`Their teammate ${message.teammate.name}: ${message.text}`];
+    if (message.kind === 'proposal')
+      return omitsBot
+        ? []
+        : [
+            `Teammate offer card (${message.teammate.name}, proposal ${message.id}, ${message.step})`,
+          ];
     if (message.kind !== 'user') return [];
+    if (message.to !== undefined)
+      return [
+        `User, to ${message.to.length > 1 ? 'teammates' : 'a teammate'} and not to you: ${message.text}`,
+      ];
     const brief = taken.has(message.id) ? undefined : briefOf(bot, message.id);
     // Apart, since a long brief must not push out what the user said.
     const withTask = (said: string) =>

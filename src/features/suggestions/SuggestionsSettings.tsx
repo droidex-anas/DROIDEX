@@ -168,6 +168,19 @@ export function SuggestionsSettings() {
             }}
           />
         </SettingRow>
+        <SettingRow
+          label="Suggest teammates"
+          description="At most once a week, Bot checks recent chat titles and offers a teammate when the same kind of work keeps coming back."
+        >
+          <Switch
+            label="Suggest teammates"
+            checked={settings?.suggestTeammates ?? false}
+            disabled={!settings}
+            onChange={(suggestTeammates) => {
+              configureSuggestions({ suggestTeammates });
+            }}
+          />
+        </SettingRow>
       </Card>
       <SectionHeader title="Your chats" />
       <Card className="mb-8">

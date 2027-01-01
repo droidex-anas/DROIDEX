@@ -18,7 +18,7 @@ interface PersistedSessionFileSummary {
 }
 
 // Bump when admission or summary rules change so cached rows are rebuilt.
-export const SESSION_FILE_SUMMARY_CACHE_VERSION = 5;
+export const SESSION_FILE_SUMMARY_CACHE_VERSION = 6;
 
 export const SESSION_FILE_REASONING_EFFORTS: Record<ReasoningEffort, true> = {
   off: true,

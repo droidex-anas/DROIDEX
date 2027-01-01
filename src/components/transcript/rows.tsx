@@ -47,11 +47,10 @@ import { QuestionLine } from './questionLine';
 import { WebFetchCard, WebSearchCard } from './webCards';
 import { ScriptLine, splitScriptSteps } from './scriptCard';
 import { toolCallIndexKey } from '../../lib/transcriptIngestion';
+import { named } from '../../lib/lazyNamed';
 
 // A structured result that no call row holds, as labelled fields.
-const ResultFields = lazy(() =>
-  import('./toolDetail').then((detail) => ({ default: detail.ResultFields })),
-);
+const ResultFields = lazy(named(() => import('./toolDetail'), 'ResultFields'));
 
 /* ── Thinking / Thought ── */
 export function ThinkingItem({

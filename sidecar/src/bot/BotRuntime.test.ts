@@ -27,6 +27,7 @@ import { BotService } from './BotService.js';
 import {
   createWaiter,
   fakeHost as quietHost,
+  noChatsOrProjects,
   startAutomations,
   withoutContext,
   homeHostOf,
@@ -657,6 +658,8 @@ test('a Home moved to another harness opens idle and takes the next message as i
   const receipts: AutomationDeliveryReceipt[] = [];
   const runtime = new BotRuntime(service, {
     ...real,
+    teammateLook: noChatsOrProjects.teammateLook,
+    teammates: noChatsOrProjects.teammates,
     canRunHome: () => Promise.resolve(true),
     homeFolder: () => Promise.resolve('/tmp'),
     knownFolders: () => Promise.resolve([]),

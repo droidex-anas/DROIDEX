@@ -30,6 +30,10 @@ import { WatchedPrs, type ReadWorktreeRepo } from './watchedPrs.js';
 const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 const NOT_GRANTED = 'The user has not granted this repository in Bot delegation settings.';
 const OTHER_REPO = 'That pull request is not in the repository of the checkout named in workspace.';
+/** Those closed unmerged come along, since GitHub leaves out all that are closed or none. */
+const ISSUE_FIXES = `query($owner:String!,$repo:String!,$number:Int!){
+ repository(owner:$owner,name:$repo){issueOrPullRequest(number:$number){...on Issue{
+ fixes:closedByPullRequestsReferences(first:50,includeClosedPrs:true){nodes{url state}}}}}}`;
 
 /** Reads GitHub for Bot on the poll that every watched PR shares. */
 export type BotPrWatchService = Pick<PrWatchService, 'observe' | 'check' | 'watching'>;
@@ -277,6 +281,10 @@ export class BotWatches {
   private async requireGrantedRepo(pr: string, checkout?: string): Promise<void> {
     const repo = canonicalPrRepo(pr);
     if (!repo) throw new Error('Pass the full URL of a GitHub pull request.');
+    await this.requireGranted(repo, checkout);
+  }
+
+  private async requireGranted(repo: string, checkout?: string): Promise<void> {
     const granted = () =>
       this.service.peek(({ delegation }) =>
         delegation.workspaces.filter((path) => checkout === undefined || path === checkout),
@@ -286,6 +294,22 @@ export class BotWatches {
       if (found === repo && granted().includes(workspace)) return;
     }
     throw new Error(checkout === undefined || granted().length === 0 ? NOT_GRANTED : OTHER_REPO);
+  }
+
+  /** The open or merged pull request that GitHub says closes `issue`, given as `owner/repo#12`. */
+  async fixOf(issue: string): Promise<string | undefined> {
+    const [path, number] = issue.split('#');
+    const [owner, repo] = path.split('/');
+    await this.requireGranted(`github.com/${path}`);
+    const url = await this.run([
+      ...['api', 'graphql', '--hostname', 'github.com', '-f', `query=${ISSUE_FIXES}`],
+      ...['-f', `owner=${owner}`, '-f', `repo=${repo}`, '-F', `number=${number}`],
+      ...[
+        '--jq',
+        '[.data[].issueOrPullRequest | .fixes.nodes[]? | select(.state != "CLOSED").url][0] // empty',
+      ],
+    ]);
+    return url.trim() || undefined;
   }
 
   /** Home tool: `watch_set`. */

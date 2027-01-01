@@ -38,6 +38,8 @@ export const BOT_QUIET_REPLY = 'NO_MESSAGE';
 /** One thing Bot remembers, and everything it remembers together: all of it is in each Home prompt. */
 export const BOT_MEMORY_ITEM_LIMIT = 500;
 export const BOT_MEMORY_LIMIT = 12_000;
+/** The most of the user's chats a teammate's offer names. */
+export const BOT_PROPOSAL_CHATS = 8;
 
 /** How often a reminder comes back: at the same local time, or every so many minutes. */
 export const BOT_REMINDER_REPEATS = ['daily', 'weekdays', 'weekly'] as const;

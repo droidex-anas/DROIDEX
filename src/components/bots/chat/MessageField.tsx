@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { ArrowUp } from '@droidex/icons';
 import { BOT_MESSAGE_LIMIT } from '@droidex/protocol';
 import type { ComposerDraftPastedText } from '../../../features/composer-drafts/composerDrafts';
+import { useTeammateTags, type TeammateTags } from '../../../features/teammates/useTeammateTags';
 import { toast } from '../../../lib/toast';
 import { commitOwnedAttachments } from '../../composer/commitOwnedAttachments';
 import type { ComposerHandle } from '../../composer/ComposerEditor';
@@ -19,9 +20,11 @@ import {
 } from './draft';
 import MessageEditor from './MessageEditor';
 import { DraftFiles } from './MessageFiles';
+import { useTeammateMenu } from './useTeammateMenu';
 import { writeMessage } from './thread';
 
 const NOTHING = { pasted: [], files: [], library: [] } satisfies Partial<Said>;
+const NO_TEAMMATES: TeammateTags = { tags: [], offers: [] };
 
 /**
  * Where you write to the bot, in its chat and beside a job: a plain rounded
@@ -59,6 +62,11 @@ export function MessageField({
   const { pasted, files, library } = wordsAlone ? NOTHING : draft;
   const empty = isBlank({ text: draft.text, pasted, files, library });
 
+  const known = useTeammateTags();
+  const taggable = wordsAlone ? NO_TEAMMATES : known;
+  const teammates = taggable.tags;
+  const mentions = useTeammateMenu(taggable, draft.text, field, frame);
+
   // Words the field did not see you type leave the caret before them.
   const caretToEnd = () => field.current?.select(Infinity);
 
@@ -86,6 +94,7 @@ export function MessageField({
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
+    if (mentions.onKeyDown(event)) return;
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     void send();
@@ -100,6 +109,7 @@ export function MessageField({
       }}
       className="bot-field bg-elevated p-1.5"
     >
+      {mentions.menu}
       {above}
       <DraftFiles
         draftId={draftId}
@@ -109,16 +119,26 @@ export function MessageField({
         onOpenPaste={onOpenPaste}
       />
       <div className="flex items-end gap-1">
-        {!wordsAlone && <AddToMessage draftId={draftId} frame={frame} field={field} />}
+        {!wordsAlone && (
+          <AddToMessage
+            draftId={draftId}
+            frame={frame}
+            field={field}
+            teammates={teammates}
+            onTeammate={mentions.tag}
+          />
+        )}
         <div className="min-h-control-md min-w-0 flex-1">
           <MessageEditor
             ref={field}
             value={draft.text}
             ariaLabel={label}
             placeholder={placeholder}
+            teammates={teammates}
             onChange={(text) => {
               editDraft(draftId, { text });
             }}
+            onCaret={mentions.onCaret}
             onKeyDown={onKeyDown}
             onPasteFiles={(pasted) => {
               if (!wordsAlone) addFiles(pasted);

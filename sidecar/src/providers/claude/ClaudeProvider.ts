@@ -353,6 +353,7 @@ function claudeSessionInput(
     botTools: input.botTools,
     appDesignSystem: input.appDesignSystem,
     ...(input.systemPromptAppend ? { systemPromptAppend: input.systemPromptAppend } : {}),
+    editableGuidance: input.editableGuidance,
     ...(input.extraEnv ? { extraEnv: input.extraEnv } : {}),
     ...(input.modelId ? { modelId: input.modelId } : {}),
     ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),

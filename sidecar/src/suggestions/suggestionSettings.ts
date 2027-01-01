@@ -11,6 +11,7 @@ const settingsSchema = z.object({
   predictionModel: predictionModelSchema,
   // A file from before these existed has none of them.
   botPredictions: z.boolean().default(true),
+  suggestTeammates: z.boolean().default(true),
   learnHabits: z.boolean().default(false),
   tasks: z.boolean(),
   taskSearch: taskSearchSchema.default('off'),
@@ -52,6 +53,7 @@ export class SuggestionSettingsFile {
         predictions: false,
         // Bot is made to be answered with a press, and speaks far less often than a chat.
         botPredictions: isNew,
+        suggestTeammates: isNew,
         predictionModel: null,
         learnHabits: false,
         tasks: isNew,

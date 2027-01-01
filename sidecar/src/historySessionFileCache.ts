@@ -111,7 +111,7 @@ export function createHistorySessionFileCache(
       scanSessionFileTree({
         ownedProviderSessionIds: loadOwnedProviderSessionIds(ownedSessions, ownedChildren),
       }),
-    summarizeSessionFile,
+    (id, file) => summarizeSessionFile(id, file, ownedChat.get(id)?.session_purpose === 'chat'),
     statSessionFile,
     (summary) => {
       if (summary.role !== 'primary' || summary.sessionPurpose !== 'chat') return false;
@@ -154,6 +154,7 @@ function optionalSessionSummaryFields(
 export function summarizeSessionFile(
   providerSessionId: string,
   file: SessionFileStat,
+  owned = false,
 ): SessionFileSummary {
   const { start, hasPrompt, hasCompletedConversation, isProjectThread } = readSessionFileHead(
     file.path,
@@ -187,7 +188,8 @@ export function summarizeSessionFile(
   const classification = classifyStoredSession(start);
   const bot = botOwnership(start);
   // App-owned transcripts persist the prompt and provider binding before a reply.
-  const isDurable = hasCompletedConversation || (provider !== DEFAULT_PROVIDER && hasPrompt);
+  const isDurable =
+    hasCompletedConversation || ((owned || provider !== DEFAULT_PROVIDER) && hasPrompt);
   if (!classification || !bot || !isDurable) return { summary: null, ...cachedMeta };
   const title = sessionTitle(start, providerSessionId);
   return {

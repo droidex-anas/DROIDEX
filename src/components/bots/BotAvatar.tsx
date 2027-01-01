@@ -84,7 +84,8 @@ export const BotAvatar = memo(function BotAvatar({
 
   const art = plushArt(look, size);
   // The last body that could be drawn whole stays on until the next one can.
-  const [shown, setShown] = useState<PlushArt | null>(null);
+  const [loaded, setLoaded] = useState<PlushArt | null>(null);
+  const shown = art.loads ? loaded : art;
   const drawingRef = useRef<SVGSVGElement>(null);
   const isDrawn = shown?.id === art.id;
   useEffect(() => {
@@ -123,7 +124,7 @@ export const BotAvatar = memo(function BotAvatar({
                   key={body.id}
                   art={body}
                   hidden={body.id !== shown?.id}
-                  onReady={setShown}
+                  onReady={setLoaded}
                 />
               ))}
               {shown && (

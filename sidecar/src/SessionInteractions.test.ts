@@ -577,6 +577,39 @@ test('Auto-fix at full access leaves a simulator card to the user', async () => 
   assert.equal(latestApprovalRequest(h.emitted).requestId, 'simulator');
 });
 
+test('below High, Auto-fix asks before it starts a teammate', async () => {
+  const h = createInteractionsHarness();
+  const live = h.addLiveSession('chat');
+  live.summary.autonomy = 'medium';
+  const start = (requestId: string) =>
+    h.interactions.interactionsFor({ id: 'chat' }).requestApproval({
+      request: {
+        appSessionId: 'chat',
+        requestId,
+        kind: 'mcp',
+        canAlwaysAllow: false,
+        title: 'Start a DROIDEX chat',
+        detail: 'QA',
+        raw: {},
+      },
+      confirmationType: 'mcp_tool',
+      mcpTools: [
+        { serverName: 'droidex-sessions', toolName: 'session_start', input: { teammate: 'QA' } },
+      ],
+    });
+  assert.equal(await start('own turn'), 'proceed_once');
+  live.turn = {
+    typedTurn: { identity: Symbol(), prompt: '', reportReply: '', autoFix: true },
+    interrupting: false,
+  };
+  void start('auto-fix');
+  await Promise.resolve();
+  assert.deepEqual(
+    approvalRequests(h.emitted).map(({ request }) => request.requestId),
+    ['auto-fix'],
+  );
+});
+
 test('a resumed historical session asks once under its stable app identity', async () => {
   const h = createSessionManagerTestContext();
   try {

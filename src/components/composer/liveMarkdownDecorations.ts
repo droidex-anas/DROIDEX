@@ -14,6 +14,7 @@ import type { EditorState, Range, Text } from '@codemirror/state';
 import { describeLink, faviconUrl } from '../../lib/linkPresentation';
 import { SkillChip, skillNamedAt } from './inlineSkills';
 import { TableWidget, parseTableRows } from './liveMarkdownTable';
+import { mentionsIn, TeammateChip } from './teammateMentions';
 
 export interface MarkdownDecorations {
   all: DecorationSet;
@@ -310,6 +311,9 @@ export function buildMarkdownDecorations(state: EditorState): MarkdownDecoration
       }
     },
   });
+
+  for (const { name, from, to } of mentionsIn(state))
+    builder.fold(from, to, Decoration.replace({ widget: new TeammateChip(name) }));
 
   return builder.build();
 }

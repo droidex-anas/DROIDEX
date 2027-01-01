@@ -398,7 +398,8 @@ export function ConversationList({
   );
 
   return (
-    <div ref={hostRef}>
+    // Its own layer, so a raised row does not cover what stands over the chat.
+    <div ref={hostRef} className="isolate">
       <div ref={setListNode} style={{ width: '100%', position: 'relative' }}>
         {virtualItems.map((virtualRow) => {
           const item = items.at(virtualRow.index);

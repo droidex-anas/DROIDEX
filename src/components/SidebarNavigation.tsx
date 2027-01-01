@@ -1,16 +1,18 @@
-import { lazy, useRef, useState, type MouseEvent } from 'react';
+import { lazy, useRef, useState, type MouseEvent, type ReactElement } from 'react';
 import { shallowEqual, useStoreDispatch, useStoreSelector, type Action } from '../hooks/useStore';
-import { bindLazySurfaceIntent } from '../lib/chunkPreloader';
+import { bindLazySurfaceIntent, preloadLazySurface } from '../lib/chunkPreloader';
 import { isEmbedded } from '../lib/embed';
 import { opensInNewTab } from '../lib/shortcuts';
 import { toast } from '../lib/toast';
 import {
+  isTeammatesPlaced,
   loadNavLayout,
   saveNavLayout,
   type NavItem,
   type NavLayout,
 } from '../lib/sidebarNavLayout';
 import type { ViewPage } from '../features/tabs/tabStrip';
+import { TeammatesIcon } from '../features/teammates/TeammatesIcon';
 import { resolvePrWorkspaceCwd } from '../features/pull-requests/lib/prWorkspaceCwd';
 import {
   Automation,
@@ -26,16 +28,19 @@ import { Menu } from './ui/Menu';
 import { CountBadge } from './ui/Badge';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { closeBotChat, useBotChatOpen } from './bots/botChatOpen';
+import { named } from '../lib/lazyNamed';
 
-const SidebarNavEditor = lazy(async () => ({
-  default: (await import('./SidebarNavEditor')).SidebarNavEditor,
-}));
+const SidebarNavEditor = lazy(named(() => import('./SidebarNavEditor'), 'SidebarNavEditor'));
+const TeammatesDot = lazy(
+  named(() => import('../features/teammates/TeammatesDot'), 'TeammatesDot'),
+);
 
 // The names the editor lists; the outside-agent row names the agent waiting.
 const NAV: Record<NavItem, { label: string; icon: IconComponent }> = {
   'pull-requests': { label: 'Pull requests', icon: GitPullRequest },
   automations: { label: 'Automations', icon: Automation },
   library: { label: 'Library', icon: Books },
+  teammates: { label: 'Teammates', icon: TeammatesIcon },
   'outside-secrets': { label: 'Outside agents', icon: SquareTerminal },
 };
 
@@ -44,6 +49,7 @@ const NAV: Record<NavItem, { label: string; icon: IconComponent }> = {
 const LAZY_INTENT: Partial<Record<NavItem, (row: HTMLButtonElement | null) => () => void>> = {
   automations: (row) => bindLazySurfaceIntent('automations', row),
   library: (row) => bindLazySurfaceIntent('library', row),
+  teammates: (row) => bindLazySurfaceIntent('teammates', row),
 };
 
 export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
@@ -65,7 +71,7 @@ export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
       name: current.outsideSecrets.at(0)?.agent.name,
       waiting: current.outsideSecrets.length,
     }),
-    (a, b) => a.name === b.name && a.waiting === b.waiting,
+    shallowEqual,
   );
   const botOpen = useBotChatOpen();
   const [layout, setLayout] = useState(loadNavLayout);
@@ -112,6 +118,9 @@ export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
     library: (newTab) => {
       show({ kind: 'library' }, { type: 'OPEN_LIBRARY' }, newTab);
     },
+    teammates: (newTab) => {
+      show({ kind: 'teammates' }, { type: 'OPEN_TEAMMATES' }, newTab);
+    },
     'outside-secrets': () => {
       dispatch({ type: 'SHOW_OUTSIDE_SECRETS', shown: true });
     },
@@ -126,7 +135,26 @@ export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
   const present = (item: NavItem) => item !== 'outside-secrets' || outside.name !== undefined;
   const label = (item: NavItem) =>
     item === 'outside-secrets' && outside.name ? `${outside.name} is waiting` : NAV[item].label;
-  const waitingBadge = <CountBadge tone="new">{outside.waiting}</CountBadge>;
+  const trailing: Partial<Record<NavItem, ReactElement>> = {
+    teammates: (
+      <LazyBoundary key="teammates">
+        <TeammatesDot
+          onTeam={() => {
+            if (isTeammatesPlaced()) return;
+            changeLayout({
+              ...layout,
+              hidden: layout.hidden.filter((item) => item !== 'teammates'),
+            });
+          }}
+        />
+      </LazyBoundary>
+    ),
+    'outside-secrets': (
+      <CountBadge key="outside-secrets" tone="new">
+        {outside.waiting}
+      </CountBadge>
+    ),
+  };
   const shown = layout.order.filter((item) => present(item) && !layout.hidden.includes(item));
   const tucked = layout.order.filter((item) => present(item) && layout.hidden.includes(item));
 
@@ -147,7 +175,7 @@ export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
             aria-current={active ? 'page' : undefined}
             icon={iconOf(item)}
             label={label(item)}
-            trailing={item === 'outside-secrets' ? waitingBadge : undefined}
+            trailing={trailing[item]}
             active={active}
             onClick={openFromRow(item)}
             onAuxClick={openFromRow(item)}
@@ -161,12 +189,15 @@ export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
         label="More"
         aria-haspopup="menu"
         aria-expanded={moreOpen}
-        // A hidden agent still waiting is not lost behind More.
-        trailing={tucked.includes('outside-secrets') ? waitingBadge : undefined}
+        // What waits is not lost behind More.
+        trailing={tucked.map((item) => trailing[item])}
         active={!botOpen && tucked.some((item) => state.mainView === item)}
         onClick={() => {
           if (editing) setEditing(false);
-          else setMoreOpen(!moreOpen);
+          else {
+            setMoreOpen(!moreOpen);
+            if (tucked.includes('teammates')) preloadLazySurface('teammates');
+          }
         }}
       />
       <Menu
@@ -186,7 +217,7 @@ export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
             }}
           >
             <span className="min-w-0 flex-1 truncate">{label(item)}</span>
-            {item === 'outside-secrets' && <Menu.Meta>{outside.waiting}</Menu.Meta>}
+            {trailing[item]}
           </Menu.Item>
         ))}
         {tucked.length > 0 && <Menu.Divider />}

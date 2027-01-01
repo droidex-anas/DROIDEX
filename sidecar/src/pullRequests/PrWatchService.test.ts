@@ -436,7 +436,7 @@ for (const result of ['Checks passed', 'No checks ran']) {
   const checks = result === 'Checks passed' ? [check('build', 'SUCCESS')] : [];
   test(`an opened PR reports once after quiet reviews — ${result}`, async (t) => {
     const p = await fixture(t);
-    await p.service.opened(id, url);
+    assert.ok(await p.service.opened(id, url));
     p.github.checks = checks;
     p.github.reviews = [{ ...said('approval'), state: 'APPROVED', body: '' }];
     await p.after(1);
@@ -447,6 +447,7 @@ for (const result of ['Checks passed', 'No checks ran']) {
     await p.restart();
     await p.after(5);
     assert.deepEqual(p.chat.targets, [id]);
+    assert.equal(await p.service.opened(id, url), undefined, 'teammates start on it once');
   });
 
   test(`Auto-fix starts after CI settles — ${result}`, async (t) => {

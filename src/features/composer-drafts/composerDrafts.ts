@@ -1,8 +1,15 @@
 import type { SkillInfo } from '@droidex/protocol';
 import { splitPastedTexts, type PastedText } from '../../lib/pastedText';
 
-/** A chat's, a new chat's tile, or the source chat of a side chat not started yet. */
-export type ComposerDraftKey = `chat:${string}` | `draft:${string}` | `side:${string}`;
+/**
+ * A chat's, a new chat's tile, the source chat of a side chat not started yet, or
+ * a teammate whose next message opens its chat.
+ */
+export type ComposerDraftKey =
+  | `chat:${string}`
+  | `draft:${string}`
+  | `side:${string}`
+  | `teammate:${string}`;
 
 export interface ComposerDraftPath {
   path: string;

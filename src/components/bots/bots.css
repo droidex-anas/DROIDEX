@@ -519,6 +519,18 @@
 .bot-columns-checks {
   --bot-column: 10rem;
 }
+/* The last row keeps the others' width. */
+.bot-columns-offers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+}
+/* A form in a dialog. Its scrollbar stands in the padding, so its fields end where the buttons below do. */
+@media (hover: hover) {
+  .bot-form {
+    scrollbar-gutter: stable;
+    padding-right: calc(theme('spacing.6') - 6px);
+  }
+}
 /* Six across, so the twelve looks always fill their rows. */
 .bot-columns-looks {
   display: grid;
@@ -565,6 +577,15 @@
 /* A darker chip on either theme; a lighter one costs the white words their contrast. */
 .bot-accent-fill .md-shell .inline-code:not(blockquote *, table *) {
   background-color: color-mix(in srgb, var(--bot-ink) 12%, transparent);
+}
+.bot-accent-fill .text-skill,
+.bot-accent-fill .skill-mention {
+  color: inherit;
+}
+/* What a long text melts into where it is cut. */
+.bot-accent-fade {
+  --tw-gradient-from: var(--bot-accent, var(--text));
+  --tw-gradient-stops: var(--tw-gradient-from), transparent;
 }
 .bot-accent-tail {
   fill: var(--bot-accent, var(--text));

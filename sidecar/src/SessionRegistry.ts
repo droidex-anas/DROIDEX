@@ -12,6 +12,7 @@ import {
   type SessionListFilterOptions,
   type SessionListPage,
 } from './sessionListFilter.js';
+import { errMsg } from './errors.js';
 import { uniqueStrings } from './values.js';
 import { canonicalPath, movedPath, pathWithin } from './filesystemPaths.js';
 import { isBotSummary } from './ownedSession.js';
@@ -116,7 +117,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     // workspace scoping and the renderer can compare cwd strings directly.
     const canonicalSummary = canonicalSessionCwd(liveSession.summary);
     const previous = this.sessions.get(liveSession.summary.appSessionId);
-    await this.persistStrict(canonicalSummary);
+    await this.serializeStoredSummaryMutation(() => this.persistStrict(canonicalSummary));
     assertCurrent?.();
     if (this.sessions.get(liveSession.summary.appSessionId) !== previous) {
       throw new Error('Session changed while registration was awaiting history durability.');
@@ -266,20 +267,29 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     return updated;
   }
 
+  /** Moves a chat's activity time when an answer lands without a turn of its own. */
+  touchActivity(id: string): void {
+    if (!this.updateSummary(id, {}, { touchActivity: true })) {
+      void this.updateStoredSummary(id, {}, { touchActivity: true }).catch((error: unknown) => {
+        console.warn(`Could not update activity for ${id}: ${errMsg(error)}`);
+      });
+    }
+  }
+
   // A settings change on a chat nobody has open. The stored summary is what the
   // sidebar shows and what a later resume launches with, so patching it in place
   // is what makes the change outlive the run.
   async updateStoredSummary(
     id: string,
     patch: SessionSummaryPatch,
-    options: { claimProjectThread?: boolean } = {},
+    options: { claimProjectThread?: boolean; touchActivity?: boolean } = {},
   ): Promise<SessionSummary | undefined> {
     return this.serializeStoredSummaryMutation(async () => {
       const current =
         this.resolveCanonicalSummary(id) ??
         (options.claimProjectThread ? this.unownedProjectThreads.get(id) : undefined);
       if (!current || this.sessions.has(current.appSessionId)) return undefined;
-      const updated = this.withPatch(current, patch, false);
+      const updated = this.withPatch(current, patch, options.touchActivity === true);
       // Durable before it is published: a closed chat has no live session to
       // republish it later, so an enqueued-only write must not read as stored.
       await this.persistStrict(updated);
@@ -565,6 +575,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     if (typeof patch.cwd === 'string' && isAbsolute(updated.cwd)) {
       updated.cwd = canonicalPath(updated.cwd);
     }
+    if (!updated.stopped) delete updated.stopped;
     return updated;
   }
 

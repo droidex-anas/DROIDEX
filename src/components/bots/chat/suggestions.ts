@@ -29,7 +29,12 @@ export function bubblesFor(
 ): Bubble[] {
   const { home, paused, decisions } = snapshot;
   if (paused || home.busy || home.waiting?.what === 'all' || decisions.some(isOpen)) return [];
-  const last = entries.findLast(({ kind }) => kind === 'bots' || kind === 'yours');
+  const last = entries.findLast(({ kind }) => ['yours', 'bots', 'teammate'].includes(kind));
+  // What you sent is on its way.
+  if (last?.kind === 'yours') return [];
+  // An offer brings its own buttons, and what was guessed before you answered it is out of date.
+  const sinceYou = entries.slice(entries.findLastIndex(({ kind }) => kind === 'yours') + 1);
+  if (sinceYou.some(({ kind }) => kind === 'offer')) return [];
   const isAsking = last?.kind === 'bots' && last.message.text.trimEnd().endsWith('?');
   // Only a guess has read the question.
   if (isAsking && predictions.length === 0) return [];

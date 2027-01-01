@@ -30,6 +30,7 @@ import { awaitedDelivery, isDone } from './childDeliveries.js';
 import { hasStopped, helperAtWork, isWaiting } from './childSupervision.js';
 import { childrenOf } from './commitments.js';
 import { asked, awaitsUser, decisionView } from './decisions.js';
+import { teammateAtWork } from './workerAsks.js';
 import { readWorkspaceFile, reservedWorktree } from './workspaceFiles.js';
 
 // Activity and Files (docs/internal/bot-architecture.md 5.5), read from one
@@ -203,7 +204,7 @@ export function childState(
   if (!isActiveChildIntent(intent)) return 'failed';
   if (isWaiting(bot, chat)) return 'waiting';
   if (isWorking(chat)) return 'running';
-  return helperAtWork(bot, chat) ? 'waiting' : 'idle';
+  return helperAtWork(bot, chat) || teammateAtWork(bot, chat) ? 'waiting' : 'idle';
 }
 
 /** The stored events, with what the decisions and criteria themselves already record. */

@@ -34,7 +34,11 @@ export const automationRunStatusSchema = z.enum([
 export const automationTriggerSchema = z.enum(['schedule', 'manual']);
 
 export const automationTargetSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('new-session') }),
+  z.object({
+    kind: z.literal('new-session'),
+    /** Who does the runs, on its own model, level, instructions and memory. */
+    teammateId: nonEmptyStr.optional(),
+  }),
   z.object({ kind: z.literal('existing-session'), appSessionId: z.string().trim().min(1) }),
 ]);
 

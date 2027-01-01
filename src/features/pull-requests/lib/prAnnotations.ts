@@ -1,4 +1,4 @@
-import { diffLineAnchorKey, type DiffLineSide } from '../../../lib/unifiedDiff';
+import type { DiffLineSide } from '../../../lib/unifiedDiff';
 import type { PullRequest } from '../../../types/vcs';
 
 // Review annotations are the reader's own line-anchored notes on a pull
@@ -37,9 +37,7 @@ export function addAnnotation(
   if (draft.annotations.length >= ANNOTATION_LIMIT) return draft;
   // One note per line: annotating a line that already has one edits it.
   const existing = draft.annotations.find(
-    (item) =>
-      item.path === input.path &&
-      diffLineAnchorKey(item.side, item.line) === diffLineAnchorKey(input.side, input.line),
+    (item) => item.path === input.path && item.side === input.side && item.line === input.line,
   );
   if (existing) {
     return {

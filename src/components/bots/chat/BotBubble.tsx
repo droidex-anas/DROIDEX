@@ -1,7 +1,9 @@
 import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
+import { useTeammates } from '../../../features/teammates/client';
 import { SPRING, prefersReducedMotion } from '../../../lib/motion';
 import { Markdown } from '../../Markdown';
+import { linkMentions } from '../../transcript/TeammateMention';
 import { cn } from '../../ui/cn';
 import { BubbleActions, TapbackBadge, type BubbleTools } from './BubbleActions';
 import { formatTime } from './chatTime';
@@ -159,9 +161,13 @@ export function TextBubble({
   text,
   ...shell
 }: Omit<BubbleShellProps, 'children' | 'from'> & { text: string }) {
+  const teammates = useTeammates((all) => all.teammates);
+  const ids = new Map(teammates.map(({ name, id }) => [name, id]));
   return (
     <BubbleShell {...shell} from="you" className="bot-prose px-3.5 py-2">
-      <Markdown authored>{text}</Markdown>
+      <Markdown authored>
+        {linkMentions(text, [...ids.keys()], (name) => ids.get(name) ?? name)}
+      </Markdown>
     </BubbleShell>
   );
 }

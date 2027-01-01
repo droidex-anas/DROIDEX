@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { isBotReaction, type BotEvidenceKind, type BotLogin } from '@droidex/protocol';
+import { isBotReaction, isToBot, type BotEvidenceKind, type BotLogin } from '@droidex/protocol';
 import { canonicalPrRepo } from '../pullRequests/prRepo.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotRouteInput } from './botRouter.js';
@@ -520,7 +520,7 @@ function sourceOf(
 ): string | undefined {
   if (asked === undefined) return sourceMessageId;
   const quoted = service.peek(({ conversation }) =>
-    conversation.findLast((message) => message.kind === 'user' && message.text.includes(asked)),
+    conversation.findLast((message) => isToBot(message) && message.text.includes(asked)),
   );
   return quoted?.id ?? sourceMessageId;
 }

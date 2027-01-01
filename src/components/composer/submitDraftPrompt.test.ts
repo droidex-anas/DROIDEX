@@ -48,11 +48,11 @@ test('an interruption while first-turn attachments pin prevents the pending turn
       responseFormat: undefined,
       canvasContext: undefined,
       canvasKey: null,
-      canvas: undefined,
     },
     ownedAttachmentPaths: ['/objects/pasted.png'],
     target: {
       cwd: '',
+      canvas: undefined,
       mode: { kind: 'chat', interactionMode: 'auto' },
       compactionModel: 'current-model',
       compactionSettingsInput: { compactionTokenLimitPerModel: {} },

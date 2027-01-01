@@ -3,12 +3,18 @@ import type {
   RequestPermissionRequest,
   RequestPermissionResponse,
 } from '@agentclientprotocol/sdk/unstable';
-import type { Autonomy, PermissionKind, PermissionOutcome } from '@droidex/protocol';
+import {
+  isRecord,
+  type Autonomy,
+  type PermissionKind,
+  type PermissionOutcome,
+} from '@droidex/protocol';
 import {
   nextInteractionRequestId,
   type ProviderApprovalRequest,
   type ProviderInteractions,
 } from '../interactions.js';
+import { sessionsGrantScope } from '../../sessionsMcpPolicy.js';
 import type { AcpProviderKind } from './acpForkSeed.js';
 
 export const ACP_CANCELLED_PERMISSION: RequestPermissionResponse = {
@@ -94,8 +100,13 @@ export async function resolveAcpPermissionApproval(
 ): Promise<RequestPermissionResponse> {
   const isCancelled = () => params.signal.aborted || !params.interactions.isActive();
   if (isCancelled()) return ACP_CANCELLED_PERMISSION;
+  const asksEachUse = params.mcpTools?.some(
+    ({ serverName, toolName, input }) =>
+      isRecord(input) && sessionsGrantScope(serverName, toolName, input) === '',
+  );
   const canAlwaysAllow =
     Boolean(params.signature) &&
+    !asksEachUse &&
     (params.asksEveryTime === true ||
       params.options.some((option) => option.kind === 'allow_always'));
   const outcome = params.autoApprove

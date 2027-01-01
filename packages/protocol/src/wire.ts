@@ -9,4 +9,6 @@ export * from './wire/canvasInputs.js';
 export * from './wire/canvasDocument.js';
 export * from './wire/canvas.js';
 export * from './wire/bridge.js';
+export * from './wire/teammates.js';
+export * from './wire/tailored.js';
 export { prWatchSchema } from './wire/pullRequests.js';

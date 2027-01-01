@@ -24,12 +24,11 @@ import { openFiles } from '../../lib/openedFiles';
 import { Expand } from './primitives';
 import { useProseWorkspaceRoot, useReviewRoots } from './ProseFileLink';
 import { ToolLine } from './toolLine';
+import { named } from '../../lib/lazyNamed';
 
 // The brand icons are ~30KB of SVG paths; the transcript paints at first frame,
 // so a chip shows a plain file glyph until they load.
-const FileTypeIcon = lazy(() =>
-  import('../FileTypeIcon').then((module) => ({ default: module.FileTypeIcon })),
-);
+const FileTypeIcon = lazy(named(() => import('../FileTypeIcon'), 'FileTypeIcon'));
 // One row of chips before the rail folds the rest behind a count.
 const CHIPS_SHOWN_INITIALLY = 4;
 

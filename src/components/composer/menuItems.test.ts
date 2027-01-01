@@ -59,6 +59,8 @@ const menuFor = (
   return composerMenu(trigger, {
     commands: { provider, commands },
     catalog,
+    teammates: [],
+    offers: [],
     appTools: [],
     connectors: [],
     files,

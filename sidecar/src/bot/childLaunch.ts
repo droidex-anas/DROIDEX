@@ -54,6 +54,7 @@ import { branchBase, branchOf, continuedBranch, namesPr, prBase, pushBranch } fr
 import { folderKind, FolderGrantError, isNamedByUser, isScratchFolder } from './childFolder.js';
 import { requireChildDispatch, requireChildScope } from './childScope.js';
 import { unreleasedUserStop } from './commitments.js';
+import { TAKEN, issueTaken, linkedIssues } from './linkedIssues.js';
 import type { BotWatches } from './watches.js';
 
 export interface ChildStartInput {
@@ -73,13 +74,15 @@ export interface ChildStartInput {
   kind: BotChildKind;
   depth: BotDepth;
   route: 'auto' | BotHomeSettings;
+  /** Why a writer starts on an issue that someone else already fixes. */
+  alongside?: string;
   /** How far a writer goes by itself. A reader only reads, so it has none to choose. */
   autonomy?: Autonomy;
 }
 
 type LaunchKey = Pick<BotIntent, 'actionId' | 'fingerprint'>;
 type Workplace = Pick<BotChildLaunch, 'workspace' | 'base' | 'continues'>;
-type Started = ReturnType<typeof result>;
+type Started = ReturnType<typeof result> & { note?: string };
 
 export async function checkChildWorkspace(child: BotChildLaunch): Promise<void> {
   await checkWorkspaceGrant(child);
@@ -206,15 +209,14 @@ function defaultAutonomy(kind: BotChildKind): Autonomy {
   return kind === 'implement' ? 'high' : 'off';
 }
 
-function implementationHarness(intents: readonly BotIntent[], commitmentId: string) {
-  const author = intents.findLast(
+function authorOf(intents: readonly BotIntent[], commitmentId: string) {
+  return intents.findLast(
     (intent) =>
       intent.child?.commitmentId === commitmentId &&
       intent.child.kind === 'implement' &&
       intent.child.owner === undefined &&
       hasWorked(intent),
-  );
-  return author?.child?.settings.login.provider;
+  )?.child;
 }
 
 /** How many models Home is listed at once. OpenCode alone can offer hundreds. */
@@ -228,7 +230,10 @@ export class BotChildLauncher {
     private readonly service: BotService,
     private readonly host: BotHomeHost,
     private readonly requireRunning: () => void,
-    private readonly pullRequests: Pick<BotWatches, 'readPr' | 'followPr' | 'isProtected'>,
+    private readonly pullRequests: Pick<
+      BotWatches,
+      'readPr' | 'followPr' | 'isProtected' | 'fixOf'
+    >,
   ) {}
 
   async route(
@@ -299,7 +304,7 @@ export class BotChildLauncher {
       continuityLogins,
       authorHarness:
         input.kind === 'review' && input.commitmentId !== undefined
-          ? implementationHarness(current.intents, input.commitmentId)
+          ? authorOf(current.intents, input.commitmentId)?.settings.login.provider
           : undefined,
     });
   }
@@ -383,6 +388,8 @@ export class BotChildLauncher {
       const item = bot.commitments.find(({ commitmentId }) => commitmentId === input.commitmentId);
       if (!item || !takesChildren(item.status))
         throw new Error('Start a child from a ready or running commitment.');
+      const mayRepeat =
+        input.kind !== 'implement' || input.owner !== undefined || input.alongside !== undefined;
       const requireAssignment = () => {
         this.requireRunning();
         requireHome();
@@ -397,10 +404,18 @@ export class BotChildLauncher {
             workspaceGrant: input.workspace,
           });
           if (stopped) throw new UserStopError(stopped);
+          const taken = mayRepeat ? undefined : issueTaken(record, item);
+          if (taken) throw new Error(taken);
         });
       };
       requireAssignment();
       const folder = await this.enterFolder(input.workspace, requireAssignment);
+      requireAssignment();
+      // Otherwise a job could be refused over the pull request it opened itself.
+      const note =
+        mayRepeat || input.continue || authorOf(bot.intents, item.commitmentId)
+          ? undefined
+          : await this.requireUnfixed(linkedIssues(item));
       requireAssignment();
       const appSessionId = randomUUID();
       const { title = item.title } = input;
@@ -408,7 +423,7 @@ export class BotChildLauncher {
       const { workspace, base, continues } =
         folder === 'plain'
           ? workInPlace(input)
-          : await this.planWorktree(input, appSessionId, requireAssignment);
+          : await this.planWorktree(input, appSessionId, title, requireAssignment);
       requireAssignment();
       const { from } = input;
       const child: Omit<BotChildLaunch, 'settings' | 'pool'> = {
@@ -452,8 +467,23 @@ export class BotChildLauncher {
       // It took the files over from one that is done with them.
       const ended = before.filter((chat) => !this.service.peek((bot) => activeChild(bot, chat)));
       await Promise.all(ended.map((chat) => this.host.stop(chat)));
-      return this.launch(reserved, requireHome, appSessionId);
+      const started = await this.launch(reserved, requireHome, appSessionId);
+      return { ...started, ...(note && { note }) };
     });
+  }
+
+  /** Throws when a pull request already closes one of these issues. Says which ones it could not check. */
+  private async requireUnfixed(issues: readonly string[]): Promise<string | undefined> {
+    const reads = await Promise.allSettled(issues.map((issue) => this.pullRequests.fixOf(issue)));
+    const unread = issues.filter((issue, index) => {
+      const read = reads[index];
+      if (read.status === 'fulfilled' && read.value)
+        throw new Error(`${read.value} already closes ${issue}. ${TAKEN}`);
+      return read.status === 'rejected';
+    });
+    return unread.length === 0
+      ? undefined
+      : `Could not check whether a pull request already closes ${unread.join(' or ')}.`;
   }
 
   /** What the folder is, once Bot may work there. Throws when that is still the user's to say. */
@@ -484,6 +514,7 @@ export class BotChildLauncher {
   private async planWorktree(
     input: ChildStartInput,
     appSessionId: string,
+    title: string,
     requireCurrent: () => void,
   ): Promise<Workplace> {
     const { workspace: root, from } = input;
@@ -505,7 +536,7 @@ export class BotChildLauncher {
       );
     const left = continues === undefined ? undefined : await this.worktreeOf(root, continues);
     return {
-      workspace: left ?? threadWorkspaceTarget(root, appSessionId, commit),
+      workspace: left ?? threadWorkspaceTarget(root, appSessionId, title, commit),
       base,
       continues,
     };

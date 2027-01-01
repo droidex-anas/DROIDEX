@@ -4,11 +4,13 @@ import type { NormalizedEvent } from './normalize.js';
 import { userPromptDisplay } from './sessionTranscriptParser.js';
 
 export type SessionCloseMode = 'discard-pending' | 'preserve-pending';
-interface TurnReport {
+export interface TurnReport {
   /** What the user sent from a composer to start it. Empty when nothing was. */
   prompt: string;
   reportReply: string;
   reportError?: string;
+  /** Set as it ends: `cut-off` by a Stop or a Send now. */
+  ended?: 'finished' | 'failed' | 'cut-off';
 }
 export interface TypedTurn extends TurnReport {
   deferredEnd?: { turn: DelegatedTurn; error?: string };
@@ -39,20 +41,35 @@ type Runtime =
   | { kind: 'live'; activity: Activity }
   | { kind: 'closing'; mode: SessionCloseMode; activity: Activity };
 
+export interface StopAttempt {
+  generation: number;
+  active: boolean;
+}
+
 export class PrimaryTurnState {
   private runtime: Runtime = { kind: 'live', activity: { kind: 'idle' } };
   private stopRequested = false;
   private sendNowRequested = false;
+  private stopped: boolean;
+  private turnGeneration = 0;
   private sends: SessionPrompt[] = [];
   private heldSteers: SessionPrompt[] = [];
   private latestDelegatedTurn: DelegatedTurn | undefined;
   private interrupt: Promise<void> | undefined;
+  constructor(stopped = false) {
+    this.stopped = stopped;
+  }
   recordReportEvent(turn: TypedTurn | DelegatedTurn | undefined, event: NormalizedEvent): void {
     const row = event.transcript;
     if (!turn || event.childOwner || row?.role !== 'primary' || row.author === 'user') return;
     if (row.kind === 'tool_call') turn.reportReply = '';
-    if (row.kind === 'text') turn.reportReply = (turn.reportReply + (row.text ?? '')).slice(-4000);
+    if (row.kind === 'text') turn.reportReply += row.text ?? '';
     if (row.kind === 'error') turn.reportError = row.text;
+  }
+  /** What it says after the user wrote into its turn is another message. */
+  recordSteer(): void {
+    for (const turn of [this.typed?.turn, this.delegated?.turn])
+      if (turn?.reportReply) turn.reportReply += '\n\n';
   }
 
   private get typed(): TypedOwner | undefined {
@@ -124,6 +141,8 @@ export class PrimaryTurnState {
   beginTypedTurn(prompt = ''): TypedTurn {
     if (this.closeMode || this.typed || this.interrupt)
       throw new Error('Primary typed turn already owned, interrupting or closing');
+    this.turnGeneration += 1;
+    this.stopped = false;
     const turn = { identity: Symbol('typed turn'), prompt, reportReply: '' };
     this.setOwners({ kind: 'preparing', turn }, this.delegated);
     return turn;
@@ -134,14 +153,20 @@ export class PrimaryTurnState {
     this.setOwners({ kind: 'running', turn, promise }, this.delegated);
   }
 
-  endTypedTurn(turn: TypedTurn): boolean {
+  endTypedTurn(turn: TypedTurn, failed = false): boolean {
     if (this.typed?.turn !== turn) return false;
+    if (this.stopRequested && !this.sendNowRequested && this.sends.length === 0)
+      this.stopped = true;
+    if (this.stopRequested || this.sendNowRequested) turn.ended = 'cut-off';
+    else turn.ended = failed ? 'failed' : 'finished';
     this.setOwners(undefined, this.delegated);
     return !this.delegated;
   }
 
   beginDelegatedTurn(settled: Promise<void>): DelegatedTurn {
     if (this.closeMode) throw new Error('Primary session is closing');
+    this.turnGeneration += 1;
+    this.stopped = false;
     // Codex can start a voice turn before the previous typed stream drains.
     if (this.typed) {
       this.typed.turn.autoFix = false;
@@ -163,20 +188,28 @@ export class PrimaryTurnState {
 
   releaseDelegatedTurn(turn: DelegatedTurn | undefined): boolean {
     if (!this.delegated || this.delegated.turn !== turn) return false;
+    if (this.stopRequested && !this.sendNowRequested && this.sends.length === 0)
+      this.stopped = true;
     this.setOwners(this.typed, undefined);
     return true;
   }
 
-  requestStop(): void {
+  requestStop(intake = false): StopAttempt {
+    const active = this.streaming || intake;
     this.stopRequested = true;
+    return { generation: this.turnGeneration, active };
   }
   clearStop(): void {
     this.stopRequested = false;
   }
-  acknowledgeStop(stoppedTurn: Promise<void> | undefined): boolean {
-    if (this.turnPromise && this.turnPromise !== stoppedTurn) return false;
+  acknowledgeStop(stop: StopAttempt): boolean {
+    if (this.turnGeneration !== stop.generation) return false;
+    if (stop.active && this.sends.length === 0 && !this.sendNowRequested) this.stopped = true;
     if (!this.streaming) this.clearStop();
     return true;
+  }
+  setStopped(stopped: boolean): void {
+    this.stopped = stopped;
   }
   requestSendNow(): void {
     this.sendNowRequested = true;
@@ -260,7 +293,7 @@ export class PrimaryTurnState {
   summaryFields(
     canWithdrawSteer: boolean,
     publication: 'current' | 'stop-receipt' = 'current',
-  ): Pick<SessionSummary, 'streaming' | 'queuedSends' | 'pendingSteers'> &
+  ): Pick<SessionSummary, 'streaming' | 'queuedSends' | 'pendingSteers' | 'stopped'> &
     Partial<Pick<SessionSummary, 'phase'>> {
     const pendingSteers = this.untaken.flatMap((prompt) =>
       prompt.steerId && !prompt.onQuestionRow
@@ -273,9 +306,16 @@ export class PrimaryTurnState {
           ]
         : [],
     );
+    const stopped = this.stopped ? (true as const) : undefined;
     // Stop acknowledges the command before the runtime necessarily stops draining.
     if (publication === 'stop-receipt')
-      return { phase: 'paused', streaming: false, queuedSends: this.sends.length, pendingSteers };
-    return { streaming: this.streaming, queuedSends: this.sends.length, pendingSteers };
+      return {
+        phase: 'paused',
+        streaming: false,
+        queuedSends: this.sends.length,
+        pendingSteers,
+        stopped,
+      };
+    return { streaming: this.streaming, queuedSends: this.sends.length, pendingSteers, stopped };
   }
 }

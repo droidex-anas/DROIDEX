@@ -4,9 +4,11 @@ import type {
   AutomationProposal,
   AutomationSessionOrigin,
 } from '@droidex/protocol';
+import type { TurnReport } from '../PrimaryTurnState.js';
 
 export type AutomationDeliveryReceipt =
-  | { status: 'accepted'; settled: Promise<void> }
+  /** `turn` is the one that took it. */
+  | { status: 'accepted'; settled: Promise<void>; turn?: TurnReport }
   // `target` clears when that conversation frees up; `capacity` is global and
   // clears when any scheduled runtime slot is released.
   | { status: 'busy'; retryOn: 'target' | 'capacity' }

@@ -5,6 +5,7 @@ import test from 'node:test';
 import { projectToolSet } from '../projects/projectSessionTools.js';
 import type { LiveSession } from '../SessionLifecycle.js';
 import { fixture as devinFixture } from '../testing/devinProviderFixture.js';
+import { transcriptDelta } from '../testing/transcriptEventFixture.js';
 import { runPrimaryTurn, type PrimaryTurnDependencies } from './primaryTurn.js';
 
 // A turn whose prompt is still being stored until `storePrompt` is called.
@@ -254,4 +255,25 @@ test('a target invalidated while awaiting native ack never writes delivery_accep
     assert.deepEqual(recordedAcks, []);
     assert.deepEqual(outcomes, []);
   }
+});
+
+test('a turn outlives the chat that asked for it, whose say ends once the provider has the prompt', async () => {
+  const { liveSession, dependencies, storePrompt } = turnUnderTest();
+  const typed = liveSession.turn.beginTypedTurn();
+  let allowed = true;
+  liveSession.session.stream = async function* (_prompt, _mentions, _autoFix, canSend) {
+    assert.equal(canSend?.(), true);
+    // The asking chat goes idle and its runtime is released.
+    allowed = false;
+    yield { transcript: transcriptDelta('Two bugs') };
+    yield { transcript: transcriptDelta(' found.') };
+  };
+  const turn = runPrimaryTurn(dependencies, liveSession, {
+    prompt: 'Review it',
+    refuseTurn: () => false,
+    stillAllowed: () => allowed,
+  });
+  storePrompt();
+  await turn;
+  assert.equal(typed.reportReply, 'Two bugs found.');
 });

@@ -1,15 +1,13 @@
 import { lazy, Suspense, useRef } from 'react';
 import { useHasUnreadReleaseNotes } from '../features/release-notes/readVersion';
 import { useAppUpdate } from '../lib/appUpdate';
+import { named } from '../lib/lazyNamed';
 import { SidebarAccount } from './SidebarAccount';
 import { LazyBoundary } from './ui/LazyBoundary';
 
 const SidebarAppUpdate = lazy(() => import('./SidebarAppUpdate'));
 
-const SidebarUsage = lazy(async () => {
-  const module = await import('./bots/SidebarUsage');
-  return { default: module.SidebarUsage };
-});
+const SidebarUsage = lazy(named(() => import('./bots/SidebarUsage'), 'SidebarUsage'));
 
 export function SidebarFooter({ onNavigate }: { onNavigate?: () => void }) {
   const lineRef = useRef<HTMLDivElement>(null);

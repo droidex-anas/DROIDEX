@@ -13,7 +13,7 @@ import { AccentPicker } from './AccentPicker';
 import { attempt, saveDelegation } from './act';
 import { openDialog } from './botUi';
 import { DelegationSettings } from './DelegationSettings';
-import { Notes } from './Notes';
+import { BotNotes } from './Notes';
 import { Reminders } from './Reminders';
 import { FoldedList, SettingsGroup } from './SettingsGroup';
 import { ThinksWith } from './ThinksWith';
@@ -49,7 +49,7 @@ export function CustomizeTab({ snapshot }: { snapshot: BotSnapshot }) {
       <ThinksWith snapshot={snapshot} />
       <DelegationSettings snapshot={snapshot} />
       <Reminders snapshot={snapshot} />
-      <Notes snapshot={snapshot} />
+      <BotNotes snapshot={snapshot} />
       <SettingsGroup>
         {folders.length > 0 && <Folders folders={folders} name={nameOf(snapshot)} />}
         {/* On unless you turn it off here. Then the card in the chat that asks for a folder is the way back. */}

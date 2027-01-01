@@ -29,6 +29,7 @@ import { requireChildDispatch, requireChildScope } from './childScope.js';
 import { applyPendingSettings, type ChildSettingsHost } from './childSettings.js';
 import type { BotDecisions } from './decisions.js';
 import { homeModelPool } from './homeSwitch.js';
+import { isWorkerAnswer } from './workerAsks.js';
 
 // chat_message: Home's message to its child, recorded before the runtime gets
 // it and settled from the receipt, so a crash reconciles it by deliveryId and
@@ -237,7 +238,9 @@ export async function tellOwner(
     requireBinding(service, chat, child.epoch);
   };
   const ids = news.map(({ id }) => id);
-  const input = { chat, text: ['From your helpers:', ...news.map(({ text }) => text)].join('\n') };
+  const lines = news.map(({ text }) => text);
+  const text = (news.every(isWorkerAnswer) ? lines : ['From your helpers:', ...lines]).join('\n');
+  const input = { chat, text };
   const { commitmentId } = child;
   try {
     const { key, intent, created } = await reserveMessage(

@@ -103,7 +103,9 @@ test('an MCP call Antigravity reports as a command is asked about as the tool it
   await session.setInteractionMode('spec');
   await collect(session.stream('own'));
 
-  const tool = [{ serverName: 'droidex-sessions', toolName: 'session_start' }];
+  const tool = [
+    { serverName: 'droidex-sessions', toolName: 'session_start', input: { title: 'Next' } },
+  ];
   assert.deepEqual(
     asked.map(({ mcpTools }) => mcpTools),
     [tool, tool],
@@ -111,7 +113,9 @@ test('an MCP call Antigravity reports as a command is asked about as the tool it
 });
 
 test('an MCP call is asked about for what it is, however the messages about it split', async (t) => {
-  const owned = [{ serverName: 'droidex-sessions', toolName: 'session_start' }];
+  const owned = [
+    { serverName: 'droidex-sessions', toolName: 'session_start', input: { title: 'a' } },
+  ];
   // Every approval is bypassed here, so asking at all is DROIDEX's own policy or its caution.
   const cases: [FakeHarness['says'], typeof owned | undefined, boolean][] = [
     [

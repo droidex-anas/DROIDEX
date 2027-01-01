@@ -1,14 +1,15 @@
 import { lazy, memo, Suspense, useContext } from 'react';
 import { hasAppBlock } from '../lib/appBlocks';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
+import { MessageBubble } from './transcript/messageBubble';
 import { ProjectTranscript } from './transcript/projectTranscript';
-import { isProjectUpdateCall, isSpawnCall, spawnedChat } from '../lib/tools';
+import { isProjectUpdateCall } from '../lib/tools';
 import type { FileChange } from '../lib/diff';
 import type { OpenReviewFileHandler } from '../lib/reviewFocus';
 import { copyTextForMessage } from '../features/transcript-reach/transcriptMessageCopy';
 import { useStreamingActivity } from '../hooks/streamingText';
 import { DEFAULT_TOOL_ACTIVITY, type ToolActivityDensity } from '../lib/toolActivity';
-import type { TranscriptEvent } from '@droidex/protocol';
+import { PULL_REQUEST_ASK, type TranscriptEvent } from '@droidex/protocol';
 import { MessageBody } from './MessageBody';
 import { DiffCard } from './DiffView';
 import TurnChangesRow from './TurnChangesRow';
@@ -27,26 +28,23 @@ import {
   TurnSkeleton,
 } from './transcript/primitives';
 import { ResponseActions } from './transcript/ResponseActions';
-import { correlateResults, ThinkingItem } from './transcript/rows';
+import { ThinkingItem } from './transcript/rows';
 import { ErrorLine } from './transcript/row';
 import { DiffGroup, ToolGroupItem, WorkedGroup } from './transcript/groups';
+import { loadAutomationCard } from './transcript/lazyCards';
 import { UserBubble } from './transcript/UserBubble';
 import { chatNotices, statusNotice } from './transcript/chatNoticeText';
 import { ChatNotices } from './transcript/ChatNotices';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { ChildSessionLine } from './transcript/ChildSessionLine';
 import { SpawnCard } from './transcript/SpawnCard';
+import { splitCalls, splitSpawns, type Spawn } from './transcript/spawns';
 import { ReportClamp } from './transcript/ReportClamp';
+import { named } from '../lib/lazyNamed';
 
-const GeneratedImages = lazy(async () => {
-  const module = await import('./media/GeneratedImages');
-  return { default: module.GeneratedImages };
-});
+const GeneratedImages = lazy(named(() => import('./media/GeneratedImages'), 'GeneratedImages'));
 
-const AutomationProposalCard = lazy(async () => {
-  const module = await import('../features/automations/AutomationProposalCard');
-  return { default: module.AutomationProposalCard };
-});
+const AutomationProposalCard = lazy(loadAutomationCard);
 
 // Few chats hold one of these cards, so they load with the first.
 const BrowserCard = lazy(() => import('./agent-screen/BrowserCard'));
@@ -56,52 +54,20 @@ const SCREEN_CARDS = { browser: BrowserCard, computer: ComputerCard, simulator: 
 const CanvasArtifactCard = lazy(() => import('../features/canvas/CanvasArtifactCard'));
 const KitChip = lazy(() => import('../features/canvas/KitChip'));
 
-const BackgroundLine = lazy(async () => {
-  const module = await import('../features/background/BackgroundLine');
-  return { default: module.BackgroundLine };
-});
+const PullRequestAsk = lazy(
+  named(() => import('../features/teammates/TeammateMessage'), 'PullRequestAsk'),
+);
 
-interface CallPair {
-  call: TranscriptEvent;
-  result?: TranscriptEvent;
-}
+const BackgroundLine = lazy(
+  named(() => import('../features/background/BackgroundLine'), 'BackgroundLine'),
+);
 
 export function splitAutomationProposals(events: TranscriptEvent[]): {
-  proposals: CallPair[];
+  proposals: Spawn[];
   remaining: TranscriptEvent[];
 } {
   const { pairs, remaining } = splitCalls(events, isAutomationProposalCall);
   return { proposals: pairs, remaining };
-}
-
-/* A started chat reads as the chat itself, not as a tool call. A spawn that
-   was refused started nothing, so it stays an ordinary failed tool row. */
-function splitSpawns(events: TranscriptEvent[]): {
-  spawns: CallPair[];
-  remaining: TranscriptEvent[];
-} {
-  const spawns = splitCalls(events, isSpawnCall).pairs.filter(
-    ({ result }) => !result || spawnedChat(result.text),
-  );
-  const shown = new Set(spawns.flatMap(({ call, result }) => (result ? [call, result] : [call])));
-  return { spawns, remaining: events.filter((event) => !shown.has(event)) };
-}
-
-function splitCalls(
-  events: TranscriptEvent[],
-  matches: (event: TranscriptEvent) => boolean,
-): { pairs: CallPair[]; remaining: TranscriptEvent[] } {
-  const calls = events.filter(matches);
-  if (calls.length === 0) return { pairs: [], remaining: events };
-  const { resultByCall } = correlateResults(events);
-  const shown = new Set<TranscriptEvent>();
-  const pairs = calls.map((call) => {
-    const result = resultByCall.get(call);
-    shown.add(call);
-    if (result) shown.add(result);
-    return { call, result };
-  });
-  return { pairs, remaining: events.filter((event) => !shown.has(event)) };
 }
 
 function ToolGroupWithCards({
@@ -127,17 +93,7 @@ function ToolGroupWithCards({
   const { pairs: updates, remaining } = Update
     ? splitCalls(unspawned, isProjectUpdateCall)
     : { pairs: [], remaining: unspawned };
-  const group = (groupEvents: TranscriptEvent[]) => (
-    <ToolGroupItem
-      events={groupEvents}
-      active={active}
-      sessionLive={sessionLive}
-      density={density}
-      onOpenReviewFile={onOpenReviewFile}
-    />
-  );
-  if (proposals.length === 0 && spawns.length === 0 && updates.length === 0)
-    return visible.length ? group(visible) : null;
+  if (visible.length === 0) return null;
   return (
     <div className="space-y-2.5">
       {spawns.length > 0 && <SpawnCard spawns={spawns} sessionLive={sessionLive} />}
@@ -156,7 +112,15 @@ function ToolGroupWithCards({
           <AutomationProposalCard call={call} result={result} running={active && !result} />
         </Suspense>
       ))}
-      {remaining.length > 0 ? group(remaining) : null}
+      {remaining.length > 0 && (
+        <ToolGroupItem
+          events={remaining}
+          active={active}
+          sessionLive={sessionLive}
+          density={density}
+          onOpenReviewFile={onOpenReviewFile}
+        />
+      )}
       {/* A lead acts, then tells the user what came of it. */}
       {Update &&
         updates.map(({ call, result }) => <Update key={call.id} call={call} result={result} />)}
@@ -256,20 +220,22 @@ const AssistantMessage = memo(function AssistantMessage({
   live: boolean;
   textStreaming?: boolean;
   isFinalResponse?: boolean;
-  onFork?: (forkPointId?: string) => void;
-  forkPointId?: string;
-  forking?: boolean;
+  onFork: ((forkPointId?: string) => void) | undefined;
+  forkPointId: string | undefined;
+  forking: boolean | undefined;
   specContent?: string;
   /** The reply was said out loud in a voice conversation. */
   spoken?: boolean;
   /** The chat's latest settled reply: it says what the chat still has going. */
   isLatestReply?: boolean;
   /** In a Project chat, the event this reply shows on, under which its Library outputs sit. */
-  projectReplyId?: string;
+  projectReplyId: string | undefined;
   /** Set on a report kept out of its turn's fold, which shows as a short preview that opens in place. */
-  reportId?: string;
+  reportId: string | undefined;
 }) {
   const ReplyOutputs = useContext(ProjectTranscript)?.ReplyOutputs;
+  // A note inside a fold has no say in what is final, and stays plain.
+  const Bubble = useContext(MessageBubble);
   const appOwnsLiveStatus = live && hasAppBlock(text);
   // A live echo of the pinned spec shows no caret of its own: the feed's
   // Working cue speaks for it, so there is never more than one live cue.
@@ -278,13 +244,38 @@ const AssistantMessage = memo(function AssistantMessage({
   // Only a settled echo yields to the pinned spec card; collapsing a row
   // mid-stream would jolt the virtualized feed.
   if (!live && echo) return null;
-  const chatStatus = isLatestReply ? (
-    <Suspense fallback={null}>
-      <BackgroundLine appSessionId={streamId} />
-    </Suspense>
-  ) : null;
+  // It opens a tab beside the chat, which a chat of messages does not have.
+  const chatStatus =
+    isLatestReply && !Bubble ? (
+      <Suspense fallback={null}>
+        <BackgroundLine appSessionId={streamId} />
+      </Suspense>
+    ) : null;
   const hasActions = !live && isFinalResponse && text.trim() !== '';
-  const body = <MessageBody text={text} live={textStreaming} />;
+  const actions = hasActions && (
+    <ResponseActions
+      text={copyTextForMessage(text)}
+      ts={ts}
+      onFork={
+        onFork &&
+        (() => {
+          onFork(forkPointId);
+        })
+      }
+      forking={forking}
+    >
+      {chatStatus}
+    </ResponseActions>
+  );
+  let body = <MessageBody text={text} live={textStreaming} />;
+  const speaks = Bubble && isFinalResponse !== undefined;
+  if (speaks)
+    body = (
+      <div className="relative w-fit max-w-bubble">
+        <Bubble from="bot">{body}</Bubble>
+        {actions}
+      </div>
+    );
   return (
     // min-w-0 so a wide table or a long unbroken URL scrolls inside the message
     // rather than widening the row past the transcript.
@@ -296,22 +287,7 @@ const AssistantMessage = memo(function AssistantMessage({
       )}
       {reportId !== undefined && !live ? <ReportClamp id={reportId}>{body}</ReportClamp> : body}
       {ReplyOutputs && projectReplyId !== undefined && <ReplyOutputs id={projectReplyId} />}
-      {hasActions ? (
-        <ResponseActions
-          text={copyTextForMessage(text)}
-          ts={ts}
-          {...(onFork !== undefined
-            ? {
-                onFork: () => {
-                  onFork(forkPointId);
-                },
-              }
-            : {})}
-          {...(forking !== undefined ? { forking } : {})}
-        >
-          {chatStatus}
-        </ResponseActions>
-      ) : null}
+      {!speaks && actions}
       {/* A reply with no actions of its own still says what the chat has going. */}
       {!hasActions && !live && chatStatus ? (
         <div className="-ml-1.5 mt-1.5 flex h-control-sm items-center">{chatStatus}</div>
@@ -396,13 +372,13 @@ export const FeedItemView = memo(function FeedItemView({
           textStreaming={textStreaming}
           isFinalResponse={isFinalResponse}
           isLatestReply={isLatestReply}
-          {...(onFork !== undefined ? { onFork } : {})}
-          {...(forkPointId !== undefined ? { forkPointId } : {})}
-          {...(forking !== undefined ? { forking } : {})}
+          onFork={onFork}
+          forkPointId={forkPointId}
+          forking={forking}
           specContent={specContent}
           spoken={item.event.spoken}
-          {...(item.clamped ? { reportId: item.event.id } : {})}
-          {...(inProject ? { projectReplyId: item.event.id } : {})}
+          reportId={item.clamped ? item.event.id : undefined}
+          projectReplyId={inProject ? item.event.id : undefined}
         />
       );
     }
@@ -431,6 +407,12 @@ export const FeedItemView = memo(function FeedItemView({
     case 'status': {
       if (isSettingsStatus(item.event)) return <TranscriptNotice event={item.event} />;
       const text = item.event.text ?? '';
+      if (PULL_REQUEST_ASK.test(text))
+        return (
+          <Suspense fallback={<div className="h-control-sm" aria-busy="true" />}>
+            <PullRequestAsk status={item.event} />
+          </Suspense>
+        );
       if (item.event.kind === 'compaction') return <CompactionDivider compactType="auto" />;
       if (compacting) return <CompactingIndicator />;
       if (isCompactionCompleteStatus(text))

@@ -12,10 +12,9 @@ import {
 import { toast } from '../../lib/toast';
 import { TranscriptReachChromeContext } from './transcriptReachContext';
 import { useTranscriptReach, type UseTranscriptReachOptions } from './useTranscriptReach';
+import { named } from '../../lib/lazyNamed';
 
-const TranscriptReachBar = lazy(() =>
-  import('./TranscriptReachBar').then((m) => ({ default: m.TranscriptReachBar })),
-);
+const TranscriptReachBar = lazy(named(() => import('./TranscriptReachBar'), 'TranscriptReachBar'));
 
 export function TranscriptReachHost({
   children,

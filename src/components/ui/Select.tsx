@@ -1,7 +1,7 @@
 // One value picked from a short list: a filled field that shows the value and
 // opens a menu of the choices, the current one checked. Picking blinks and
 // closes as every menu does.
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react';
 import { ChevronDown } from '@droidex/icons';
 import { cn } from './cn';
 import { Menu } from './Menu';
@@ -25,7 +25,7 @@ export function Select<T extends string>({
   onChange,
   placeholder = 'Select…',
   disabled = false,
-  className = 'w-52',
+  className,
 }: {
   /** Names the field and its menu. */
   label: string;
@@ -52,12 +52,13 @@ export function Select<T extends string>({
 
   return (
     <>
-      <button
+      <SelectField
         ref={fieldRef}
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`${label}: ${text}`}
+        label={label}
+        text={text}
+        icon={chosen?.icon}
+        open={open}
+        haspopup="menu"
         disabled={disabled}
         onClick={() => {
           if (open) setOpen(false);
@@ -68,25 +69,8 @@ export function Select<T extends string>({
           event.preventDefault();
           show();
         }}
-        className={cn(
-          'flex h-control-md min-w-0 shrink-0 select-none items-center justify-between gap-2 rounded-md px-3 text-body tabular-nums text-primary transition-colors duration-quick ease-smooth-out',
-          open ? 'bg-active' : 'bg-elevated enabled:hover:bg-active',
-          'disabled:cursor-not-allowed disabled:opacity-40',
-          className,
-        )}
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          {chosen?.icon}
-          <span className="truncate">{text}</span>
-        </span>
-        <ChevronDown
-          aria-hidden="true"
-          className={cn(
-            'size-icon-sm shrink-0 text-muted transition-transform duration-quick',
-            open && 'rotate-180',
-          )}
-        />
-      </button>
+        className={className}
+      />
       <Menu
         open={open}
         onClose={() => {
@@ -116,5 +100,58 @@ export function Select<T extends string>({
         })}
       </Menu>
     </>
+  );
+}
+
+/** The filled field a select shows its value in, for a choice that opens something else than a menu. */
+export function SelectField({
+  ref,
+  label,
+  text,
+  icon,
+  open,
+  haspopup,
+  className = 'w-52',
+  ...button
+}: Pick<
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  'className' | 'disabled' | 'onClick' | 'onKeyDown'
+> & {
+  ref: Ref<HTMLButtonElement>;
+  /** Names the field. */
+  label: string;
+  /** The value. */
+  text: string;
+  icon?: ReactNode;
+  open: boolean;
+  haspopup: 'menu' | 'dialog';
+}) {
+  return (
+    <button
+      ref={ref}
+      type="button"
+      aria-haspopup={haspopup}
+      aria-expanded={open}
+      aria-label={`${label}: ${text}`}
+      {...button}
+      className={cn(
+        'flex h-control-md min-w-0 shrink-0 select-none items-center justify-between gap-2 rounded-md px-3 text-body tabular-nums text-primary transition-colors duration-quick ease-smooth-out',
+        open ? 'bg-active' : 'bg-elevated enabled:hover:bg-active',
+        'disabled:cursor-not-allowed disabled:opacity-40',
+        className,
+      )}
+    >
+      <span className="flex min-w-0 items-center gap-2">
+        {icon}
+        <span className="truncate">{text}</span>
+      </span>
+      <ChevronDown
+        aria-hidden="true"
+        className={cn(
+          'size-icon-sm shrink-0 text-muted transition-transform duration-quick',
+          open && 'rotate-180',
+        )}
+      />
+    </button>
   );
 }

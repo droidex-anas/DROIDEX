@@ -13,6 +13,8 @@ const BYPASS_CONFIRM_COPY: Record<BypassConfirmScope, string> = {
   session: CHAT_BYPASS_COPY,
   settings:
     'New sessions will skip as many permission checks as their harness allows. Some actions can still ask.',
+  teammate:
+    'This teammate will skip as many permission checks as its harness allows. Some actions can still ask.',
   automation:
     'Runs of this automation will skip as many permission checks as the harness allows. Some actions can still ask.',
   bot: 'This agent will run without asking, except to merge into main.',

@@ -191,6 +191,14 @@ const composerField = EditorView.theme({
       'var(--composer-pad) var(--composer-trail) var(--composer-pad) calc(var(--composer-lead) + var(--composer-indent, 0px))',
     transition: `padding ${FIELD_EASE}`,
   },
+  // One line in any width, so the field keeps its height from the first letter on.
+  '.cm-placeholder': {
+    width: '0',
+    minWidth: '100%',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'pre',
+  },
 });
 
 export const liveMarkdownTheme = [composerField, markdownStyles];

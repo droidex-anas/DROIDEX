@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { bot } from '../../features/bot/bot';
 import { isChatSeen, openChat } from '../../hooks/useFinishNotifications';
 import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
+import { TeammateFace } from '../../features/teammates/TeammateFace';
 import type { BotNewsCursor } from '../../lib/desktopContract';
 import { menuBarApi } from '../../lib/menuBar';
 import { BotMenuBarIcon } from '../../menu-bar/BotMenuBarIcon';
@@ -11,7 +12,7 @@ import { loadFinishNotificationSettings, noticePlace } from '../../lib/finishNot
 import { dismissChatCards, pushChatCard } from '../../lib/toast';
 import { BotAvatar } from './BotAvatar';
 import { BOT_CHAT } from './botChatOpen';
-import { newsSince } from './botNews';
+import { newsSince, waitsForYou } from './botNews';
 import { readBotStatus, useBotStatus } from './botStatus';
 import { BOT_ID } from './chat/botUi';
 import { isOpen } from './chat/doing';
@@ -50,7 +51,7 @@ export function BotNewsTeller({ cards }: { cards: boolean }) {
       if (!state.homeLoaded || !state.snapshot) return;
       const latest = state.homeMessages.at(-1);
       const message = latest?.id;
-      const decisions = state.snapshot.decisions.filter(isOpen).map(({ id }) => id);
+      const decisions = waitsForYou(state);
       if (
         heard &&
         heard.message === message &&
@@ -64,7 +65,7 @@ export function BotNewsTeller({ cards }: { cards: boolean }) {
       if (!active) return;
       setTellsNews(before !== false);
       if (before === false) return;
-      if (!decisions.length)
+      if (!state.snapshot.decisions.some(isOpen))
         dismissChatCards((card) => card.appSessionId === BOT_CHAT && card.status !== undefined);
       const news = before && newsSince(before, state);
       if (!news) return;
@@ -74,12 +75,13 @@ export function BotNewsTeller({ cards }: { cards: boolean }) {
         isChatSeen(store.getState(), BOT_CHAT),
         isAppInForeground(),
       );
-      const { name } = readBotStatus();
+      const { from } = news;
+      const name = from?.name ?? readBotStatus().name;
       if (place === 'card') {
         if (!cards) return;
         pushChatCard(name, {
           appSessionId: BOT_CHAT,
-          from: { face: <Face /> },
+          from: { face: from ? <TeammateFace look={from.look} size={40} /> : <Face /> },
           body: news.body,
           ...(news.needsYou ? { status: 'input' as const } : {}),
           open: () => {
@@ -90,7 +92,7 @@ export function BotNewsTeller({ cards }: { cards: boolean }) {
         notify(name, news.body, {
           silent: !settings.playSound,
           appSessionId: BOT_CHAT,
-          picture: picture.current,
+          picture: from ? undefined : picture.current,
         }).catch(() => undefined);
       }
     };

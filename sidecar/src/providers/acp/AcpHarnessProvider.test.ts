@@ -425,7 +425,7 @@ test('DROIDEX’s own tools are recognised by their server’s alias, however th
     });
     const events = await collect(session.stream('own'));
     assert.deepEqual(asked[0]?.mcpTools, [
-      { serverName: 'droidex-sessions', toolName: 'session_start' },
+      { serverName: 'droidex-sessions', toolName: 'session_start', input: { title: 'Next' } },
     ]);
     assert.equal(
       events.find((event) => event.transcript?.kind === 'tool_call')?.transcript?.toolName,

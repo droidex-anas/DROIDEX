@@ -57,10 +57,9 @@ import {
   useProseWorkspaceRoot,
 } from './transcript/ProseFileLink';
 import { cachedMarkdownOutputTree, type MarkdownOutputVariant } from '../lib/markdownOutputCache';
+import { named } from '../lib/lazyNamed';
 
-const TranscriptVideo = lazy(() =>
-  import('./media/TranscriptVideo').then((m) => ({ default: m.TranscriptVideo })),
-);
+const TranscriptVideo = lazy(named(() => import('./media/TranscriptVideo'), 'TranscriptVideo'));
 
 function reactText(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node);

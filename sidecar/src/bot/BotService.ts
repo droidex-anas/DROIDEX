@@ -11,6 +11,7 @@ import {
   type BotLogin,
   type BotServerEvent,
   type BotSnapshot,
+  type Teammate,
   type UsageLimit,
 } from '@droidex/protocol';
 import { botServerEventTable } from '@droidex/protocol/wire';
@@ -59,6 +60,9 @@ import {
 } from './decisions.js';
 import type { AppAnswer } from './appUse.js';
 import type { ChatNewsLine } from './chatNews.js';
+import { addTeammateAnswer, addToTeammates, recoverTeammateTalk } from './teammateTalk.js';
+import { isLookDue, recentlyDeclined } from './teammateLook.js';
+import { recoverProposalReading, revertReadingIfActive } from './teammateProposal.js';
 import { editedMemory, forget, remember } from './botMemory.js';
 import {
   addDivider,
@@ -1981,6 +1985,7 @@ export class BotService {
       const { busy, settings, activeAppSessionId: replaced } = home;
       // Not `endTurn`: the turn that carries on still owes its answer.
       home.busy = false;
+      recoverProposalReading(draft);
       releaseHome(draft, 'all');
       releaseHome(draft, 'updates');
       if (!settings || replaced === undefined) return undefined;
@@ -2046,6 +2051,54 @@ export class BotService {
       return { messageId, isNew: true };
     });
     return value;
+  }
+
+  /** Stores a message the user wrote to teammates in Bot's chat, once per request. False for a repeat. */
+  async recordToTeammates(
+    text: string,
+    messageId: string,
+    teammates: readonly Pick<Teammate, 'id' | 'name'>[],
+  ): Promise<boolean> {
+    const key = requestKey(messageId, 'send', text);
+    const { value } = await this.mutate((draft) => {
+      if (findIntent(draft, key)) return false;
+      draft.intents.push({ ...key, state: 'delivered', result: messageId });
+      addToTeammates(draft, teammates, { id: messageId, text, at: Date.now() });
+      return true;
+    });
+    return value;
+  }
+
+  /** `atWork` is who still works on a message from this chat. */
+  async recordTeammateAnswer(
+    answer: Parameters<typeof addTeammateAnswer>[1],
+    atWork: () => Iterable<string>,
+  ): Promise<void> {
+    await this.mutate((draft) => {
+      addTeammateAnswer(draft, answer, Date.now());
+      draft.home.teammates = [...atWork()];
+    });
+  }
+
+  /** Records one timeline event on a commitment. */
+  async recordEvent(event: BotTimelineEvent, preview: string): Promise<void> {
+    await this.mutate((draft) => {
+      showEvent(draft, event, preview);
+    });
+  }
+
+  /** Shows which teammates are at work for this chat, and that `messageId` reached its own. */
+  async recordTeammates(atWork: () => Iterable<string>, messageId?: string): Promise<void> {
+    await this.mutate((draft) => {
+      draft.home.teammates = [...atWork()];
+      if (messageId !== undefined) markDelivery(draft, new Set([messageId]), 'delivered');
+    });
+  }
+
+  async recoverTeammateTalk(pendingAsks: ReadonlySet<string>): Promise<void> {
+    await this.mutate((draft) => {
+      recoverTeammateTalk(draft, pendingAsks, Date.now());
+    });
   }
 
   /** Shows in Home's conversation what the user's own message changed in Settings. */
@@ -2182,8 +2235,11 @@ export class BotService {
       if (claim.steered && !draft.home.busy) return false;
       const queued = new Set(draft.home.queued.map(({ messageId }) => messageId));
       const items = new Set(draft.inbox.map(({ id }) => id));
-      const background = claim.messageIds.length === 0;
-      if (background && (draft.paused || queued.size > 0)) return false;
+      const isReading =
+        draft.proposalReading !== undefined && claim.itemIds.includes(draft.proposalReading.id);
+      const background = claim.messageIds.length === 0 && !isReading;
+      if ((background && draft.paused) || (claim.messageIds.length === 0 && queued.size > 0))
+        return false;
       if (
         !claim.messageIds.every((id) => queued.has(id)) ||
         !claim.itemIds.every((id) => items.has(id))
@@ -2191,7 +2247,7 @@ export class BotService {
         return false;
       draft.delivery = claim;
       draft.home.busy = true;
-      if (!background && !claim.steered) draft.home.answering = claim.messageIds;
+      if (claim.messageIds.length > 0 && !claim.steered) draft.home.answering = claim.messageIds;
       releaseHome(draft, 'all');
       if (background) releaseHome(draft, 'updates');
       return true;
@@ -2263,9 +2319,10 @@ export class BotService {
     });
   }
 
-  async endHomeTurn(): Promise<void> {
-    await this.mutate(({ home }) => {
-      endTurn(home);
+  async endHomeTurn(endedReadingId?: string): Promise<void> {
+    await this.mutate((draft) => {
+      endTurn(draft.home);
+      if (endedReadingId) revertReadingIfActive(draft, endedReadingId);
     });
   }
 
@@ -2390,6 +2447,34 @@ export class BotService {
         }
       }
     });
+  }
+
+  /** Tells Home of recent own chats to consider for a teammate, and records when this look ran. */
+  async tellTeammateLook(text: string, lookedAt: number): Promise<void> {
+    await this.mutate((draft) => {
+      if (!isLookDue(draft, lookedAt)) return;
+      draft.teammateLook = { lastLookAt: lookedAt, declined: recentlyDeclined(draft, lookedAt) };
+      queueForHome(
+        draft,
+        { id: randomUUID(), source: 'home', key: 'teammate-look', text, at: lookedAt },
+        lookedAt,
+      );
+    });
+  }
+
+  /** Applies a teammate proposal change inside the store's mutation queue. */
+  changeProposal<T>(
+    change: (
+      draft: BotRecord,
+      now: number,
+      fail: (code: 'not-found' | 'refused', message: string) => never,
+    ) => T,
+  ): Promise<{ seq: number; value: T }> {
+    return this.mutate((draft) =>
+      change(draft, Date.now(), (code, message) => {
+        throw new BotMutationError(code, message);
+      }),
+    );
   }
 
   /** Home hears of a PR that its child opened, with the watch on it. */

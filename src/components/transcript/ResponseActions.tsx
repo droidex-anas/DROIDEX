@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
 import { ArrowUp, CircleCheckFilled, Copy, GitFork, X } from '@droidex/icons';
 import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
 import { useViewportLayout } from '../../hooks/useViewportLayout';
@@ -6,6 +6,7 @@ import { Button } from '../ui/Button';
 import { cn } from '../ui/cn';
 import { Tooltip } from '../ui/Tooltip';
 import { useCopiedFlash } from './primitives';
+import { MessageBubble } from './messageBubble';
 import { formatResponseTime } from './messageTime';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -79,7 +80,37 @@ function useTouchReveal() {
   };
 }
 
-function CopyButton({ text, label }: { text: string; label: string }) {
+/** Beside a bubble, as in Bot's chat, so it takes no room between two messages. */
+export function BesideBubble({
+  yours = false,
+  children,
+}: {
+  yours?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        'absolute inset-y-0 flex items-center',
+        yours ? 'right-full pr-1' : 'left-full pl-1',
+      )}
+    >
+      {/* Beside a text taller than the chat, it stays where you can see it. */}
+      <div className="sticky bottom-6 top-36 flex items-center">{children}</div>
+    </div>
+  );
+}
+
+export function CopyButton({
+  text,
+  label,
+  onHover = false,
+}: {
+  text: string;
+  label: string;
+  /** Shows with the pointer on its message, or by keyboard. */
+  onHover?: boolean;
+}) {
   const { copied, copy } = useCopiedFlash();
   return (
     <Tooltip label={copied ? 'Copied' : 'Copy'}>
@@ -88,7 +119,10 @@ function CopyButton({ text, label }: { text: string; label: string }) {
         size="sm"
         icon={copied ? CircleCheckFilled : Copy}
         aria-label={label}
-        className="touch-target"
+        className={cn(
+          'touch-target',
+          onHover && 'can-hover:opacity-0 focus-visible:opacity-100 group-hover/msg:opacity-100',
+        )}
         onClick={() => {
           copy(text);
         }}
@@ -106,6 +140,7 @@ export function PromptActions({
   text,
   ts,
   received = false,
+  beside = false,
   onSendNow,
   onWithdraw,
 }: {
@@ -113,23 +148,19 @@ export function PromptActions({
   text: string;
   /** The bubble above is one you received, so they start under it, past the sender's face. */
   received?: boolean;
+  /** In a chat of messages. */
+  beside?: boolean;
   ts?: number | undefined;
   onSendNow?: (() => void) | undefined;
   /** Takes a steer back into the composer, where the harness can still drop it. */
   onWithdraw?: (() => void) | undefined;
 }) {
   const { touch, revealed, toggle } = useTouchReveal();
-  const time = ts !== undefined ? <PromptTime ts={ts} /> : null;
+  const Time = beside ? MessageTime : PromptTime;
+  const time = ts !== undefined && !(beside && touch) ? <Time ts={ts} /> : null;
   const showCopy = !touch || revealed || time === null;
-  return (
-    <div
-      className={cn(
-        'mt-0.5 flex h-control-sm items-center can-hover:absolute can-hover:top-full',
-        received
-          ? 'flex-row-reverse justify-end can-hover:left-10'
-          : 'justify-end can-hover:right-0',
-      )}
-    >
+  const actions = (
+    <>
       <div className="flex items-center transition-opacity duration-150 delay-300 can-hover:pointer-events-none can-hover:opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 focus-within:delay-0 group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 group-hover/msg:delay-0">
         {touch && time ? (
           <TimeToggle expanded={revealed} onToggle={toggle}>
@@ -167,6 +198,19 @@ export function PromptActions({
       {onSendNow ? (
         <span className="select-none px-1.5 text-caption text-muted">Unread</span>
       ) : null}
+    </>
+  );
+  if (beside) return <BesideBubble yours>{actions}</BesideBubble>;
+  return (
+    <div
+      className={cn(
+        'mt-0.5 flex h-control-sm items-center can-hover:absolute can-hover:top-full',
+        received
+          ? 'flex-row-reverse justify-end can-hover:left-10'
+          : 'justify-end can-hover:right-0',
+      )}
+    >
+      {actions}
     </div>
   );
 }
@@ -182,12 +226,20 @@ export function ResponseActions({
 }: {
   text: string;
   ts: number;
-  onFork?: () => void;
-  forking?: boolean;
+  onFork?: (() => void) | undefined;
+  forking?: boolean | undefined;
   /** What the chat is doing since this response, ahead of its time. */
   children?: ReactNode;
 }) {
   const { touch, revealed, toggle } = useTouchReveal();
+  const messaging = useContext(MessageBubble) !== null;
+  if (messaging)
+    return (
+      <BesideBubble>
+        <CopyButton text={text} label="Copy response" onHover />
+        {!touch && <MessageTime ts={ts} />}
+      </BesideBubble>
+    );
   const showActions = !touch || revealed;
   return (
     // Pulled left so the first icon lines up with the response text.

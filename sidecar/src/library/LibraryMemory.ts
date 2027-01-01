@@ -24,6 +24,8 @@ import { MemoryRefusals } from './memoryRefusals.js';
 
 const MAX_MEMORY_TEXT_CHARS = 300;
 const MAX_MEMORY_SEARCH_RESULTS = 8;
+// A teammate is told all it remembers each time its chat opens.
+const MAX_TEAMMATE_MEMORY_CHARS = 4_000;
 
 // Agents search with the user's question ("what do I like?"); these words
 // carry the question, not its subject.
@@ -56,6 +58,8 @@ interface RememberInput {
   sourceHash?: string;
   /** The memory this one supersedes; when given, that entry is retired. */
   replacesId?: string;
+  /** The one teammate it is for. Kept as personal, so nothing shared ever reads it. */
+  teammateId?: string;
 }
 
 interface RememberResult {
@@ -110,6 +114,7 @@ interface MemoryRow {
   replaces_id: string | null;
   retired_by: string | null;
   retired_reason: string | null;
+  teammate_id: string | null;
   read_count: number;
   last_read_at: number | null;
   created_at: number;
@@ -149,6 +154,7 @@ function rowToMemory(row: MemoryRow): MemoryEntry {
     ...(row.replaces_id ? { replacesId: row.replaces_id } : {}),
     ...(row.retired_by ? { retiredBy: row.retired_by } : {}),
     ...(row.retired_reason ? { retiredReason: row.retired_reason } : {}),
+    ...(row.teammate_id ? { teammateId: row.teammate_id } : {}),
     readCount: row.read_count,
     ...(row.last_read_at ? { lastReadAt: row.last_read_at } : {}),
     createdAt: row.created_at,
@@ -266,9 +272,15 @@ export class LibraryMemory {
     const projectId = trimOrNull(input.projectId);
     const topics = normalizeTopics(input.topics);
 
-    const isPersonal = input.personal === true || input.scope === 'profile';
+    const isPersonal =
+      input.personal === true || input.scope === 'profile' || input.teammateId !== undefined;
     const superseded = input.replacesId ? this.requireRow(input.replacesId) : undefined;
-    const place = { scope: input.scope, workspace: workspaceKey ?? workspaceLabel, projectId };
+    const place = {
+      scope: input.scope,
+      workspace: workspaceKey ?? workspaceLabel,
+      projectId,
+      teammateId: input.teammateId ?? null,
+    };
     const duplicate = this.findDuplicate(
       text,
       place,
@@ -280,16 +292,26 @@ export class LibraryMemory {
     if (duplicate) {
       return { entry: rowToMemory(duplicate), duplicate: true };
     }
+    if (input.teammateId) {
+      const kept = this.teammateEntries(input.teammateId).filter(({ id }) => id !== superseded?.id);
+      const chars = kept.reduce((total, entry) => total + entry.text.length, text.length);
+      if (chars > MAX_TEAMMATE_MEMORY_CHARS)
+        throw new Error('Your memory is full. Retire or shorten what no longer matters first.');
+    }
 
     const now = Date.now();
-    if (superseded?.status === 'active') this.setStatus(superseded.id, 'retired', now);
+    // A teammate's line keeps its place in the list when it is reworded, and no old wording.
+    const reworded =
+      input.teammateId && superseded?.teammate_id === input.teammateId ? superseded : undefined;
+    if (reworded) this.removeRow(reworded.id);
+    else if (superseded?.status === 'active') this.setStatus(superseded.id, 'retired', now);
 
-    const id = randomUUID();
+    const id = reworded?.id ?? randomUUID();
     this.store.db
       .prepare(
         `INSERT INTO memories
-          (id, scope, kind, text, when_condition, topics_json, personal, status, workspace_key, workspace_label, project_id, project_title, source_kind, source_label, source_session_id, source_quote, source_harness, source_hash, replaces_id, read_count, last_read_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)`,
+          (id, scope, kind, text, when_condition, topics_json, personal, status, workspace_key, workspace_label, project_id, project_title, source_kind, source_label, source_session_id, source_quote, source_harness, source_hash, replaces_id, teammate_id, read_count, last_read_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)`,
       )
       .run(
         id,
@@ -309,8 +331,9 @@ export class LibraryMemory {
         trimOrNull(input.sourceQuote),
         input.sourceHarness ?? null,
         input.sourceHash ?? null,
-        superseded?.id ?? null,
-        now,
+        reworded ? null : (superseded?.id ?? null),
+        input.teammateId ?? null,
+        reworded?.created_at ?? now,
         now,
       );
     const row = this.rowById(id);
@@ -354,6 +377,7 @@ export class LibraryMemory {
       sourceQuote: input.reason,
       sourceHarness: current.source_harness ?? undefined,
       replacesId: current.id,
+      teammateId: current.teammate_id ?? undefined,
     });
   }
 
@@ -474,7 +498,9 @@ export class LibraryMemory {
         const topicKey = target.topicKey.trim().toLowerCase();
         if (!topicKey) return 0;
         const rows = this.store.db
-          .prepare("SELECT id, topics_json FROM memories WHERE scope = 'preference'")
+          .prepare(
+            "SELECT id, topics_json FROM memories WHERE scope = 'preference' AND teammate_id IS NULL",
+          )
           .all() as unknown as { id: string; topics_json: string }[];
         for (const row of rows) {
           const primary = parseJson<string[]>(row.topics_json, [])[0]?.trim().toLowerCase();
@@ -484,7 +510,9 @@ export class LibraryMemory {
         const explicitProjectId = trimOrNull(target.projectId);
         const expected = explicitProjectId ?? trimOrNull(target.projectTitle) ?? 'general';
         const rows = this.store.db
-          .prepare("SELECT id, project_id, project_title FROM memories WHERE scope = 'team'")
+          .prepare(
+            "SELECT id, project_id, project_title FROM memories WHERE scope = 'team' AND teammate_id IS NULL",
+          )
           .all() as unknown as {
           id: string;
           project_id: string | null;
@@ -502,7 +530,7 @@ export class LibraryMemory {
         const expected = resolvedKey ?? rawKey ?? trimOrNull(target.workspaceLabel) ?? 'general';
         const rows = this.store.db
           .prepare(
-            "SELECT id, workspace_key, workspace_label FROM memories WHERE scope = 'workspace'",
+            "SELECT id, workspace_key, workspace_label FROM memories WHERE scope = 'workspace' AND teammate_id IS NULL",
           )
           .all() as unknown as {
           id: string;
@@ -558,7 +586,7 @@ export class LibraryMemory {
       MAX_MEMORY_SEARCH_RESULTS,
     );
     // An entry with no workspace or project recorded applies everywhere.
-    const clauses = ["m.status = 'active'"];
+    const clauses = ["m.status = 'active'", 'm.teammate_id IS NULL'];
     const params: (string | number)[] = [];
     if (!input.everywhere) {
       clauses.push(
@@ -639,7 +667,9 @@ export class LibraryMemory {
 
   list(status: MemoryStatus): MemoryEntry[] {
     const rows = this.store.db
-      .prepare('SELECT * FROM memories WHERE status = ? ORDER BY updated_at DESC')
+      .prepare(
+        'SELECT * FROM memories WHERE status = ? AND teammate_id IS NULL ORDER BY updated_at DESC',
+      )
       .all(status) as unknown as MemoryRow[];
     return rows.map(rowToMemory);
   }
@@ -653,6 +683,7 @@ export class LibraryMemory {
     const rows = this.store.db
       .prepare(
         `SELECT * FROM memories
+         WHERE teammate_id IS NULL
          ORDER BY
            CASE
              WHEN status = 'active' AND scope IN ('profile', 'preference') THEN 0
@@ -671,7 +702,9 @@ export class LibraryMemory {
   /** Exact database-wide counts for active and retired memories. */
   counts(): { active: number; retired: number } {
     const rows = this.store.db
-      .prepare('SELECT status, COUNT(*) AS count FROM memories GROUP BY status')
+      .prepare(
+        'SELECT status, COUNT(*) AS count FROM memories WHERE teammate_id IS NULL GROUP BY status',
+      )
       .all() as unknown as { status: string; count: number }[];
     let active = 0;
     let retired = 0;
@@ -704,7 +737,7 @@ export class LibraryMemory {
           .prepare(
             `SELECT m.* FROM memories m
              INNER JOIN memories_fts f ON f.memory_id = m.id
-             WHERE memories_fts MATCH ? AND m.status = ?
+             WHERE memories_fts MATCH ? AND m.status = ? AND m.teammate_id IS NULL
              ORDER BY ${UI_ORDER}
              LIMIT ?`,
           )
@@ -717,6 +750,7 @@ export class LibraryMemory {
           .prepare(
             `SELECT * FROM memories m
              WHERE status = ?
+               AND teammate_id IS NULL
                AND (
                  LOWER(text) LIKE ?
                  OR LOWER(topics_json) LIKE ?
@@ -734,7 +768,7 @@ export class LibraryMemory {
       const rows = this.store.db
         .prepare(
           `SELECT * FROM memories m
-           WHERE status = ?
+           WHERE status = ? AND teammate_id IS NULL
            ORDER BY ${UI_ORDER}
            LIMIT ?`,
         )
@@ -746,6 +780,44 @@ export class LibraryMemory {
     if (!input.includeRetired) return active;
     const retired = queryStatus('retired');
     return [...active, ...retired];
+  }
+
+  /** What one teammate remembers, oldest first. */
+  teammateEntries(teammateId: string): MemoryEntry[] {
+    const rows = this.store.db
+      .prepare(
+        "SELECT * FROM memories WHERE status = 'active' AND teammate_id = ? ORDER BY created_at, id",
+      )
+      .all(teammateId) as unknown as MemoryRow[];
+    return rows.map(rowToMemory);
+  }
+
+  /** What a teammate is told it remembers: in a folder what holds there, without one all of it. */
+  teammateLines(teammateId: string, folder: string | undefined): string | undefined {
+    const here = workspaceKeyOf(folder);
+    const lines = this.teammateEntries(teammateId)
+      .filter(
+        ({ scope, workspaceKey }) =>
+          !folder || scope !== 'workspace' || !workspaceKey || workspaceKey === here,
+      )
+      .map(({ id, scope, workspaceLabel, whenCondition, text }) => {
+        const where = scope === 'workspace' && workspaceLabel ? ` (${workspaceLabel})` : '';
+        return `- [${id.slice(0, 8)}]${where} ${whenCondition ? `${whenCondition}: ` : ''}${text}`;
+      });
+    return lines.length > 0
+      ? ['What you remember. The ids are for memory_update and memory_retire.', ...lines].join('\n')
+      : undefined;
+  }
+
+  /** Forgets all a removed teammate remembered. */
+  removeTeammate(teammateId: string): void {
+    const rows = this.store.db
+      .prepare('SELECT id FROM memories WHERE teammate_id = ?')
+      .all(teammateId) as unknown as { id: string }[];
+    this.bulk(
+      'delete_selected',
+      rows.map(({ id }) => id),
+    );
   }
 
   personalReads(limit = 50): PersonalAccessEntry[] {
@@ -791,7 +863,12 @@ export class LibraryMemory {
 
   private findDuplicate(
     text: string,
-    place: { scope: MemoryScope; workspace: string | null; projectId: string | null },
+    place: {
+      scope: MemoryScope;
+      workspace: string | null;
+      projectId: string | null;
+      teammateId: string | null;
+    },
     personal: boolean,
     sourceKind: MemorySourceKind,
     sourceHash: string | undefined,
@@ -814,6 +891,7 @@ export class LibraryMemory {
          WHERE status = 'active' AND scope = ? AND personal = ? AND LOWER(text) = LOWER(?)
            AND COALESCE(workspace_key, workspace_label, '') = ?
            AND COALESCE(project_id, '') = ?
+           AND teammate_id IS ?
            AND id != ?
          LIMIT 1`,
       )
@@ -823,6 +901,7 @@ export class LibraryMemory {
         text,
         place.workspace ?? '',
         place.projectId ?? '',
+        place.teammateId,
         supersededId ?? '',
       ) as MemoryRow | undefined;
   }

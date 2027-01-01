@@ -8,6 +8,10 @@ let idleHandle: IdleCallbackHandle | null = null;
 let idleGeneration = 0;
 
 const IDLE_SURFACES: LazySurface[] = [
+  'automationCard',
+  'teammateMessage',
+  'teammateAnswer',
+  'teammates',
   'settings',
   'commandPalette',
   'files',

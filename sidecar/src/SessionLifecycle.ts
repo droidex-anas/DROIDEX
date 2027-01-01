@@ -11,8 +11,8 @@ import { randomUUID } from 'node:crypto';
 import { temporaryWorktreeAdmissionBlocked } from '../../electron/gitWorktrees.cjs';
 import { accessSync, constants } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
+import { stripLeadingTeammateTags } from './teammates/teammateTags.js';
 import {
   HARNESSES,
   botSessionMetadataValid,
@@ -40,18 +40,19 @@ import {
 } from './projects/projectSessionTools.js';
 import type { ProjectExports } from './canvas/projectExports.js';
 import type { FactorySession } from './DroidRuntime.js';
-import { droidexUserDataDir } from './droidexPaths.js';
+import { chatFolder } from './droidexPaths.js';
 import { isBotTranscriptFile, sessionFilePath } from './history.js';
 import { hasCanvas, withoutSwitchedOff, withoutUnusableMemory } from './chatMcpServers.js';
 import type { ChatConnectors } from './connectors/chatConnectors.js';
 import { connectorInteractions, withMissingConnectors } from './connectors/chatConnectors.js';
 import { mcpSwitches } from './mcpSwitches.js';
 import { isTurnPicture, type TurnAttachment } from './providers/turnAttachments.js';
-import { launchGuidance, toolGuide } from './toolGuide.js';
+import { withGuidance } from './toolGuide.js';
 import { MANAGED_BY_BOT } from './ownedSession.js';
 import { isCurrentBotToolSet } from './bot/botMcpServer.js';
 
 import type { SessionRegistry } from './SessionRegistry.js';
+import type { SessionLaunch } from './library/LibraryService.js';
 import type { PrimaryAutomaticCompactionTarget, SessionCompaction } from './SessionCompaction.js';
 import type { SessionEventFlow } from './SessionEventFlow.js';
 import type { LiveOperationTarget, SessionContext } from './SessionContext.js';
@@ -103,6 +104,7 @@ import type {
   SteerOutcome,
 } from './providers/session.js';
 import { SessionCreateAdmission } from './SessionCreateAdmission.js';
+import type { TeammateChats } from './teammates/TeammateChats.js';
 
 const MAX_AUTOMATIC_SESSION_RUNTIMES = 20;
 const MAX_RECENT_STEER_OUTCOMES = 64;
@@ -115,6 +117,9 @@ export type SessionCreateCommand = Extract<ClientCommand, { type: 'session.creat
   onUserDelivery?: SessionPrompt['onUserDelivery'];
   /** The Library files the first prompt carries, already resolved to exact versions. */
   attachments?: readonly TurnAttachment[];
+  teammate?: SessionSummary['teammate'];
+  /** What the harness is told, when that is more than the goal the chat shows. */
+  prompt?: string;
 };
 
 export interface SessionBranch {
@@ -122,9 +127,9 @@ export interface SessionBranch {
   prompt: string;
 }
 
-async function sessionRuntimeCwd(appCwd: string): Promise<string> {
+async function sessionRuntimeCwd(appCwd?: string, teammate?: { id: string }): Promise<string> {
   if (appCwd) return appCwd;
-  const chatCwd = join(droidexUserDataDir(), 'chats');
+  const chatCwd = chatFolder(teammate);
   await mkdir(chatCwd, { recursive: true });
   return chatCwd;
 }
@@ -159,6 +164,8 @@ export interface StartedLocalMcpResources {
   ownedMcpServerNames?: readonly string[];
   /** What the agent is told of these tools: when to use them unasked, or its whole Bot role. */
   guidance?: string;
+  /** The part of the guidance the user can edit while the conversation goes on. */
+  editableGuidance?: string;
   /** Set for a Project session: the role its servers were chosen for. */
   projectRole?: ProjectRole['role'];
   /** Set for a Bot session: the role and tool set its one server was started for. */
@@ -168,11 +175,6 @@ export interface StartedLocalMcpResources {
   retainWorkerPorts?: () => Promise<WorkerPortUse | undefined>;
   mcpChange?: number;
   connectors?: ChatConnectors;
-}
-
-function withGuidance(...parts: (string | undefined)[]): { systemPromptAppend?: string } {
-  const systemPromptAppend = launchGuidance(...parts);
-  return systemPromptAppend ? { systemPromptAppend } : {};
 }
 
 /**
@@ -199,11 +201,11 @@ export type AutomaticSessionLaunch = (
       checkStarter?: () => void;
     }
   | {
-      /** A Bot Home opened idle, before it replaces the current one. */
+      /** Opened idle: a Bot Home before it replaces the current one, or a teammate's conversation. */
       firstTurn?: never;
       startedBy?: never;
       checkStarter?: never;
-      botTools: `home-${string}`;
+      botTools?: `home-${string}`;
     }
 ) & {
   /** A Bot session's role and tool set, which decide its servers and harness scope. */
@@ -294,8 +296,14 @@ export interface LiveSession {
 }
 type LifecycleError = Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>;
 
+type LibraryLaunchResult = Pick<
+  ProviderOpenInput,
+  'systemPromptAppend' | 'extraEnv' | 'disableNativeMemory'
+>;
+
 export interface SessionLifecycleDependencies {
   onUserPrompt?: (appSessionId: string) => void;
+  teammateGuidance?: TeammateChats['guidance'];
   // Why a chat may take no new turn, such as a Project worker that has finished.
   refusedTurn?: (appSessionId: string) => string | undefined;
   onTurnEnded?: (
@@ -316,34 +324,22 @@ export interface SessionLifecycleDependencies {
   onScheduledCapacityChanged?: (() => void) | undefined;
   provider: (kind: ProviderKind) => Provider;
   providerStatus?: (kind: ProviderKind) => ProviderStatus | undefined;
-  // The Library's context for a chat outside any Project: its memory header,
-  // outputs folder and the harness's own memory switch.
-  prepareSessionLaunch?: (input: {
-    appSessionId?: string;
-    provider: ProviderKind;
-    cwd?: string;
-  }) => {
+  // Library context for a non-Project chat (memory header, outputs dir, native memory switch).
+  prepareSessionLaunch?: (input: SessionLaunch) => LibraryLaunchResult & {
     bindSession?: (appSessionId: string) => void;
-    systemPromptAppend?: string;
-    extraEnv?: Record<string, string>;
-    disableNativeMemory?: boolean;
   };
-  restoreSessionLaunch?: (input: {
-    appSessionId: string;
-    provider: ProviderKind;
-    cwd?: string;
-  }) => {
-    systemPromptAppend?: string;
-    extraEnv?: Record<string, string>;
-    disableNativeMemory?: boolean;
-  };
+  restoreSessionLaunch?: (input: SessionLaunch & { appSessionId: string }) => LibraryLaunchResult;
   registry: SessionRegistry<LiveSession>;
   ensureConnected: () => void;
   whenSessionHistoryReady: () => Promise<void>;
+  isTeammate: (name: string) => boolean;
   getFactoryDefaults: () => Promise<FactoryDefaultSettings>;
   maxContextTokensForModel: (modelId?: string) => number | undefined;
   startLocalMcpServers: (
-    ref: ProjectSessionRef & { purpose?: SessionPurpose; botTools?: BotToolSet },
+    ref: ProjectSessionRef &
+      Partial<Pick<SessionSummary, 'autonomy' | 'botTools' | 'teammate'>> & {
+        purpose?: SessionPurpose;
+      },
     kind: ProviderKind,
     cwd?: string,
   ) => Promise<StartedLocalMcpResources>;
@@ -457,13 +453,17 @@ export class SessionLifecycle {
   constructor(private readonly dependencies: SessionLifecycleDependencies) {}
 
   private async startMcp(
-    ref: Parameters<SessionLifecycleDependencies['startLocalMcpServers']>[0],
+    ref: Parameters<SessionLifecycleDependencies['startLocalMcpServers']>[0] &
+      Pick<SessionSummary, 'teammate'>,
     kind: ProviderKind,
     cwd: string | undefined,
   ): Promise<StartedLocalMcpResources> {
     const mcpChange = mcpSwitches.changesTo(kind, cwd);
     const mcp = await this.dependencies.startLocalMcpServers(ref, kind, cwd);
-    const given = { ...(await withoutSwitchedOff(mcp, kind, ref.purpose, cwd)), mcpChange };
+    const local = await withoutSwitchedOff(mcp, kind, ref.purpose, cwd);
+    const editableGuidance = this.dependencies.teammateGuidance?.(ref, cwd);
+    const guidance = [local.guidance, editableGuidance].filter(Boolean).join('\n\n') || undefined;
+    const given = { ...local, guidance, editableGuidance, mcpChange };
     const { withConnectors } = await import('./connectors/connectorGateway.js');
     return withConnectors(given, kind, ref, this.dependencies.interactionsFor);
   }
@@ -660,8 +660,7 @@ export class SessionLifecycle {
       appDesignSystem: input.appDesignSystem,
       projectRole: mcp.projectRole,
       ...(mcp.botTools ? { botTools: mcp.botTools } : {}),
-      ...withGuidance(launchContext?.systemPromptAppend, toolGuide(mcp), mcp.guidance),
-      memoryHeader: launchContext?.systemPromptAppend,
+      ...withGuidance(launchContext?.systemPromptAppend, mcp),
       extraEnv: input.extraEnv,
       ...(launchContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
       interactionMode: input.interactionMode,
@@ -730,21 +729,12 @@ export class SessionLifecycle {
     appSessionId: string;
     autoCompactionArmed: boolean;
     startedBy?: SessionSummary['startedBy'];
+    teammate?: SessionSummary['teammate'];
     projectTools?: SessionSummary['projectTools'];
     botTools?: BotToolSet;
     branch?: SessionBranch;
   }): SessionSummary {
-    const {
-      command,
-      launch,
-      providerSession,
-      appSessionId,
-      autoCompactionArmed,
-      startedBy,
-      projectTools,
-      botTools,
-      branch,
-    } = input;
+    const { command, launch, providerSession, appSessionId, botTools, branch } = input;
     const maxContextTokens =
       launch.kind === 'droid'
         ? this.dependencies.maxContextTokensForModel(launch.primary.modelId)
@@ -760,13 +750,14 @@ export class SessionLifecycle {
       provider: launch.kind,
       ...(providerSession.resumeId ? { resumeId: providerSession.resumeId } : {}),
       ...(providerSession.canvasTools ? { canvasTools: providerSession.canvasTools } : {}),
-      ...(projectTools ? { projectTools } : {}),
+      ...(input.projectTools ? { projectTools: input.projectTools } : {}),
       ...(maxContextTokens !== undefined ? { maxContextTokens } : {}),
-      ...(autoCompactionArmed ? { compactionTokenLimit: launch.compactionTokenLimit } : {}),
+      ...(input.autoCompactionArmed ? { compactionTokenLimit: launch.compactionTokenLimit } : {}),
       now: Date.now(),
     });
     created.providerSessionId = providerSession.providerSessionId;
-    if (startedBy) created.startedBy = startedBy;
+    if (input.startedBy) created.startedBy = input.startedBy;
+    if (input.teammate) created.teammate = input.teammate;
     if (botTools) created.botTools = botTools;
     if (!branch) return created;
     this.dependencies.recordLineage(appSessionId, branch.lineage);
@@ -782,8 +773,10 @@ export class SessionLifecycle {
   ): Promise<void> {
     const { firstTurn, startedBy, checkStarter, botTools } = launch ?? {};
     const opensIdle = launch !== undefined && !firstTurn && !startedBy;
-    if (command.canvas) command = { ...command, sessionPurpose: 'design' };
     const d = this.dependencies;
+    const title = stripLeadingTeammateTags(command.title, d.isTeammate);
+    if (title !== command.title || command.canvas)
+      command = { ...command, title, ...(command.canvas ? { sessionPurpose: 'design' } : {}) };
     d.ensureConnected();
     const appCwd = command.cwd ?? '';
     let pendingLiveSession: LiveSession | undefined;
@@ -792,6 +785,8 @@ export class SessionLifecycle {
       clientRef: command.clientRef,
       purpose: command.sessionPurpose,
       botTools,
+      teammate: command.teammate,
+      autonomy: command.autonomy,
       isCurrent: () => this.isCurrentToolSession(ref.id, pendingLiveSession),
     };
     let pendingMcpServers: LocalMcpResource[] = [];
@@ -806,12 +801,13 @@ export class SessionLifecycle {
       )
         throw new Error('A Bot chat opens only with its role and current Bot tools.');
       const launch = await this.prepareCreateLaunch(command, botTools);
-      const runtimeCwd = await sessionRuntimeCwd(appCwd);
+      const runtimeCwd = await sessionRuntimeCwd(appCwd, command.teammate);
       const appDesignSystem =
         appCwd && hasCanvas(launch.kind, command.sessionPurpose)
           ? await readDesignSystemManifest(appCwd)
           : undefined;
       this.requireOpenAdmission();
+      ref.autonomy = launch.autonomy;
       const mcp = await this.startMcp(ref, launch.kind, appCwd);
       pendingMcpServers = mcp.servers;
       if (mcp.validateWorkspace) await mcp.validateWorkspace(appCwd);
@@ -828,6 +824,7 @@ export class SessionLifecycle {
                 appSessionId: requestedAppSessionId,
                 provider: launch.kind,
                 cwd: appCwd || runtimeCwd,
+                teammate: command.teammate !== undefined,
               }),
             );
       const openInput = this.buildProviderCreateOptions({
@@ -865,6 +862,7 @@ export class SessionLifecycle {
         appSessionId,
         autoCompactionArmed,
         startedBy: startedBy,
+        teammate: command.teammate,
         projectTools: mcp.projectRole && projectToolSet(mcp.projectRole),
         botTools: mcp.botTools,
         branch,
@@ -946,7 +944,7 @@ export class SessionLifecycle {
         ? sessionPrompt(branch.prompt)
         : {
             ...sessionPrompt(
-              command.goal,
+              command.prompt ?? command.goal,
               command.mentions,
               undefined,
               command.canvasContext,
@@ -1201,8 +1199,7 @@ export class SessionLifecycle {
       // A resumed Bot session keeps its launch role's scope.
       ...(mcp.botTools ? { botTools: mcp.botTools } : {}),
       appDesignSystem: input.appDesignSystem,
-      ...withGuidance(restoredContext?.systemPromptAppend, toolGuide(mcp), mcp.guidance),
-      memoryHeader: restoredContext?.systemPromptAppend,
+      ...withGuidance(restoredContext?.systemPromptAppend, mcp),
       extraEnv: input.extraEnv,
       ...(restoredContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
       ...resumeHandle(historical),
@@ -1331,6 +1328,8 @@ export class SessionLifecycle {
       id: appSessionId,
       purpose: historical?.sessionPurpose,
       botTools: historical?.botTools,
+      teammate: historical?.teammate,
+      autonomy: historical?.autonomy,
       isCurrent: () => this.isCurrentToolSession(appSessionId, pendingLiveSession),
     };
     try {
@@ -1357,7 +1356,7 @@ export class SessionLifecycle {
         );
       if (historical && projectToolRole(historical) === 'worker' && !projectTools)
         throw new Error('This Project worker is no longer active.');
-      const runtimeCwd = await sessionRuntimeCwd(historical?.cwd ?? '');
+      const runtimeCwd = await sessionRuntimeCwd(historical?.cwd, historical?.teammate);
       const appDesignSystem =
         historical?.cwd && hasCanvas(kind, historical.sessionPurpose)
           ? await readDesignSystemManifest(historical.cwd)
@@ -1374,6 +1373,7 @@ export class SessionLifecycle {
                 appSessionId,
                 provider: kind,
                 cwd: historical?.cwd && historical.cwd.length > 0 ? historical.cwd : runtimeCwd,
+                teammate: historical?.teammate !== undefined,
               }),
             );
       const openInput = this.buildProviderResumeOptions({
@@ -1465,6 +1465,7 @@ export class SessionLifecycle {
       providerSessionId: input.providerSessionId,
       defaults,
       maxContextTokensForModel: d.maxContextTokensForModel,
+      isTeammate: d.isTeammate,
       now: Date.now(),
     });
     const summary = resumed.summary;
@@ -1752,6 +1753,7 @@ export class SessionLifecycle {
       canvasTurn?.addSteer(prompt.canvasContext);
     }
     if (outcome !== 'withdrawn' && !prompt.onQuestionRow) {
+      liveSession.turn.recordSteer();
       await this.dependencies.appendSteer(appSessionId, prompt.text, steerId);
     }
     if (
@@ -1975,11 +1977,17 @@ export class SessionLifecycle {
 
   async interrupt(requestedAppSessionId: string): Promise<void> {
     this.noteStop(requestedAppSessionId);
-    const waiting = this.relaunches.get(this.chatKey(requestedAppSessionId))?.waiting.splice(0);
+    const key = this.chatKey(requestedAppSessionId);
+    const waiting = this.relaunches.get(key)?.waiting.splice(0);
     const liveSession = this.dependencies.registry.getLive(requestedAppSessionId);
     for (const { onQuestionRow } of [...(waiting ?? []), ...(liveSession?.turn.untaken ?? [])])
       onQuestionRow?.unsent();
-    if (!liveSession) return;
+    if (!liveSession) {
+      const { registry } = this.dependencies;
+      if (waiting?.length)
+        await registry.updateStoredSummary(key, { stopped: true }, { touchActivity: false });
+      return;
+    }
     const appSessionId = liveSession.summary.appSessionId;
     // The harness drops the steers it holds when the turn stops.
     liveSession.turn.clearQueue();
@@ -1999,13 +2007,12 @@ export class SessionLifecycle {
     const wasAutoCompacting = liveSession.autoCompacting;
     const compactionTarget = this.primaryAutomaticCompactionTarget(liveSession);
     const session = liveSession.session;
-    const turn = liveSession.turn.turnPromise;
     const isCurrent = () =>
       !this.dependencies.isShutdownStarted() &&
       this.dependencies.registry.getLive(appSessionId) === liveSession &&
       !liveSession.turn.closeMode &&
       liveSession.session === session;
-    liveSession.turn.requestStop();
+    const stop = liveSession.turn.requestStop(liveSession.summary.phase === 'intake');
     // Before the external cleanup await: a Stop ends the turn's authority at
     // once, even while the provider is still unwinding it. A Stop the provider
     // refuses leaves the turn running without one, which is the safe direction.
@@ -2027,7 +2034,7 @@ export class SessionLifecycle {
       this.dependencies.compaction.cancel(compactionTarget);
     }
     // A turn started while the receipt was on its way is not the one this Stop stopped.
-    if (!liveSession.turn.acknowledgeStop(turn)) {
+    if (!liveSession.turn.acknowledgeStop(stop)) {
       this.dependencies.registry.updateSummary(
         appSessionId,
         liveSession.turn.summaryFields(!!liveSession.session.withdrawSteer),
@@ -3099,12 +3106,12 @@ export class SessionLifecycle {
       // awaits, and before the queue can advance to the next turn.
       canvasTurn.revoke();
       if (liveSession.canvasTurn === canvasTurn) liveSession.canvasTurn = undefined;
-      delivery?.declined('unknown');
+      delivery?.declined('unknown', ownership.reportError);
       this.finishPrimaryTurnSource(liveSession, stableAppSessionId, turn);
       if (liveSession.turn.sendNowInterrupt) await liveSession.turn.sendNowInterrupt;
       // Keep the reservation through the interrupt so delegated settlement cannot also drain.
       // Only the last owner advances the queue, after both streams have flushed.
-      if (liveSession.turn.endTypedTurn(ownership))
+      if (liveSession.turn.endTypedTurn(ownership, liveSession.summary.phase === 'failed'))
         await this.settleTypedTurn(
           liveSession,
           stableAppSessionId,
@@ -3209,6 +3216,7 @@ export class SessionLifecycle {
     refusedFrom?: SessionSummary,
   ): void {
     const restore = refusedFrom && liveSession.summary.phase === 'running';
+    if (restore) liveSession.turn.setStopped(Boolean(refusedFrom.stopped));
     this.dependencies.registry.updateSummary(
       liveSession.summary.appSessionId,
       {
@@ -3452,7 +3460,7 @@ function createLiveSession(
       ? { extraEnv: workerPorts.extraEnv, releaseWorkerPorts: workerPorts.release }
       : {}),
     ...(droid ? { droid } : {}),
-    turn: new PrimaryTurnState(),
+    turn: new PrimaryTurnState(summary.stopped),
     mcpServers: mcp.servers,
     mcpConfigs: mcp.configs,
     told: { appDesignSystem, systemPromptAppend },

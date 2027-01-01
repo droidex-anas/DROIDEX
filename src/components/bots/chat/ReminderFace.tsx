@@ -18,8 +18,37 @@ export function ReminderFace({
   const { title, note } = headingOf(reminder);
   const isDue = at <= Date.now();
   return (
+    <TimedFace
+      mark={isDue ? <Ringing /> : <ClockFace at={at} />}
+      title={title}
+      when={isDue ? 'Due now' : when}
+      repeat={repeat}
+      whole={whole}
+      note={whole ? note : undefined}
+    />
+  );
+}
+
+/** Something that happens by itself: a mark, its name, when it comes next and how often. */
+export function TimedFace({
+  mark,
+  title,
+  when,
+  repeat,
+  whole = false,
+  note,
+}: {
+  mark: ReactNode;
+  title: string;
+  when: ReactNode;
+  repeat?: Rhythm;
+  /** All of its name. */
+  whole?: boolean;
+  note?: string;
+}) {
+  return (
     <>
-      {isDue ? <Ringing /> : <ClockFace at={at} />}
+      {mark}
       <span className="min-w-0 flex-1">
         <span
           className={cn(
@@ -30,7 +59,7 @@ export function ReminderFace({
           {title}
         </span>
         <span className="mt-1 flex items-center gap-2 text-caption tabular-nums text-secondary">
-          <span className="text-primary">{isDue ? 'Due now' : when}</span>
+          <span className="text-primary">{when}</span>
           {repeat !== undefined && (
             <>
               <Repeat className="size-icon-sm text-muted" aria-hidden="true" />
@@ -38,9 +67,7 @@ export function ReminderFace({
             </>
           )}
         </span>
-        {whole && note && (
-          <span className="mt-2 block break-words text-body text-secondary">{note}</span>
-        )}
+        {note && <span className="mt-2 block break-words text-body text-secondary">{note}</span>}
       </span>
     </>
   );
@@ -53,15 +80,23 @@ export function headingOf({ title, text }: BotReminder): { title: string; note?:
   return first ? { title: first, note: rest } : { title: text };
 }
 
-function rhythm(repeat: NonNullable<BotReminder['repeat']>): string {
+type Rhythm = NonNullable<BotReminder['repeat']> | 'hourly' | 'custom';
+
+function rhythm(repeat: Rhythm): string {
   if (typeof repeat === 'number') return `Every ${String(repeat)} minutes`;
-  return { daily: 'Every day', weekdays: 'Weekdays', weekly: 'Every week' }[repeat];
+  return {
+    hourly: 'Every hour',
+    daily: 'Every day',
+    weekdays: 'Weekdays',
+    weekly: 'Every week',
+    custom: 'Custom',
+  }[repeat];
 }
 
 const TICKS = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
 
-/** A small clock that shows the reminder's time. */
-function ClockFace({ at }: { at: number }) {
+/** A small clock that shows a time. */
+export function ClockFace({ at }: { at: number }) {
   const time = new Date(at);
   const minutes = time.getMinutes();
   const hand = (degrees: number) => ({ transform: `rotate(${String(degrees)} 20 20)` });

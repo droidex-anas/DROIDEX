@@ -31,16 +31,13 @@ import { lastSidebarProjectRows, useProjects } from './client';
 import type { ProjectDialogKind } from './ProjectMenu';
 import { projectIsBusy, projectIsWatching, projectSessionIds } from './projectActivity';
 import { gatedRequests, workerPermissions } from './workerPermissions';
+import { named } from '../../lib/lazyNamed';
 
-const NewProjectDialog = lazy(async () => ({
-  default: (await import('./NewProjectDialog')).NewProjectDialog,
-}));
+const NewProjectDialog = lazy(named(() => import('./NewProjectDialog'), 'NewProjectDialog'));
 // The menu loads on the first approach to the Projects, off the first paint.
 const loadProjectMenu = () => import('./ProjectMenu');
-const ProjectActionsMenu = lazy(async () => ({
-  default: (await loadProjectMenu()).ProjectActionsMenu,
-}));
-const ProjectDialog = lazy(async () => ({ default: (await loadProjectMenu()).ProjectDialog }));
+const ProjectActionsMenu = lazy(named(loadProjectMenu, 'ProjectActionsMenu'));
+const ProjectDialog = lazy(named(loadProjectMenu, 'ProjectDialog'));
 
 interface RowMenu extends RowMenuAnchor {
   projectId: string;

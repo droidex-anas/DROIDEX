@@ -53,9 +53,13 @@ const NO_REPLIES: string[] = [];
  * The canvas a composer's prompt works on: a chat's attached canvas, or the one
  * a design draft chose, or the one its first prompt makes. Null off a canvas.
  */
-export function composerCanvasKey(state: AppState, appSessionId: string | null): string | null {
+export function composerCanvasKey(
+  state: AppState,
+  appSessionId: string | null,
+  draftChat: AppState['draftChat'],
+): string | null {
   if (appSessionId) return state.canvasAttachments[appSessionId] ?? null;
-  const canvas = state.draftChat?.canvas;
+  const canvas = draftChat?.canvas;
   return canvas ? (canvas.canvasId ?? NEW_CANVAS_KEY) : null;
 }
 
@@ -87,12 +91,15 @@ function repliesChip(count: number, onRemove: () => void): DraftSelection {
   };
 }
 
-export function useComposerReferences(appSessionId: string | null) {
+export function useComposerReferences(
+  appSessionId: string | null,
+  draftChat: AppState['draftChat'],
+) {
   const dispatch = useStoreDispatch();
   const attachedReplies = useStoreSelector((state) =>
     appSessionId ? sideChatPanel(state.sideChats, appSessionId).attachedReplies : undefined,
   );
-  const canvasKey = useStoreSelector((state) => composerCanvasKey(state, appSessionId));
+  const canvasKey = useStoreSelector((state) => composerCanvasKey(state, appSessionId, draftChat));
   const designSystem = useDesignSystemChoice(canvasKey);
   const sideChatReplies = attachedReplies ?? NO_REPLIES;
   const framePins = useFramePins(appSessionId);

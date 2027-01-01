@@ -68,10 +68,8 @@ export async function runPrimaryTurn(
   const appSessionId = liveSession.summary.appSessionId;
   const providerSession = liveSession.session;
   const ownership = liveSession.turn.typedTurn;
-  const isCurrent = () =>
-    d.isCurrent(liveSession) &&
-    liveSession.session === providerSession &&
-    (stillAllowed?.() ?? true);
+  const isCurrent = () => d.isCurrent(liveSession) && liveSession.session === providerSession;
+  const maySend = () => isCurrent() && (stillAllowed?.() ?? true);
   // A Stop that lands before the provider has a turn to interrupt. A Send now
   // in the same window is left alone: its prompt is queued behind this one,
   // and the agent needs this one to make sense of it.
@@ -83,7 +81,7 @@ export async function runPrimaryTurn(
     if (ownership) ownership.refused = true;
     delivery?.declined(reason);
   };
-  if (!isCurrent()) {
+  if (!maySend()) {
     decline('stale');
     return;
   }
@@ -105,8 +103,8 @@ export async function runPrimaryTurn(
     decline('stopped');
     return;
   }
-  if (delivery && (!isCurrent() || !preflight || !delivery.isCurrent())) {
-    decline(isCurrent() && delivery.isCurrent() ? 'failed' : 'stale');
+  if (delivery && (!maySend() || !preflight || !delivery.isCurrent())) {
+    decline(maySend() && delivery.isCurrent() ? 'failed' : 'stale');
     return;
   }
   if (delivery && request.refuseTurn()) return;
@@ -155,7 +153,7 @@ export async function runPrimaryTurn(
     if (
       signal?.aborted ||
       providerSession.isClosed ||
-      !isCurrent() ||
+      !maySend() ||
       stopped ||
       (delivery && !delivery.isCurrent())
     ) {
@@ -182,7 +180,7 @@ export async function runPrimaryTurn(
         }
       }
     }
-    delivery?.accepted();
+    delivery?.accepted(ownership);
   };
   let turnError: unknown;
   let reportedError = false;

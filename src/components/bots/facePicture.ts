@@ -1,11 +1,10 @@
 const SIDE_PX = 192;
 
 /**
- * An avatar's drawing as a PNG, for a notification. As an image an SVG has no
- * stylesheet and loads no files, so its colours and pictures are written into it.
+ * A small avatar's drawing as a PNG, for a notification. As an image an SVG has no
+ * stylesheet, so its colours are written into it, and loads no files, as a large one would.
  */
 export async function facePicture(drawing: SVGSVGElement): Promise<string> {
-  const { INLINE_PICTURES } = await import('./plush/inlinePictures');
   const parts = drawing.querySelectorAll('*');
   const copy = drawing.cloneNode(true) as SVGSVGElement;
   copy.querySelectorAll('*').forEach((part, index) => {
@@ -13,8 +12,6 @@ export async function facePicture(drawing: SVGSVGElement): Promise<string> {
     for (const { name, value } of part.attributes) {
       if (value.includes('var(')) part.setAttribute(name, style.getPropertyValue(name));
     }
-    const picture = INLINE_PICTURES.get(part.getAttribute('href') ?? '');
-    if (picture) part.setAttribute('href', picture);
   });
   // Only the stylesheet hides it while it says nothing.
   copy.querySelector('.bot-mouth')?.remove();

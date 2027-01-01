@@ -34,7 +34,7 @@ import { useStoreDispatch, type Action } from '../hooks/useStore';
 import { useThemeSync } from '../hooks/useThemeSync';
 import type { MenuBarApi, MenuBarPanelView } from '../lib/desktopContract';
 import { TRANSITION } from '../lib/motion';
-import { botPagePlace, settingsPlace } from '../lib/windowPlaces';
+import { botPagePlace, settingsPlace, teammatePlace } from '../lib/windowPlaces';
 import { GrabHandle } from './GrabHandle';
 import { onThemeSavedElsewhere } from './savedTheme';
 import { StoreActionTaker } from './StoreActionTaker';
@@ -265,6 +265,8 @@ function placeOf(action: Action): string | null {
     }
     case 'OPEN_SETTINGS':
       return settingsPlace(action.request.tab);
+    case 'OPEN_TEAMMATES':
+      return action.teammateId ? teammatePlace(action.teammateId) : null;
     case 'OPEN_UTILITY_TOOL':
       return action.appSessionId ?? BOT_CHAT;
     default:

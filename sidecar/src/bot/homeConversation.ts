@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   BOT_QUIET_REPLY,
+  isToBot,
   type BotHomeMessage,
   type BotHomeSettings,
   type BotReceiptState,
@@ -87,8 +88,7 @@ function* saidByUser({ conversation, decisions, handedTasks }: UserSays) {
   let before: string | undefined;
   for (const message of conversation) {
     if (message.kind === 'bot') before = message.text.slice(-ANSWERED_CHARS);
-    if (message.kind !== 'user' || message.delivery === 'cancelled' || tasks.has(message.id))
-      continue;
+    if (!isToBot(message) || message.delivery === 'cancelled' || tasks.has(message.id)) continue;
     const [opening = '', reply, job] = BOTS_OWN.exec(message.text) ?? [];
     let context = before && `after Bot wrote ${JSON.stringify(before)}`;
     if (reply) context = `in reply to ${JSON.stringify(reply)}`;

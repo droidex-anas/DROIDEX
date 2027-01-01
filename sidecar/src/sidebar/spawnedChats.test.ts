@@ -6,20 +6,28 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { promisify } from 'node:util';
-import type { Autonomy, ProviderStatus, SessionSummary } from '@droidex/protocol';
+import type { Autonomy, ProviderKind, ProviderStatus, SessionSummary } from '@droidex/protocol';
 
 import type { ChatLaunch } from '../projects/sessions.js';
+import { PRESETS } from '../teammates/presets.js';
+import { TeammateStore } from '../teammates/TeammateStore.js';
 import { deferred } from '../testing/deferred.js';
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 import { sessionStartTool } from './sessionStartTool.js';
 import { SpawnedChats } from './spawnedChats.js';
+
+const teammates = new TeammateStore();
+for (const preset of PRESETS) await teammates.save(preset);
 
 const CATALOG: ProviderStatus[] = [
   {
     provider: 'codex',
     readiness: 'ready',
     defaultModelId: 'gpt-default',
-    models: [{ id: 'gpt-default', displayName: 'GPT', isCustom: false }],
+    models: [
+      { id: 'gpt-default', displayName: 'GPT', isCustom: false },
+      { id: 'sonnet', displayName: 'Sonnet 5.6', isCustom: false },
+    ],
   },
   {
     provider: 'droid',
@@ -27,6 +35,7 @@ const CATALOG: ProviderStatus[] = [
     defaultModelId: 'droid-core',
     models: [
       { id: 'droid-core', displayName: 'Droid Core', isCustom: false },
+      { id: 'sonnet', displayName: 'Sonnet 5.6', isCustom: false },
       { id: 'glm-5.3-flash', displayName: 'GLM-5.3-Flash', isCustom: false },
       {
         id: 'custom:glm-5.3-flash',
@@ -57,6 +66,7 @@ function startedChats(owner: Partial<SessionSummary> = {}) {
     generation: {},
     catalogGate: undefined as Promise<void> | undefined,
     failAfterBind: false,
+    usedUp: undefined as ProviderKind | undefined,
     full: false,
   };
   const port: ConstructorParameters<typeof SpawnedChats>[0] = {
@@ -73,12 +83,43 @@ function startedChats(owner: Partial<SessionSummary> = {}) {
       if (state.catalogGate) await state.catalogGate;
       return CATALOG;
     },
+    limits: () => ({
+      read: (harness = 'codex') =>
+        Promise.resolve({
+          harnesses: [
+            {
+              harness,
+              label: harness,
+              profile: null,
+              signed_in: true,
+              usage: 'known',
+              state: harness === state.usedUp ? 'over' : 'room',
+              five_hour_used_pct: null,
+              five_hour_resets_at: null,
+              weekly_used_pct: null,
+              weekly_resets_at: null,
+              windows: [],
+              extra: null,
+              note: null,
+            },
+          ],
+        }),
+    }),
+    teammates,
+    asks: () => ({
+      helping: () => undefined,
+      handoffsOf: (id) => {
+        const startedBy = sessions.get(id)?.startedBy;
+        return startedBy?.by === 'chat' ? (startedBy.handoffs ?? 0) : 0;
+      },
+    }),
     create: async (input, checkOwner, id) => {
       if (state.full) return null;
       assert.ok(id);
       const session = sessionSummary({
         appSessionId: id,
         startedBy: input.startedBy,
+        teammate: input.teammate,
         modelId: input.modelId,
         provider: input.provider,
         title: input.title,
@@ -98,6 +139,12 @@ function startedChats(owner: Partial<SessionSummary> = {}) {
 }
 
 const task = { title: 'Listing', prompt: 'List the open issues.' };
+
+/** A chat that is the teammate's own conversation. */
+function conversationOf(called: string) {
+  const { id, name, look } = teammates.named(called);
+  return { teammate: { id, name, look, own: true as const } };
+}
 
 test('a started chat opens with the chat brief, who started it and the task', async () => {
   const { chats, launched } = startedChats();
@@ -248,10 +295,23 @@ test('an outside start reads the access the user gives it when it launches, and 
   state.full = false;
   assert.equal((await chats.start(outside, where)).delivery, 'started');
 });
-test('a chat another chat started cannot start chats of its own', async () => {
-  const { chats } = startedChats();
-  const { sessionId } = await chats.start('owner', task);
-  await assert.rejects(chats.start(sessionId, task), /can't start chats of its own/);
+test('only a teammate itself opens a job in its name, from its own conversation', async () => {
+  const asQa = { ...task, teammate: 'QA' };
+  const ordinary = startedChats();
+  const { sessionId } = await ordinary.chats.start('owner', task);
+  await assert.rejects(ordinary.chats.start(sessionId, task), /can't start chats of its own/);
+  await assert.rejects(ordinary.chats.start('owner', asQa), /Write to it with session_send/);
+
+  const { chats } = startedChats(conversationOf('QA'));
+  const job = await chats.start('owner', asQa);
+  assert.equal(job.report_back, true);
+  for (const [from, teammate] of [
+    [job.sessionId, 'QA'],
+    ['owner', 'Reviewer'],
+  ])
+    await assert.rejects(chats.start(from, { ...task, teammate }), /Write to it with session_send/);
+  const helper = await chats.start(job.sessionId, task);
+  await assert.rejects(chats.start(helper.sessionId, task), /can't start chats of its own/);
 });
 
 test("a named model resolves to the asking chat's own model, not its hosted twin, unless named by its custom id", async () => {
@@ -418,4 +478,29 @@ test('an outside start whose access is taken away while its worktree is cut remo
   );
   assert.deepEqual(launched, []);
   assert.doesNotMatch(worktrees(), /thread\//);
+});
+
+test('a teammate on Auto runs at its own level on a login with room, unless the task names a model', async () => {
+  const { chats, launched, state } = startedChats({
+    ...conversationOf('Reviewer'),
+    autonomy: 'low',
+  });
+  state.usedUp = 'codex';
+  const started = await chats.start('owner', {
+    ...task,
+    teammate: 'reviewer',
+    report_back: false,
+  });
+  assert.equal(started.harness, 'droid');
+  assert.equal(started.report_back, true);
+  const [chat] = launched;
+  assert.equal(chat.autonomy, 'high');
+  assert.equal(chat.teammate?.name, 'Reviewer');
+  assert.equal(chat.modelId, 'sonnet');
+  state.usedUp = 'droid';
+  assert.equal((await chats.start('owner', { ...task, teammate: 'reviewer' })).harness, 'codex');
+  state.usedUp = undefined;
+  await chats.start('owner', { ...task, teammate: 'reviewer', model: 'GLM 5.3 Flash' });
+  assert.equal(launched[2].modelId, 'glm-5.3-flash');
+  await assert.rejects(chats.start('owner', { ...task, teammate: 'Ghost' }), /No teammate/);
 });

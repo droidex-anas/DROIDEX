@@ -75,7 +75,7 @@ export function AutomationList({
                 run={latestRuns.get(automation.id)}
                 model={model}
                 modelIssue={
-                  target.kind === 'existing-session'
+                  target.kind === 'existing-session' || target.teammateId
                     ? null
                     : automationModelSelectionIssue(
                         model ? [model] : [],

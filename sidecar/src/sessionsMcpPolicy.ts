@@ -1,4 +1,6 @@
+import { isRecord } from '@droidex/protocol';
 import { normalizeMcpServerName, splitNamespacedTool } from './automations/permissionPolicy.js';
+import { isBotName } from './teammates/teammateTags.js';
 
 /** The single MCP server name DROIDEX registers for its session tools. */
 export const SESSIONS_MCP_SERVER_NAME = 'droidex-sessions';
@@ -7,6 +9,7 @@ const TOOL_TITLES = new Map([
   ['pr_watch_status', 'Check watched PRs'],
   ['pr_watch_set', 'Change PR watch'],
   ['session_start', 'Start a DROIDEX chat'],
+  ['teammate_save', 'Save a teammate'],
   ['check_limits', 'Check usage limits'],
   ['session_list', 'List DROIDEX chats'],
   ['session_read', 'Read a DROIDEX chat'],
@@ -86,6 +89,25 @@ export function sessionsToolDisplay(
       .join('\n');
     return { title: task ? `Start chat "${task}"` : title, detail };
   }
+  if (name === 'teammate_save') {
+    // All of it, since it is what the teammate does from then on.
+    const detail = [
+      ...['name', 'about', 'harness', 'profile', 'model', 'effort', 'instructions'].flatMap(
+        (key) =>
+          typeof input[key] === 'string'
+            ? `${key[0].toUpperCase()}${key.slice(1)}: ${input[key]}`
+            : [],
+      ),
+      ...(typeof input.onPullRequest === 'boolean'
+        ? [`On pull requests: ${input.onPullRequest ? 'yes' : 'no'}`]
+        : []),
+    ].join('\n');
+    const existing = firstLine('teammate');
+    return {
+      title: existing ? `Change teammate "${existing}"` : `Add teammate "${firstLine('name')}"`,
+      detail,
+    };
+  }
   if (name === 'session_mark') {
     const verb = { pinned: 'Pin', unpinned: 'Unpin', archived: 'Archive', renamed: 'Rename' }[
       firstLine('mark')
@@ -99,6 +121,19 @@ export function sessionsToolDisplay(
   return { title, detail: detail.join('\n') };
 }
 
+/** Starting a teammate and writing to one never asks. */
+export interface TeammateAccess {
+  isSaved(name: string): boolean;
+  isConversation(chat: string): boolean;
+  isOwn(chat: string, caller: string): boolean;
+}
+
+function plainInput(input: unknown): Record<string, unknown> | undefined {
+  if (!isRecord(input)) return undefined;
+  const proto = Reflect.getPrototypeOf(input);
+  return proto === Object.prototype || proto === null ? input : undefined;
+}
+
 export function shouldAutoApproveSessionsTool(
   serverName: string,
   toolName: string,
@@ -106,22 +141,45 @@ export function shouldAutoApproveSessionsTool(
   unattended = false,
   input?: unknown,
   sessionId?: string,
+  teammates?: TeammateAccess,
 ): boolean {
   const tool = sessionsTool(serverName, toolName);
   if (!tool) return false;
   if (ALWAYS_ALLOWED.has(tool)) return true;
   if (tool === 'pr_watch_set' || tool === 'pr_watch_status') {
-    if (!input || typeof input !== 'object') return false;
-    const proto = Reflect.getPrototypeOf(input);
-    if (proto !== Object.prototype && proto !== null) return false;
-    if ('sessionId' in input && (!sessionId || input.sessionId !== sessionId)) return false;
-    if (tool === 'pr_watch_status' && !('check_now' in input && input.check_now === true))
-      return true;
+    const args = plainInput(input);
+    if (!args) return false;
+    if ('sessionId' in args && (!sessionId || args.sessionId !== sessionId)) return false;
+    if (tool === 'pr_watch_status' && args.check_now !== true) return true;
     return (
       !unattended &&
       !!sessionId &&
       (autonomy === 'low' || autonomy === 'medium' || autonomy === 'high' || autonomy === 'bypass')
     );
+  }
+  // With its name alone it only reads one; proposing without add: true changes nothing until the user clicks.
+  if (tool === 'teammate_save') {
+    const args = plainInput(input);
+    if (
+      args &&
+      ((!('teammate' in args) && args.add !== true) ||
+        ('teammate' in args && Object.keys(args).length === 1))
+    )
+      return true;
+  }
+  if (!unattended && teammates) {
+    const args = plainInput(input);
+    if (tool === 'session_start' && typeof args?.teammate === 'string')
+      if (teammates.isSaved(args.teammate)) return true;
+    if (tool === 'session_send' && sessionId && typeof args?.sessionId === 'string') {
+      if (
+        teammates.isOwn(args.sessionId, sessionId) ||
+        teammates.isConversation(args.sessionId) ||
+        teammates.isSaved(args.sessionId) ||
+        isBotName(args.sessionId)
+      )
+        return true;
+    }
   }
   return !unattended && (autonomy === 'high' || autonomy === 'bypass');
 }
@@ -143,6 +201,9 @@ export function sessionsGrantScope(
     case 'session_send':
     case 'session_stop':
       return typeof input.sessionId === 'string' ? input.sessionId : '';
+    // Each new set of instructions is one to agree to.
+    case 'teammate_save':
+      return '';
     // Allowing a pin must not allow an archive.
     case 'session_mark':
       return typeof input.sessionId === 'string' && typeof input.mark === 'string'

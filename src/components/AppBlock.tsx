@@ -1,13 +1,12 @@
 import { lazy, Suspense, useId } from 'react';
 import { AppBlockErrorFallback } from './AppBlockErrorFallback';
 import { AppLoadingSurface } from './AppLoadingSurface';
+import { named } from '../lib/lazyNamed';
 
 // Apps are rare in a transcript, so the frame, its document, and its runtime
 // load with the first one instead of on the entry. The drawing loads with them,
 // so an App takes its place at once when it is complete.
-const AppFrame = lazy(() =>
-  import('./AppBlockFrame').then((module) => ({ default: module.AppFrame })),
-);
+const AppFrame = lazy(named(() => import('./AppBlockFrame'), 'AppFrame'));
 
 export function AppBlock({
   source,

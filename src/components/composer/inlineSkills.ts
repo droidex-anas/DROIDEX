@@ -9,6 +9,7 @@ import { StateEffect, StateField, type EditorState } from '@codemirror/state';
 import { keymap, WidgetType, type EditorView } from '@codemirror/view';
 import type { SkillInfo } from '@droidex/protocol';
 import { inlineSkillName, skillLabel, VISUALIZE_SKILL } from '../../lib/composePrompt';
+import { knownTeammates, mentionsIn } from './teammateMentions';
 
 type SkillNames = ReadonlySet<string>;
 
@@ -57,33 +58,38 @@ export class SkillChip extends WidgetType {
   }
 }
 
-// Backspace right after a chip takes the whole skill off in one step, which
-// undo puts back; the browser's own deletion would only reach into its text.
-// Like a deleted word, it takes one of the spaces around it along.
-function deleteSkillBackward(view: EditorView): boolean {
-  const { state } = view;
-  const caret = state.selection.main;
-  if (!caret.empty) return false;
-  const start = syntaxTree(state).resolveInner(caret.head, -1);
-  for (let node: typeof start | null = start; node; node = node.parent) {
-    if (node.name !== 'InlineCode') continue;
-    if (node.to !== caret.head || skillNamedAt(state, node.from, node.to) === null) return false;
-    const spaced = /^\s?$/.test(state.doc.sliceString(Math.max(0, node.from - 1), node.from));
-    const space = spaced && state.doc.sliceString(node.to, node.to + 1) === ' ' ? 1 : 0;
-    view.dispatch({
-      changes: { from: node.from, to: node.to + space },
-      userEvent: 'delete.backward',
-      scrollIntoView: true,
-    });
-    return true;
-  }
-  return false;
+/** The skill's or teammate's chip that ends at `at`. */
+function chipEndingAt(state: EditorState, at: number): { from: number; to: number } | undefined {
+  const start = syntaxTree(state).resolveInner(at, -1);
+  for (let node: typeof start | null = start; node; node = node.parent)
+    if (node.name === 'InlineCode')
+      return node.to === at && skillNamedAt(state, node.from, node.to) !== null ? node : undefined;
+  return mentionsIn(state).find(({ to }) => to === at);
 }
 
-/** The editor's side of inline skills, knowing `skills` from the start. */
-export function inlineSkills(skills: readonly SkillInfo[]) {
+// Backspace right after a chip takes it off whole in one step, which undo puts
+// back; the browser's own deletion would only reach into its text. Like a
+// deleted word, it takes one of the spaces around it along.
+function deleteChipBackward(view: EditorView): boolean {
+  const { state } = view;
+  const caret = state.selection.main;
+  const chip = caret.empty ? chipEndingAt(state, caret.head) : undefined;
+  if (!chip) return false;
+  const spaced = /^\s?$/.test(state.doc.sliceString(Math.max(0, chip.from - 1), chip.from));
+  const space = spaced && state.doc.sliceString(chip.to, chip.to + 1) === ' ' ? 1 : 0;
+  view.dispatch({
+    changes: { from: chip.from, to: chip.to + space },
+    userEvent: 'delete.backward',
+    scrollIntoView: true,
+  });
+  return true;
+}
+
+/** The editor's side of what a draft names inline, knowing `skills` and `teammates` from the start. */
+export function inlineChips(skills: readonly SkillInfo[], teammates: readonly SkillInfo[]) {
   return [
     knownSkillsField.init(() => namesOf(skills)),
-    keymap.of([{ key: 'Backspace', run: deleteSkillBackward }]),
+    knownTeammates.init(() => teammates),
+    keymap.of([{ key: 'Backspace', run: deleteChipBackward }]),
   ];
 }

@@ -104,7 +104,7 @@ export function AddList({
           </div>
         ))}
         {note && !query && <Menu.Note>{note}</Menu.Note>}
-        {count === 0 && <Menu.Note>No matches</Menu.Note>}
+        {count === 0 && (query || !note) && <Menu.Note>No matches</Menu.Note>}
       </Picker.List>
     </Picker>
   );

@@ -3,8 +3,12 @@ import { existsSync } from 'node:fs';
 import { mkdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import {
+  addressees,
+  BOT_ASKER,
   harnessDefinition,
+  ownTeammateId,
   PROVIDER_KINDS,
   BOT_HOME_HARNESSES,
   type Autonomy,
@@ -23,6 +27,7 @@ import {
   type ProviderStatus,
   type ServerEvent,
   type SessionSummary,
+  type Teammate,
   type TranscriptEvent,
 } from '@droidex/protocol';
 import { getAutomationManager } from '../automations/AutomationManager.js';
@@ -47,9 +52,12 @@ import type {
   SessionCreateCommand,
 } from '../SessionLifecycle.js';
 import type { SessionManager } from '../SessionManager.js';
+import { userAsk } from '../sidebar/botMessage.js';
 import { transcriptEnding } from '../sidebar/transcriptEnding.js';
 import type { Suggestions } from '../suggestions/Suggestions.js';
+import type { TeammateAnswer } from '../teammates/TeammateAsks.js';
 import { botToolSet, type BotSessionServe } from './botMcpServer.js';
+import { teammateAskId } from './teammateTalk.js';
 import {
   childGuidance,
   FIRST_MEETING,
@@ -81,6 +89,8 @@ import { explainAdmissionRefusal, refusalText, type BotLoginAvailability } from 
 import { BotTimer, nextBotDeadline } from './botTimers.js';
 import { homeToolHandlers } from './botTools.js';
 import { ChatNews, chatNewsHost, type ChatNewsHost } from './chatNews.js';
+import { TeammateLook, teammateLookHost, type TeammateLookHost } from './teammateLook.js';
+import { TeammateProposals, type ProposalAnswer } from './teammateProposal.js';
 import { botFolder } from './childFolder.js';
 import { BotChildLauncher, checkChildWorkspace } from './childLaunch.js';
 import { childInScope, mayWork, requireChildDispatch, requireChildScope } from './childScope.js';
@@ -116,6 +126,7 @@ import {
 } from './homeSwitch.js';
 import type { OpenProjects } from './projectTools.js';
 import { localTime, remindersAhead, type RemindersAhead } from './reminders.js';
+import { workerOfAsk } from './workerAsks.js';
 import { activityDetail, activityRows, fileRows, openFile } from './views.js';
 import { UserApprovals } from './userApprovals.js';
 import { userChatStarter, type StartUserChat } from './userChats.js';
@@ -151,9 +162,25 @@ interface HomeKnows {
 
 type SuggestedTaskRef = NonNullable<Extract<BotCommand, { type: 'bot.home.send' }>['task']>;
 
+/** The teammates in Bot's chat, each with a conversation of its own. */
+interface TeammatesHost {
+  list: () => readonly Teammate[];
+  remove: (id: string) => Promise<void>;
+  /** Resolves once the message is on its way. Rejects with why it could not be sent, and then no answer follows. */
+  ask: (id: string, teammate: Teammate, prompt: string) => Promise<unknown>;
+  /** Told of each answer, again in the next run when `tell` failed. */
+  onAnswer: (tell: (answer: TeammateAnswer) => Promise<void>) => void;
+  /** The ids of those at work on a message from this chat. */
+  atWork: () => Iterable<string>;
+  /** Ask ids with a saved or live report-back, so boot recovery does not fail them. */
+  pendingAsks: () => ReadonlySet<string>;
+}
+
 /** The sessions Home runs on, as SessionManager provides them. */
 export interface BotHomeHost {
   news: ChatNewsHost;
+  teammateLook: TeammateLookHost;
+  teammates: TeammatesHost;
   projects: () => OpenProjects | undefined;
   /** What a Project's lead last told the user, as far as it can be read. */
   leadSaid: (appSessionId: string) => Promise<string>;
@@ -269,6 +296,18 @@ export function sessionManagerHomeHost(
   const chatSaid = async (id: string) => transcriptEnding(await latest(id)).reply;
   return {
     news: chatNewsHost(manager, () => projects()?.projects, { isWorking, chatSaid, leadSaid }),
+    teammateLook: teammateLookHost(manager),
+    teammates: {
+      list: () => manager.teammates.list(),
+      remove: (id) => manager.teammateChats.remove(id),
+      ask: (id, teammate, prompt) =>
+        manager.teammateAsks.ask({ id, teammate, prompt, asker: BOT_ASKER }),
+      onAnswer: (tell) => {
+        manager.teammateAsks.onBotAnswer(tell);
+      },
+      atWork: () => manager.teammateAsks.answeringBot((id) => workerOfAsk(id) === undefined),
+      pendingAsks: () => manager.teammateAsks.pendingBotAsks(),
+    },
     projects,
     leadSaid: async (id) => (await leadSaid(id)).slice(-LAST_REPLY_CHARS),
     startUserChat: userChatStarter(manager, canvases),
@@ -528,15 +567,20 @@ async function defaultHomeSettings(
 /**
  * The user's queued messages go first, together, past any background hold, and
  * with them whatever the user did with a control, so Home never answers
- * without knowing it. Other items wait for a turn of their own, after their window,
+ * without knowing it, nor what was said in its chat between them and a teammate. Other items wait for a turn of their own, after their window,
  * unless a full account or a failed turn holds those up: then Home hears them here.
  */
 function nextHomeInput(bot: BotRecord, now: number) {
+  const readingId = bot.proposalReading?.id;
   if (bot.home.queued.length > 0) {
     const heldUp = bot.holds.updates?.reason !== undefined && heldUntil(bot, 'updates') > now;
-    const items = heldUp
-      ? newsForHome(bot)
-      : bot.inbox.filter((item) => item.to === undefined && isControlNotice(item));
+    const news = heldUp ? newsForHome(bot).filter(({ id }) => id !== readingId) : [];
+    const items =
+      news.length > 0
+        ? news
+        : bot.inbox.filter(
+            (item) => item.to === undefined && (item.quiet === true || isControlNotice(item)),
+          );
     const words = userTurn(
       bot.home.queued.map(({ messageId, text }) => {
         const brief = briefOf(bot, messageId);
@@ -549,12 +593,19 @@ function nextHomeInput(bot: BotRecord, now: number) {
       text: items.length > 0 ? `${inboxDigest(items, bot.commitments)}\n\n${words}` : words,
     };
   }
-  const news = newsForHome(bot);
-  if (news.length === 0 || heldUntil(bot, 'updates') > now) return undefined;
+  const reading = readingId
+    ? bot.inbox.find((item) => item.id === readingId && item.to === undefined)
+    : undefined;
+  const news =
+    heldUntil(bot, 'updates') > now || (bot.paused && reading !== undefined)
+      ? []
+      : newsForHome(bot);
+  const items = reading && !news.some(({ id }) => id === reading.id) ? [reading, ...news] : news;
+  if (items.length === 0) return undefined;
   return {
     messageIds: [],
-    itemIds: news.map(({ id }) => id),
-    text: inboxDigest(news, bot.commitments),
+    itemIds: items.map(({ id }) => id),
+    text: inboxDigest(items, bot.commitments),
   };
 }
 
@@ -568,6 +619,8 @@ interface HomeTurn {
   declinedSteer?: true;
   /** The user's last edit of Bot's memory that this turn knows. */
   memoryRevision: number;
+  /** The Set-it-up proposal reading id this turn is answering, if any. */
+  readingId?: string;
 }
 
 /**
@@ -607,6 +660,8 @@ export class BotRuntime {
   private readonly homeSwitch: BotHomeSwitch;
   /** The user's own chats and Projects, as far as Bot hears of them. */
   readonly news: ChatNews;
+  private readonly teammateLook: TeammateLook;
+  private readonly proposals: TeammateProposals;
   private harnesses?: HarnessReading;
   private readonly reply = new HomeReply();
   /** The chats whose page the user has taken. */
@@ -637,6 +692,22 @@ export class BotRuntime {
       watchOptions,
     );
     this.news = new ChatNews(service, host.news);
+    this.teammateLook = new TeammateLook(service, host.teammateLook);
+    this.proposals = new TeammateProposals(service, {
+      teammateLook: host.teammateLook,
+      removeTeammate: (id) => host.teammates.remove(id),
+      turnReadingId: (segment) =>
+        this.turn?.segment === segment ? this.turn.readingId : undefined,
+      interruptIfPureReading: (readingId) => {
+        if (this.turn?.readingId === readingId && this.turn.messageIds.length === 0) {
+          void this.host.interrupt(this.turn.segment).catch(() => undefined);
+        }
+      },
+      wake: () => {
+        this.wake();
+      },
+      isStopped: () => this.stopped,
+    });
     this.children = new BotChildLauncher(
       service,
       host,
@@ -698,9 +769,12 @@ export class BotRuntime {
   /**
    * `bot.home.send`: stored first, once per request, then delivered ahead of any
    * background item, even over the quota line. The user typed it, so what it says
-   * about using an app from now on counts, once.
+   * about using an app from now on counts, once. One that begins with a
+   * teammate's name goes to that teammate instead, also while Bot is paused.
    */
   async send(text: string, requestId?: string, task?: SuggestedTaskRef): Promise<string> {
+    const targets = task ? [] : addressees(text, this.host.teammates.list());
+    if (targets.length > 0) return this.sendToTeammates(targets, text, requestId);
     const tasks = this.host.suggestions?.botTasks;
     const found = task && tasks?.find(task.workspace, task.key);
     const handed = task && { ...task, brief: found && handedOver(task.workspace, found) };
@@ -714,11 +788,69 @@ export class BotRuntime {
     return messageId;
   }
 
+  private async sendToTeammates(
+    teammates: readonly Teammate[],
+    text: string,
+    messageId: string = randomUUID(),
+  ): Promise<string> {
+    if (await this.service.recordToTeammates(text, messageId, teammates))
+      for (const teammate of teammates)
+        this.askTeammate(teammate, text, teammateAskId(messageId, teammate.id), messageId).catch(
+          (error: unknown) => {
+            console.error(
+              `Bot could not record what became of a message to ${teammate.name}`,
+              error,
+            );
+          },
+        );
+    return messageId;
+  }
+
+  /** Opening its conversation can take a while, so nobody waits for this. */
+  private async askTeammate(
+    teammate: Teammate,
+    text: string,
+    ask: string,
+    messageId: string,
+  ): Promise<void> {
+    const { service, host } = this;
+    const { name, chat } = service.peek((bot) => ({
+      name: botName(bot),
+      chat: bot.home.activeAppSessionId,
+    }));
+    try {
+      if (chat === undefined) throw new Error(`${name} has not started yet.`);
+      await host.teammates.ask(ask, teammate, userAsk({ name, chat }, text));
+    } catch (error) {
+      // The next start says that it may not have arrived.
+      if (this.stopped) return;
+      const failure = { id: ask, teammate, text: errMsg(error), failed: true } as const;
+      await service.recordTeammateAnswer(failure, host.teammates.atWork);
+      return;
+    }
+    await service.recordTeammates(host.teammates.atWork, messageId);
+  }
+
+  /** Follows whom Bot itself asked, and who a stop or a failure ended. */
+  private noteTeammates(): void {
+    const { atWork } = this.host.teammates;
+    const shown = this.service.peek(({ home }) => home.teammates ?? []);
+    if (!this.recovered || isDeepStrictEqual([...atWork()], shown)) return;
+    this.service.recordTeammates(atWork).catch((error: unknown) => {
+      console.error('Bot could not record which teammates are at work', error);
+    });
+  }
+
   /** `bot.home.withdraw`: takes back a message no turn was given, and suggests the task it handed over again. */
   async withdraw(messageId: string): Promise<number> {
     const { seq, task } = await this.service.withdrawHomeMessage(messageId);
     if (task) this.host.suggestions?.botTasks.restore(task.workspace, task.key);
     return seq;
+  }
+
+  /** `bot.proposal.answer`: drives setUp, stop, notNow, and undo on a teammate proposal card. */
+  answerProposal(messageId: string, answer: ProposalAnswer): Promise<number> {
+    return this.proposals.answer(messageId, answer);
   }
 
   /** `bot.home.read`: the conversation across segments, one page at a time from the newest. */
@@ -767,6 +899,7 @@ export class BotRuntime {
       arrived,
     );
     if (replaced !== undefined) {
+      this.proposals.abortReading();
       if (this.turn?.segment === replaced) this.turn = undefined;
       this.abandonTurn?.();
       this.steered = Promise.resolve();
@@ -976,6 +1109,7 @@ export class BotRuntime {
     const decisions = this.decisions;
     if (this.stopped) return;
     this.news.observe(event);
+    this.teammateLook.observe(event);
     this.observePage(event);
     if (event.type === 'event.appended') this.quiet.heard(event.event.appSessionId);
     if (event.type === 'session.child') this.quiet.heard(event.child.parentAppSessionId);
@@ -984,6 +1118,12 @@ export class BotRuntime {
       this.resting.atRest(event.session.appSessionId);
     if (['session.closed', 'session.updated', 'session.child'].includes(event.type))
       this.noteWorking();
+    if (event.type === 'session.updated' && ownTeammateId(event.session)) this.noteTeammates();
+    if (event.type === 'teammates.items') {
+      void this.proposals.markAdded(event.teammates).catch((error: unknown) => {
+        console.error('Bot could not mark added teammate offers', error);
+      });
+    }
     if (!decisions) return;
     const failed = (error: unknown) => {
       console.error('Bot could not route a child request', error);
@@ -1139,6 +1279,8 @@ export class BotRuntime {
     this.awake.stop();
     this.quiet.stop();
     this.news.stop();
+    this.teammateLook.stop();
+    this.proposals.abortReading();
     this.decisions?.stop();
   }
 
@@ -1175,6 +1317,23 @@ export class BotRuntime {
         name: () => this.service.peek(botName),
         said: (words) => this.service.peek((bot) => userWords(bot, words)),
         sent: (chat) => this.news.follow(chat, 'You messaged it.'),
+        isUserTurn: () =>
+          !this.stopped &&
+          this.activeSegment() === appSessionId &&
+          this.turn?.segment === appSessionId &&
+          this.turn.messageIds.length > 0,
+        propose: (input, prepare, save) =>
+          this.proposals.propose(
+            appSessionId,
+            input,
+            prepare,
+            () => {
+              if (this.stopped || this.activeSegment() !== appSessionId) {
+                throw new Error('This Home segment is no longer active; nothing was changed.');
+              }
+            },
+            save,
+          ),
       },
       guidance: homeGuidance(bot),
       handlers: homeToolHandlers({
@@ -1348,9 +1507,17 @@ export class BotRuntime {
     await this.service.retireChildren();
     await recoverChildMessages(this.service, this.host);
     await this.recoverChildren();
+    await this.service.recoverTeammateTalk(this.host.teammates.pendingAsks());
+    await this.proposals.recover();
+    await this.proposals.markAdded(this.host.teammates.list());
     this.recovered = true;
     this.committed();
     if (this.stopped) return;
+    const { onAnswer, atWork } = this.host.teammates;
+    onAnswer(async (answer) => {
+      await this.service.recordTeammateAnswer(answer, atWork);
+      this.wake();
+    });
     await this.news.resume();
     void this.children
       .recover(async (child, error) => {
@@ -1453,8 +1620,12 @@ export class BotRuntime {
     if (heldUntil(bot, 'all') > now) return;
     const input = nextHomeInput(bot, now);
     if (!input) return;
-    // Background wakes pass admission; the user's own messages always go.
-    const background = input.messageIds.length === 0;
+    // Background wakes pass admission; the user's own messages and Set-it-up readings always go.
+    const readingId =
+      bot.proposalReading?.id !== undefined && input.itemIds.includes(bot.proposalReading.id)
+        ? bot.proposalReading.id
+        : undefined;
+    const background = input.messageIds.length === 0 && readingId === undefined;
     if (background && !(await this.admitBackground(bot, segment, settings))) return;
     const deliveryId = randomUUID();
     const claimed = await this.service.claimHomeDelivery({
@@ -1490,6 +1661,7 @@ export class BotRuntime {
       messageIds,
       memoryRevision: claim.memory.userRevision,
       ...(sourceMessageId && { sourceMessageId }),
+      ...(readingId && { readingId }),
     };
     const work = openWork(claim, this.host.isWorking);
     const prompt = this.withContext(claim, segment, work, input.text);
@@ -1505,7 +1677,13 @@ export class BotRuntime {
     // The user restarted Home meanwhile, which settled this delivery.
     if (this.service.peek(({ delivery }) => delivery?.deliveryId) !== deliveryId) return;
     if (receipt.status !== 'accepted') this.turn = undefined;
-    await this.settle(segment, deliveryId, receipt, { settings: settingsKey(claim), work });
+    await this.settle(
+      segment,
+      deliveryId,
+      receipt,
+      { settings: settingsKey(claim), work },
+      readingId,
+    );
   }
 
   /** What the user sends while Home works goes into that turn, which takes it between two steps. */
@@ -1694,6 +1872,7 @@ export class BotRuntime {
     deliveryId: string,
     receipt: AutomationDeliveryReceipt,
     told: HomeKnows,
+    readingId?: string,
   ): Promise<void> {
     const hold = (ms: number, reason?: string) =>
       this.service.settleHomeDelivery(deliveryId, 'held', { until: Date.now() + ms, reason });
@@ -1712,8 +1891,11 @@ export class BotRuntime {
           .then(async () => {
             // One that quitting cuts short stays open in the store, for the next start to go on with.
             if (this.stopped || this.turn?.deliveryId !== deliveryId) return;
+            const endedReadingId = this.turn.readingId;
+            // Before the turn is over, so its typing gives way to its words and not to nothing.
+            this.saveReply(segment, this.reply.finish());
             this.turn = undefined;
-            await this.service.endHomeTurn();
+            await this.service.endHomeTurn(endedReadingId);
             this.wake();
           })
           .catch((error: unknown) => {
@@ -1727,12 +1909,17 @@ export class BotRuntime {
         if (found === 'not-delivered') {
           this.refusals += 1;
           const times = this.refusals - QUIET_REFUSALS;
-          return times > 0 ? hold(backoff(times), NO_ANSWER) : hold(BUSY_RETRY_MS);
+          await (times > 0 ? hold(backoff(times), NO_ANSWER) : hold(BUSY_RETRY_MS));
+          if (times > 0 && readingId) await this.proposals.failReading(readingId);
+          return;
         }
         await this.service.settleHomeDelivery(deliveryId, found);
-        if (found !== 'delivered') return;
+        if (found !== 'delivered') {
+          if (readingId) await this.proposals.failReading(readingId);
+          return;
+        }
         this.refusals = 0;
-        if (!this.stopped) await this.service.endHomeTurn();
+        if (!this.stopped) await this.service.endHomeTurn(readingId);
         return;
       }
       case 'busy':
@@ -1744,7 +1931,9 @@ export class BotRuntime {
       case 'unavailable':
         console.error('Bot Home could not take a delivery:', receipt.error);
         this.refusals += 1;
-        return hold(backoff(this.refusals), receipt.error);
+        await hold(backoff(this.refusals), receipt.error);
+        if (readingId) await this.proposals.failReading(readingId);
+        return;
     }
   }
 }

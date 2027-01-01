@@ -3,6 +3,7 @@ import type { BotStarter, BotToolSet } from './bot.js';
 import type { ProjectToolSet } from './projects.js';
 import type { ProviderKind } from './harnesses.js';
 import type { DroidProfile } from './providers.js';
+import type { SessionTeammate } from './teammates.js';
 import type { bridgeFeatureSchema, sessionLineageSchema } from './wire/bridge.js';
 import type {
   providerUsageSchema,
@@ -136,11 +137,21 @@ export type ProviderUsage = z.infer<typeof providerUsageSchema>;
 export type ModelSwitch = z.infer<typeof modelSwitchSchema>;
 
 // How many reports may wake a starter before the next one waits for the user.
-export const REPORT_WAKE_LIMIT = 10;
+export const REPORT_WAKE_LIMIT = 30;
 
 export interface SessionSummary {
+  teammate?: SessionTeammate;
   startedBy?: // coPiloted: the user has written in the chat too; its reports say so.
-    | { by: 'chat'; appSessionId: string; reportBack: boolean; coPiloted?: true }
+    // teammateId: the starter is this teammate's chat, so the teammate shows this one too.
+    // handoffs: teammate-to-teammate handoffs in a row that led to this chat.
+    | {
+        by: 'chat';
+        appSessionId: string;
+        reportBack: boolean;
+        coPiloted?: true;
+        teammateId?: string;
+        handoffs?: number;
+      }
     | { by: 'outside'; clientId: string }
     // Descriptive only: the Bot's own record of the child decides what it may do.
     | BotStarter;
@@ -201,6 +212,8 @@ export interface SessionSummary {
   streaming?: boolean; // true while a turn is actively generating
   // Set when a runtime restart could not continue this session's in-flight turn.
   interruptReason?: string;
+  // The user stopped its last turn.
+  stopped?: true;
   queuedSends?: number;
   // The steers sent while a turn ran that the model has not taken in yet, in
   // the order they were sent, as the chat shows them.

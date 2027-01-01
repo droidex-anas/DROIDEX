@@ -8,13 +8,10 @@ import { useDraftHarness } from './useDraftHarness';
 import { useSeasonTime, winterSeason } from './winter/season';
 import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { isRemoteClient } from '../../lib/desktop';
+import { named } from '../../lib/lazyNamed';
 
-const DitherArt = lazy(() =>
-  import('./DitherArt').then((module) => ({ default: module.DitherArt })),
-);
-const WinterScene = lazy(() =>
-  import('./winter/WinterScene').then((module) => ({ default: module.WinterScene })),
-);
+const DitherArt = lazy(named(() => import('./DitherArt'), 'DitherArt'));
+const WinterScene = lazy(named(() => import('./winter/WinterScene'), 'WinterScene'));
 
 // Keeps the greeting and composer readable over any photo.
 const PHOTO_SCRIM =

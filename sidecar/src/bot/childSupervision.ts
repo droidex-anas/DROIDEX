@@ -14,6 +14,7 @@ import { awaitedDelivery, hasOneOnItsWay, isAnswered, openQuestion } from './chi
 import { childrenOf, queueForHome } from './commitments.js';
 import { askedBy, awaitsUser, decisionsOf } from './decisions.js';
 import { hasNewsFor, waitsForRest } from './homeNews.js';
+import { teammateAtWork } from './workerAsks.js';
 import { showEvent } from './timeline.js';
 
 // Nothing Bot started may stop without Home, or the agent it helps, hearing of it: neither a child that
@@ -65,9 +66,13 @@ export function helperAtWork(bot: Readonly<BotRecord>, chat: string): BotChildLa
   })?.child;
 }
 
-/** Whether a helper wakes `chat`: one at work, or one whose news is on its way to it. */
+/** Whether a helper or teammate wakes `chat`: one at work, or news on its way to it. */
 export function hearsFromHelper(bot: Readonly<BotRecord>, chat: string): boolean {
-  return helperAtWork(bot, chat) !== undefined || hasNewsFor(bot, chat);
+  return (
+    helperAtWork(bot, chat) !== undefined ||
+    teammateAtWork(bot, chat) !== undefined ||
+    hasNewsFor(bot, chat)
+  );
 }
 
 /**
@@ -194,7 +199,9 @@ export function tellStandstills(
     item.standstill = { ...standstill, since: now, told: (standstill.told ?? 0) + 1 };
     const { delivery } = standstill;
     const child = delivery === undefined ? undefined : deliveredTo(draft, delivery);
-    if (delivery !== undefined && child && !isWorking(child.appSessionId)) {
+    const isAtRest = child !== undefined && !isWorking(child.appSessionId);
+    const teammate = isAtRest ? teammateAtWork(draft, child.appSessionId) : undefined;
+    if (delivery !== undefined && isAtRest && !teammate) {
       childStopped(draft, child.appSessionId, delivery, 'at-rest', now);
       continue;
     }
@@ -205,7 +212,7 @@ export function tellStandstills(
     )?.child;
     const { text, shown } = asking
       ? describeQuestion(asking)
-      : describeWait(draft, item, standstill, child);
+      : describeWait(draft, item, standstill, child, teammate);
     const chat = asking ? undefined : child?.appSessionId;
     tell(draft, item, { key: standstillKey(item), text, shown, preview: shown, chat }, now);
   }
@@ -256,10 +263,16 @@ function describeWait(
   item: BotCommitment,
   standstill: Standstill,
   child: BotChildLaunch | undefined,
+  teammate: string | undefined,
 ): { text: string; shown: string } {
   const { decisions, checks, chats } = standstill;
   if (decisions) return describeUnanswered(bot, item, standstill);
   const hours = `${String(Math.round(waitMs(standstill) / SILENCE_MS))} h`;
+  if (child && teammate)
+    return {
+      text: `Child ${child.appSessionId} (${child.title}) has waited for an answer from teammate ${teammate} for at least ${hours}. Leave it if ${teammate} is still on it. Otherwise stop it with chat_stop, since it cannot report done before that answer, and start another that goes on without it (a writer: from its branch, with continue).`,
+      shown: `No answer from ${teammate} for ${hours}.`,
+    };
   if (child)
     return {
       text: `Child ${child.appSessionId} (${child.title}) is still working and has said nothing for at least ${hours}. Read it with chat_read: leave it if it is moving, and message or stop it if it is stuck or off its task.`,

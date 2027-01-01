@@ -1,10 +1,11 @@
 import { lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import type { ImageLightboxProps } from './ImageLightboxContent';
+import { named } from '../../lib/lazyNamed';
 
 // Zoom, pan and saving load with the first opened image, not with the transcript.
-const ImageLightboxContent = lazy(() =>
-  import('./ImageLightboxContent').then((m) => ({ default: m.ImageLightboxContent })),
+const ImageLightboxContent = lazy(
+  named(() => import('./ImageLightboxContent'), 'ImageLightboxContent'),
 );
 
 /**

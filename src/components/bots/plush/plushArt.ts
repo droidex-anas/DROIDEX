@@ -7,11 +7,20 @@ import plush from './plush.json';
 
 const SMALL_UP_TO = 48;
 
-const FILES = import.meta.glob<string>('./{large,small}/*.webp', {
-  query: '?url&no-inline',
-  import: 'default',
-  eager: true,
-});
+// The small ones are data, there in the first frame. From a file a body can come
+// in after its eyes, however often it was shown before.
+const FILES = {
+  ...import.meta.glob<string>('./small/*.webp', {
+    query: '?inline',
+    import: 'default',
+    eager: true,
+  }),
+  ...import.meta.glob<string>('./large/*.webp', {
+    query: '?url&no-inline',
+    import: 'default',
+    eager: true,
+  }),
+};
 
 /** One baked picture, placed on the avatar's 48-unit grid. */
 export interface Picture {
@@ -25,6 +34,8 @@ export interface Picture {
 export interface PlushArt {
   /** The same for every look that wears the same pictures. */
   id: string;
+  /** Its pictures have to load first. */
+  loads: boolean;
   hue: BotHue;
   /** Ears grow from behind the head. */
   behind: Picture[];
@@ -50,6 +61,7 @@ export function plushArt({ shape, hue, head }: BotLook, size: number): PlushArt 
   };
   const bare: PlushArt = {
     id: [shape, hue, head, detail].join(' '),
+    loads: detail === 'large',
     hue,
     behind: [],
     body: picture(`${shape}-${hue}`, shape),

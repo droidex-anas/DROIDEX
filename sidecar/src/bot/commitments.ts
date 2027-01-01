@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { childRole } from './botRoles.js';
 import {
+  activeChild,
   COALESCE_MS,
   isActiveChildIntent,
   ownerOf,
@@ -19,6 +20,7 @@ import { doneKey, isDone, newsBeingTold } from './childDeliveries.js';
 import { expireDecision, expireGrants, refreshBlockers, voidApprovals } from './decisions.js';
 import { holdHome } from './homeHolds.js';
 import { removeReminders } from './reminders.js';
+import { cancelWorkerAsks, isWorkerAnswer } from './workerAsks.js';
 import { showEvent } from './timeline.js';
 
 // The user's controls over a commitment, and what ends with it
@@ -58,6 +60,22 @@ export function queueForHome(
   holdHome(draft, 'updates', { until: coalesceUntil });
 }
 
+const KEPT_QUIET_NOTES = 12;
+
+/** Queues a quiet note for Home's next turn, keeping only the newest quiet notes. */
+export function queueQuietForHome(draft: BotRecord, key: string, text: string, at: number): void {
+  queueForHome(
+    draft,
+    { id: `${key}:${String(at)}`, source: 'home', key, text, at, quiet: true },
+    0,
+  );
+  const old = new Set(draft.inbox.filter((one) => one.quiet).slice(0, -KEPT_QUIET_NOTES));
+  // A turn being handed over holds on to what it was given.
+  draft.inbox = draft.inbox.filter(
+    (one) => !old.has(one) || draft.delivery?.itemIds.includes(one.id),
+  );
+}
+
 function controlKey(subject: string): string {
   return `control:${subject}`;
 }
@@ -74,11 +92,17 @@ export function withdrawNotice(draft: BotRecord, subject: string): void {
 
 /** News of a helper that the agent it helps did not surely hear, so that Home hears it. */
 export function giveToHome(draft: BotRecord, matches: (item: BotInboxItem) => boolean): void {
+  const drop = new Set<string>();
   for (const item of draft.inbox) {
     if (item.to === undefined || !matches(item)) continue;
+    if (isWorkerAnswer(item) && !activeChild(draft, item.to)) {
+      drop.add(item.id);
+      continue;
+    }
     item.text = `Meant for child ${item.to}, which may not have heard it: ${item.text}`;
     delete item.to;
   }
+  if (drop.size > 0) draft.inbox = draft.inbox.filter(({ id }) => !drop.has(id));
 }
 
 /** Tells Home, or the agent that `about` helps, what the user did with a control, the latest one per subject. */
@@ -191,6 +215,7 @@ export function stopChild(draft: BotRecord, intent: BotIntent, now: number): str
   }
   const event = { commitmentId, at: now, kind: 'status', chat, text: `Stopped ${title}.` } as const;
   showEvent(draft, event, 'An agent was stopped.');
+  cancelWorkerAsks(draft, chat);
   giveToHome(draft, ({ to }) => to === chat);
   const helpers = helpersOf(draft, chat).flatMap((helper) => stopChild(draft, helper, now));
   refreshBlockers(draft, now);

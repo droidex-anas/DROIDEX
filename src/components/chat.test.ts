@@ -175,10 +175,9 @@ test('sameFeedEvents compares grouped rows by their nested events, not object id
   assert.equal(sameFeedEvents(g1!, g3!), false);
 
   // Worked groups compare by nested items; they carry no event of their own.
+  const done = asst('done');
   const worked = (tool: TranscriptEvent) =>
-    groupTurns(buildFeed([userMsg('go'), tool, asst('done')]), false).find(
-      (it) => it.type === 'worked',
-    );
+    groupTurns(buildFeed([userMsg('go'), tool, done]), false).find((it) => it.type === 'worked');
   const first = worked(a);
   const second = worked(a);
   const other = worked(grep());

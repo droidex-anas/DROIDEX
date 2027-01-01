@@ -157,6 +157,8 @@ async function run({ runtime, service }: OpenBot, command: BotCommand): Promise<
       return committed(runtime.stopChat(command.chat, command.epoch));
     case 'bot.decision.settle':
       return settleDecision(runtime, service, command);
+    case 'bot.proposal.answer':
+      return committed(runtime.answerProposal(command.messageId, command.answer));
   }
 }
 

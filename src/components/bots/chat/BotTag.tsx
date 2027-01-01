@@ -1,17 +1,23 @@
 import type { ReactNode } from 'react';
 import { Chat, Project, Task, type IconComponent } from '@droidex/icons';
+import type { BotLook } from '@droidex/protocol';
 import { useBot } from '../../../features/bot/bot';
 import { ARTIFACT_KIND_META, listedKind } from '../../../features/library/libraryFormat';
 import { useLibrary } from '../../../features/library/useLibrary';
+import { comeFromBot, useTeammates } from '../../../features/teammates/client';
+import { TeammateTag as Mention } from '../../../features/teammates/MentionTag';
+import { TeammateFace } from '../../../features/teammates/TeammateFace';
 import type { AppLink } from '../../../lib/appLinks';
 import { formatRelativeTime } from '../../../lib/time';
 import { toast } from '../../../lib/toast';
 import { Tooltip } from '../../ui/Tooltip';
+import { closeBotChat } from '../botChatOpen';
 import { StatusIcon } from '../kit/status';
 import { whyNot } from './act';
 import { showPage } from './botUi';
 import { standingOf } from './jobs';
 import { openFromLibrary } from './openFromLibrary';
+import { TagCard } from './TagCard';
 import { useUserChat } from './userChat';
 
 interface TagProps {
@@ -26,7 +32,13 @@ export function BotTag({ link, children }: { link: AppLink; children: ReactNode 
   return <Tag id={link.id}>{children}</Tag>;
 }
 
-const TAG = { job: JobTag, file: FileTag, chat: ChatTag, project: ChatTag };
+const TAG = {
+  job: JobTag,
+  file: FileTag,
+  chat: ChatTag,
+  project: ChatTag,
+  teammate: TeammateTag,
+};
 
 function JobTag({ id, children }: TagProps) {
   const job = useBot(({ snapshot }) =>
@@ -76,11 +88,12 @@ function FileTag({ id, children }: TagProps) {
 function ChatTag({ id, children }: TagProps) {
   const chat = useUserChat(id);
   if (!chat) return children;
-  const { kind, title, mark, about, standing, open } = chat;
+  const { kind, title, mark, about, look, standing, open } = chat;
   return (
     <Tag
       href={`droidex:${kind}/${id}`}
       icon={kind === 'chat' ? Chat : Project}
+      look={look}
       mark={mark}
       title={title}
       detail={`${about} · ${standing}`}
@@ -91,9 +104,24 @@ function ChatTag({ id, children }: TagProps) {
   );
 }
 
+function TeammateTag({ id, children }: TagProps) {
+  const teammate = useTeammates((all) => all.teammates).find((one) => one.id === id);
+  if (!teammate) return children;
+  return (
+    <Mention
+      teammate={teammate}
+      onOpen={() => {
+        comeFromBot();
+        closeBotChat();
+      }}
+    />
+  );
+}
+
 function Tag({
   href,
   icon: Icon,
+  look,
   mark,
   title,
   detail,
@@ -101,7 +129,9 @@ function Tag({
   children,
 }: {
   href: string;
-  icon: IconComponent;
+  icon?: IconComponent;
+  /** A teammate's face instead of the icon. */
+  look?: BotLook;
   /** How it stands or what it is, in the card. */
   mark: ReactNode;
   title: string;
@@ -113,17 +143,7 @@ function Tag({
     <Tooltip
       variant="card"
       placement="bottom-start"
-      label={
-        <span className="flex w-80 items-center gap-3 p-3">
-          <span className="flex size-control-md shrink-0 items-center justify-center rounded-lg bg-bg text-primary">
-            {mark}
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="line-clamp-2 text-body-strong text-primary">{title}</span>
-            <span className="block truncate text-body text-muted">{detail}</span>
-          </span>
-        </span>
-      }
+      label={<TagCard mark={mark} title={title} detail={detail} />}
     >
       <a
         href={href}
@@ -133,7 +153,13 @@ function Tag({
         }}
         className="group/tag text-link"
       >
-        <Icon aria-hidden="true" className="mr-1 inline-block size-icon-sm" />
+        {look ? (
+          <span aria-hidden="true" className="-my-1 mr-1 inline-flex align-middle">
+            <TeammateFace look={look} size={20} />
+          </span>
+        ) : (
+          Icon && <Icon aria-hidden="true" className="mr-1 inline-block size-icon-sm" />
+        )}
         <span className="underline decoration-link/40 underline-offset-2 transition-colors duration-quick ease-out group-hover/tag:decoration-link">
           {children}
         </span>

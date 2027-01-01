@@ -26,6 +26,7 @@ import {
 /** Everything a chat DROIDEX starts on its own is opened with. */
 export interface ChatLaunch {
   startedBy?: SessionSummary['startedBy'];
+  teammate?: SessionSummary['teammate'];
   droidProfile?: DroidProfile;
   title: string;
   prompt: string;
@@ -45,7 +46,7 @@ export interface ChatLaunch {
  * A chat with the Project tools for its role. Its first prompt is what its
  * bind returns, once the chat has an id.
  */
-export type ProjectLaunch = Omit<ChatLaunch, 'prompt' | 'startedBy'> & {
+export type ProjectLaunch = Omit<ChatLaunch, 'prompt' | 'startedBy' | 'teammate'> & {
   project: ProjectRole;
 };
 
@@ -165,6 +166,15 @@ export class ProjectSessions implements ProjectPort {
     // Admission closed between the bind and the first turn; the chat never ran.
     if (!launch.session || !receipt) return undefined;
     return { session: launch.session, receipt: await receipt };
+  }
+
+  /** Opens a chat that waits for its first message, on a runtime another idle one may give up. */
+  async openIdle(chat: Omit<ChatLaunch, 'prompt'>, appSessionId: string): Promise<void> {
+    await this.host.lifecycle.makeAutomaticRuntimeRoom(appSessionId);
+    if (!(await this.launch(chat, '', {}, appSessionId, {})))
+      throw new Error(
+        'DROIDEX already has as many chats open as it opens on its own. Try again once one finishes.',
+      );
   }
 
   /** Opens a reserved Bot child through the same create-error correlation as Project chats. */

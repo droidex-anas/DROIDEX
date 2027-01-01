@@ -156,17 +156,22 @@ export class PrWatchService {
     return this.waking.has(url) || (!!fix && !fix.pausedReason);
   }
 
-  /** `pr` is its link or its branch. Without either, it is the PR of the branch the chat is on. */
-  async opened(appSessionId: string, pr?: string): Promise<void> {
-    if (this.host.isAutoFixTurn(appSessionId) || !this.host.wakesForOpened?.(appSessionId)) return;
+  /**
+   * Follows a PR the chat opened. `pr` is its link or its branch. Without either, it is the PR of
+   * the branch the chat is on. Undefined when the chat already did, or is not one to follow PRs.
+   */
+  async opened(appSessionId: string, pr?: string): Promise<PrWatch | undefined> {
+    if (this.host.isAutoFixTurn(appSessionId) || !this.host.wakesForOpened?.(appSessionId))
+      return undefined;
     const cwd = this.host.cwd(appSessionId);
-    if (!cwd) return;
+    if (!cwd) return undefined;
     const url = canonicalPrUrl(pr && githubPrUrl.test(pr) ? pr : await this.find(cwd, pr));
     const watch = this.watches.get(url);
     // A repeated tool result must not change the user's switch or take another chat's PR.
-    if (watch?.saved.chats.includes(appSessionId)) return;
+    if (watch?.saved.chats.includes(appSessionId)) return undefined;
     const mode = watch?.saved.autoFix || this.observed.has(url) ? 'notify' : 'once';
-    await this.set({ appSessionId, mode, prUrl: url }, appSessionId);
+    const followed = await this.set({ appSessionId, mode, prUrl: url }, appSessionId);
+    return followed.find(({ prUrl }) => prUrl === url);
   }
 
   async set(

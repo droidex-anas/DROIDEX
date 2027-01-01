@@ -18,6 +18,8 @@ interface LibrarySessionContextLookup {
   projectTitle?: string;
   /** Finds the memories of every workspace and Project. */
   everywhere?: boolean;
+  /** The teammate the chat is of. */
+  teammate?: { id: string; removed: boolean };
 }
 
 function agentLabel(sessionTitle: string | undefined): string {
@@ -179,7 +181,15 @@ export function createLibraryMcpServer(
       projectTitle: info?.projectTitle,
       workspaceKey,
       everywhere: info?.everywhere,
+      teammate: info?.teammate,
     };
+  };
+  /** The active teammate for this chat, or undefined in an ordinary chat. */
+  const ownerOf = (teammate: LibrarySessionContextLookup['teammate']) => {
+    if (!teammate) return undefined;
+    if (teammate.removed)
+      throw new Error('This teammate was removed, so it remembers nothing new.');
+    return teammate.id;
   };
 
   const artifactSaveTool = {
@@ -370,12 +380,18 @@ export function createLibraryMcpServer(
       {
         name: 'memory_remember',
         description:
-          'Save a standing user preference, workspace or team rule, or profile memory into DROIDEX shared memory. When the user asks you to remember something, call it right away: asking is their yes. When they only state a lasting preference or rule, ask first and call this on their yes. It is active at once and applies from the next session. Always quote the user; a file:line shows where a rule came from, not that they want it saved. Pass `replaces` with the id of an existing entry when this one supersedes it. The user sees every change and can undo it.',
+          'Save a standing user preference, workspace or team rule, or profile memory into DROIDEX shared memory. When the user asks you to remember something, call it right away: asking is their yes. When they only state a lasting preference or rule, ask first and call this on their yes (in a teammate\'s chat, "always" and "from now on" need no asking: save right away for that teammate alone and say so in one line). It is active at once and applies from the next session. Always quote the user; a file:line shows where a rule came from, not that they want it saved. Pass `replaces` with the id of an existing entry when this one supersedes it. The user sees every change and can undo it.',
         inputSchema: memoryRememberShape,
         handler: (raw) => {
           refuseWhileTidying();
           const args = memoryRememberSchema.parse(raw);
           const info = ctx();
+          const teammateId = ownerOf(info.teammate);
+          const replacesId =
+            args.replaces &&
+            (!teammateId || library.memory.find(args.replaces)?.teammateId === teammateId)
+              ? args.replaces
+              : undefined;
           const { entry, duplicate, replaced } = library.memory.remember({
             scope: args.scope,
             kind: args.kind,
@@ -390,12 +406,14 @@ export function createLibraryMcpServer(
             sourceLabel: agentLabel(info.sessionTitle),
             sourceSessionId: info.appSessionId,
             sourceQuote: args.quote,
-            replacesId: args.replaces,
+            replacesId,
+            teammateId,
           });
           return Promise.resolve(
             jsonReply({
               saved: true,
               id: entry.id,
+              ...(entry.teammateId ? { knownTo: 'this teammate only' } : {}),
               duplicate,
               replaced: replaced
                 ? replaced.personal

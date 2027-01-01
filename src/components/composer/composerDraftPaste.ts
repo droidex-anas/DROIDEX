@@ -48,6 +48,7 @@ function composerDraftKeyActive(state: AppState, key: ComposerDraftKey): boolean
     if (!Object.hasOwn(state.chatMetadata, sessionId)) return true;
     return state.chatMetadata[sessionId].deletedAt === undefined;
   }
+  if (key.startsWith('teammate:')) return true;
   const tileId = composerDraftKeyTileId(key);
   return tileId !== null && draftTileIds(state).includes(tileId);
 }

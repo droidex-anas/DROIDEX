@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { SessionSummary } from '@droidex/protocol';
+import { ownTeammateId, type SessionSummary, type Teammate } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
 import type { ChatLaunch, ProjectPort } from '../projects/sessions.js';
 import {
@@ -7,9 +7,14 @@ import {
   removeThreadWorkspace,
   type ThreadWorkspace,
 } from '../projects/threadWorkspace.js';
+import type { HarnessLimits } from '../providers/harnessLimits.js';
+import type { TeammateAsks } from '../teammates/TeammateAsks.js';
+import type { TeammateStore } from '../teammates/TeammateStore.js';
 import {
   AUTONOMY_ORDER,
+  cappedNote,
   chatSettings,
+  teammateSettings,
   type ChatCatalogs,
   type StarterDefaults,
 } from './chatSettings.js';
@@ -20,10 +25,12 @@ import {
   type SessionCaller,
 } from './sessionCaller.js';
 import type { ChatStartInput } from './sessionStartTool.js';
+import { ANSWERS_HERE } from './SidebarSessions.js';
 
 interface Start {
   startedBy: StartedBy;
   id: string;
+  teammate?: Teammate;
   stopped: boolean;
   retry?: () => Promise<void>;
 }
@@ -35,6 +42,7 @@ type StartedBy = Extract<AnyStarter, { by: 'chat' | 'outside' }>;
 /** Who a start is for, and what the new chat takes from them. */
 interface Starter {
   startedBy: StartedBy;
+  teammate?: Teammate;
   /** `<caller>` in the new chat's first turn. */
   name: string;
   /** Who the limit of working chats is told to. */
@@ -61,6 +69,9 @@ interface ChatHost extends Pick<ProjectPort, 'get'>, ChatCatalogs {
   live(): readonly SessionSummary[];
   generation(id: string): object | undefined;
   failed(id: string, message: string): void;
+  asks: () => Pick<TeammateAsks, 'helping' | 'handoffsOf'>;
+  limits: () => Pick<HarnessLimits, 'read'>;
+  teammates: Pick<TeammateStore, 'named'>;
 }
 
 export class SpawnedChats {
@@ -78,7 +89,13 @@ export class SpawnedChats {
         `${starter.subject} already has ${String(MAX_WORKING)} chats it started that are still working. Another can start once one finishes.`,
       );
 
-    const start: Start = { startedBy: starter.startedBy, id: randomUUID(), stopped: false };
+    const { teammate } = starter;
+    const start: Start = {
+      startedBy: starter.startedBy,
+      id: randomUUID(),
+      teammate,
+      stopped: false,
+    };
     this.starting.add(start);
     let workspace: ThreadWorkspace | undefined;
     let folder = '';
@@ -89,7 +106,15 @@ export class SpawnedChats {
       starter.check();
     };
     try {
-      const settings = await chatSettings(starter.defaults, requested, this.sessions);
+      const settings = teammate
+        ? await teammateSettings(
+            teammate,
+            starter.defaults,
+            requested,
+            this.sessions,
+            this.sessions.limits(),
+          )
+        : await chatSettings(starter.defaults, requested, this.sessions);
       checkOwner();
       folder = settings.cwd;
       if (requested.worktree)
@@ -99,6 +124,9 @@ export class SpawnedChats {
         ...settings,
         cwd: workspace?.cwd ?? folder,
         startedBy: starter.startedBy,
+        ...(teammate
+          ? { teammate: { id: teammate.id, name: teammate.name, look: teammate.look } }
+          : {}),
         prompt: startedPrompt(starter.name, requested.prompt),
       };
       const launch = async () => {
@@ -127,6 +155,11 @@ export class SpawnedChats {
         };
         start.retry = retry;
       }
+      const { startedBy } = starter;
+      if (startedBy.by === 'chat' && startedBy.reportBack)
+        this.sessions.asks().helping(startedBy.appSessionId, start.id);
+      const effort = session?.reasoningEffort ?? input.reasoningEffort;
+      const note = teammate && cappedNote(teammate, requested.effort);
       return {
         ok: true,
         sessionId: start.id,
@@ -134,10 +167,13 @@ export class SpawnedChats {
         harness: input.provider,
         ...(input.provider === 'droid' ? { profile: input.droidProfile ?? 'main' } : {}),
         model: session?.modelId ?? input.modelId ?? null,
+        ...(effort ? { effort } : {}),
         ...(input.cwd ? { folder: input.cwd } : {}),
         ...(workspace ? { branch: workspace.branch } : {}),
-        report_back: starter.startedBy.by === 'chat' && starter.startedBy.reportBack,
+        report_back: startedBy.by === 'chat' && startedBy.reportBack,
         delivery: session ? 'started' : 'waiting',
+        ...(teammate ? { teammate: teammate.name, next: ANSWERS_HERE } : {}),
+        ...(note ? { note } : {}),
       };
     } catch (error) {
       if (workspace) await discardWorktree(folder, workspace);
@@ -153,12 +189,27 @@ export class SpawnedChats {
     if (owner?.appSessionId !== source || !generation)
       throw new Error('Session is no longer available.');
     if (owner.sessionPurpose !== 'chat') throw new Error('Only ordinary chats can start chats.');
-    if (owner.startedBy)
+    if (owner.startedBy && !owner.teammate)
       throw new Error(
         "A chat another chat started can't start chats of its own. Tell the chat that started you, or the user.",
       );
+    const teammate = requested.teammate
+      ? this.sessions.teammates.named(requested.teammate)
+      : undefined;
+    if (teammate && ownTeammateId(owner) !== teammate.id)
+      throw new Error(
+        `${teammate.name} decides itself how its work is done. Write to it with session_send and its name, and say which folder it is about. If you are one of its jobs, do the work here.`,
+      );
+    const handoffs = this.sessions.asks().handoffsOf(source);
     return {
-      startedBy: { by: 'chat', appSessionId: source, reportBack: requested.report_back ?? false },
+      startedBy: {
+        by: 'chat',
+        appSessionId: source,
+        reportBack: teammate !== undefined || requested.report_back === true,
+        ...(!teammate && owner.teammate ? { teammateId: owner.teammate.id } : {}),
+        ...(handoffs > 0 ? { handoffs } : {}),
+      },
+      ...(teammate ? { teammate } : {}),
       name: `${(owner.title || 'another chat').replace(/\s+/g, ' ')} (chat ${source})`,
       subject: 'This chat',
       defaults: {
@@ -170,7 +221,7 @@ export class SpawnedChats {
         const current = this.sessions.get(source);
         if (current?.appSessionId !== source || this.sessions.generation(source) !== generation)
           throw new Error('Chat launch was cancelled.');
-        if (owner.autonomy !== current.autonomy)
+        if (!teammate && owner.autonomy !== current.autonomy)
           throw new Error('This chat changed autonomy. Start the chat again.');
       },
       failed: (message) => {
@@ -178,6 +229,7 @@ export class SpawnedChats {
       },
     };
   }
+
   capacityChanged(): void {
     for (const start of this.starting) {
       const retry = start.retry;
@@ -187,10 +239,12 @@ export class SpawnedChats {
     }
   }
 
+  /** Stops what this chat starts, and the chat itself while it is on its way. */
   userStopped(appSessionId?: string): void {
     for (const start of this.starting) {
       if (
         appSessionId &&
+        start.id !== appSessionId &&
         (start.startedBy.by !== 'chat' || start.startedBy.appSessionId !== appSessionId)
       )
         continue;
@@ -199,6 +253,24 @@ export class SpawnedChats {
       start.retry = undefined;
       if (retry) void retry();
     }
+  }
+
+  /** Whether a chat that reports back to this one is still on its way. */
+  isStarting(appSessionId: string): boolean {
+    for (const { startedBy } of this.starting)
+      if (
+        startedBy.by === 'chat' &&
+        startedBy.reportBack &&
+        startedBy.appSessionId === appSessionId
+      )
+        return true;
+    return false;
+  }
+
+  /** Whether this chat still waits to open. */
+  isOnItsWay(id: string): boolean {
+    for (const start of this.starting) if (start.id === id) return true;
+    return false;
   }
 
   private working(starter: StartedBy): number {

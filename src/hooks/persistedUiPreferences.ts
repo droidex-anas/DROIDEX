@@ -35,6 +35,7 @@ export type MainView =
   | 'automations'
   | 'project'
   | 'library'
+  | 'teammates'
   | 'profile';
 export type LibraryView = 'grid' | 'list';
 
@@ -87,6 +88,7 @@ const MAIN_VIEWS: readonly MainView[] = [
   'automations',
   'project',
   'library',
+  'teammates',
   'profile',
 ];
 const isDiffScope = (value: unknown): value is DiffScope =>
