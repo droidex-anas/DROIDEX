@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { BotSnapshot } from '@droidex/protocol';
 import { bot, useBot } from '../../features/bot/bot';
 import { BotClientError, type BotClientState } from '../../features/bot/client';
@@ -7,6 +7,8 @@ import { useStoreApi, useStoreSelector } from '../../hooks/useStore';
 import { isAppInForeground, onAppFocusChange } from '../../lib/appFocus';
 import { preloadLazySurface } from '../../lib/chunkPreloader';
 import { getLocalStorage } from '../../lib/localStorage';
+import { menuBarApi } from '../../lib/menuBar';
+import { BotMenuBarIcon, type IconStatus } from '../../menu-bar/BotMenuBarIcon';
 import { accountUsage, withLastReading, type AccountUsage } from './accounts';
 import { isBotChatOpen, onBotChatOpen } from './botChatOpen';
 import { BotNewsTeller } from './BotNewsTeller';
@@ -30,42 +32,72 @@ const FIRST_USAGE_AGE_MS = 60_000;
  */
 export default function BotHost({
   welcome,
-  cards = true,
+  inPanel = false,
+  onHomeRead,
 }: {
   welcome: boolean;
-  /** News may show as a card in this window. */
-  cards?: boolean;
+  inPanel?: boolean;
+  /** The first read of its messages is over, also where it failed. */
+  onHomeRead?: (isOver: true) => void;
 }) {
   const store = useStoreApi();
   const { loaded, met, name, look, usage } = useBotStatus();
-  useLoadBot();
+  useLoadBot(inPanel, onHomeRead);
   useEffect(rememberBot, [met, name, look]);
   useEffect(rememberUsage, [loaded, usage]);
   useEffect(() => followStatus(() => store.getState().settingsOpen, store.subscribe), [store]);
   useEffect(keepUsageFresh, []);
   // Its chat is at hand before you first press its row.
   useEffect(() => {
-    if (loaded) preloadLazySurface('botChat');
-  }, [loaded]);
-  if (!loaded) return null;
+    if (loaded && !inPanel) preloadLazySurface('botChat');
+  }, [loaded, inPanel]);
+  if (!loaded) return inPanel ? null : <InitialIcon />;
   return (
     <>
-      <BotNewsTeller cards={cards} />
+      <BotNewsTeller cards={!inPanel} />
       {welcome && <BotWelcomeLayer />}
     </>
   );
 }
 
+function InitialIcon() {
+  const api = menuBarApi();
+  const connected = useStoreSelector((state) => state.connection === 'connected');
+  const [initial, setInitial] = useState<IconStatus>();
+  useEffect(() => {
+    if (!api || !connected) return;
+    let active = true;
+    bot
+      .preview()
+      .then((preview) => {
+        if (!active || !preview) return;
+        const { snapshot, messages } = preview;
+        const read = readUpTo();
+        setInitial({
+          name: nameOf(snapshot),
+          look: lookOf(snapshot),
+          mood: moodOf(snapshot, null),
+          unread: messages.filter(({ kind, at }) => kind === 'bot' && at > read).length,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [api, connected]);
+  return api && initial ? <BotMenuBarIcon api={api} initial={initial} /> : null;
+}
+
 /** If it cannot start, its chat says why. */
-function useLoadBot() {
+function useLoadBot(inPanel: boolean, onHomeRead?: (isOver: true) => void) {
   const connected = useStoreSelector((state) => state.connection === 'connected');
   const found = useBot((state) => state.snapshot !== null);
   useEffect(() => {
     if (!connected || found) return;
     let looking = true;
-    // It answers once every harness has been checked, which can outlast a request.
+    // The panel needs the current chat at once. Opening it refreshes the harnesses.
     const look = () => {
-      bot.refresh().catch((error: unknown) => {
+      bot.refresh(inPanel).catch((error: unknown) => {
         if (looking && error instanceof BotClientError && error.code === 'timeout') look();
       });
     };
@@ -73,10 +105,14 @@ function useLoadBot() {
     return () => {
       looking = false;
     };
-  }, [connected, found]);
+  }, [connected, found, inPanel]);
   useEffect(() => {
-    if (found) bot.readHome().catch(() => undefined);
-  }, [found]);
+    if (!found) return;
+    void bot
+      .readHome()
+      .catch(() => undefined)
+      .then(() => onHomeRead?.(true));
+  }, [found, onHomeRead]);
 }
 
 function readUpTo(): number {
@@ -165,7 +201,7 @@ function followStatus(
       // The same face keeps its identity, so nothing that draws it starts over.
       look: sameLook(look, previous.look) ? previous.look : look,
       mood,
-      unread: chatVisible ? 0 : its.filter(({ at }) => at > read).length,
+      unread: its.filter(({ at }) => at > read).length,
       usage,
       share: snapshot.delegation.quotaShare,
     });

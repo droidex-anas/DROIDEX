@@ -1,5 +1,4 @@
 import {
-  lazy,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -13,6 +12,7 @@ import BotHost from '../components/bots/BotHost';
 import { BotAvatar } from '../components/bots/BotAvatar';
 import { BOT_CHAT, closeBotChat, openBotChat } from '../components/bots/botChatOpen';
 import { useBotStatus } from '../components/bots/botStatus';
+import type LoadedBotChat from '../components/bots/chat/BotChat';
 import {
   closePanel,
   closeReading,
@@ -24,6 +24,7 @@ import { OpenedFilesHost } from '../components/files/OpenedFilesHost';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { LazyBoundary } from '../components/ui/LazyBoundary';
+import { useBot } from '../features/bot/bot';
 import { ArtifactViewer } from '../features/library/ArtifactViewer';
 import { useOpenedArtifact } from '../features/library/openedArtifact';
 import { readProjects } from '../features/projects/client';
@@ -34,12 +35,9 @@ import { useThemeSync } from '../hooks/useThemeSync';
 import type { MenuBarApi, MenuBarPanelView } from '../lib/desktopContract';
 import { TRANSITION } from '../lib/motion';
 import { botPagePlace, settingsPlace } from '../lib/windowPlaces';
-import { BotMenuBarIcon } from './BotMenuBarIcon';
 import { GrabHandle } from './GrabHandle';
 import { onThemeSavedElsewhere } from './savedTheme';
 import { StoreActionTaker } from './StoreActionTaker';
-
-const BotChat = lazy(() => import('../components/bots/chat/BotChat'));
 
 /** Half-way between the panel's two heights, 340 and 720. */
 const TALL_FROM_PX = 530;
@@ -49,22 +47,56 @@ export function MenuBarPanel({ api }: { api: MenuBarApi }) {
   useRestWhileHidden();
   useMainWindowTheme();
   const takesToApp = useWayToApp(api);
+  const [isHomeRead, setHomeRead] = useState(false);
   return (
     <StoreActionTaker takes={takesToApp}>
-      <BotHost welcome={false} cards={false} />
-      <BotMenuBarIcon panel={api.panel} />
-      <Shell api={api} />
+      <BotHost welcome={false} inPanel onHomeRead={setHomeRead} />
+      <Shell api={api} isHomeRead={isHomeRead} />
     </StoreActionTaker>
   );
 }
 
-function Shell({ api }: { api: MenuBarApi }) {
+function Shell({ api, isHomeRead }: { api: MenuBarApi; isHomeRead: boolean }) {
   const { panel } = api;
   const view = usePanelView(panel);
   const isTall = useIsTall();
   const { loaded, met } = useBotStatus();
-  const { panel: details } = useBotUi();
+  const isVisible = useDocumentVisible();
+  const hasFailed = useBot((state) => state.status === 'error');
   const content = useRef<HTMLDivElement>(null);
+  const ready = useCallback(() => {
+    const show = async () => {
+      // The bot's face only draws once its pictures have loaded.
+      const pictures = content.current?.querySelectorAll('image') ?? [];
+      await Promise.allSettled([...pictures].map((picture) => picture.decode()));
+      // A picture can reach the screen a frame after the page around it.
+      for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+      await panel.ready();
+    };
+    void show();
+  }, [panel]);
+  const isHandover = window.location.hash === '#handover';
+  const needsChat = !isHandover || isVisible || view !== 'hidden';
+  // Not a lazy component: React holds what follows a drawn fallback back for 300 ms.
+  const [BotChat, setBotChat] = useState<typeof LoadedBotChat | null>(null);
+  useEffect(() => {
+    if (!needsChat) return;
+    import('../components/bots/chat/BotChat').then(
+      (chat) => {
+        setBotChat(() => chat.default);
+      },
+      (error: unknown) => {
+        // For the boundary around it, which then offers the app instead.
+        setBotChat(() => () => {
+          throw error;
+        });
+      },
+    );
+  }, [needsChat]);
+  useEffect(() => {
+    if (loaded && !met) ready();
+  }, [loaded, met, ready]);
+  const { panel: details } = useBotUi();
 
   // Its chat first opens when you, or its news, first need it: opening it starts its agent.
   const [wasShown, setWasShown] = useState(false);
@@ -123,9 +155,10 @@ function Shell({ api }: { api: MenuBarApi }) {
       {loaded && !met ? (
         <MeetInApp onOpenApp={openApp} />
       ) : (
-        wasShown && (
+        wasShown &&
+        (isHomeRead || hasFailed) &&
+        BotChat && (
           <LazyBoundary
-            loading={<div className="flex-1" />}
             error={
               <div className="flex min-h-0 flex-1 items-center justify-center px-6">
                 <EmptyState
@@ -140,6 +173,7 @@ function Shell({ api }: { api: MenuBarApi }) {
           >
             <BotChat
               key={peeks}
+              onReady={ready}
               onOpenApp={openApp}
               takesFocus={view === 'open' && !details.open}
             />

@@ -583,7 +583,9 @@ const optionalText = (max: number) => text(max).nullable().optional();
 export const botCommandSchema = z.discriminatedUnion('type', [
   /** Creates the Bot on the first call. */
   z.object({ type: z.literal('bot.open'), ...request }).strict(),
-  z.object({ type: z.literal('bot.snapshot'), ...request }).strict(),
+  z
+    .object({ type: z.literal('bot.snapshot'), ...request, current: z.literal(true).optional() })
+    .strict(),
   z.object({ type: z.literal('bot.home.read'), ...request, before: wireId.optional() }).strict(),
   z
     .object({
