@@ -72,10 +72,17 @@ interface PendingSecret {
   key: string;
   live: InteractionLiveSession;
   controller: AbortController;
-  running: boolean;
+  /**
+   * `open` waits on the user. `answered` came while no call waited, so the chat
+   * is still to be told; `told` has been, and its next call takes the answer.
+   */
+  state: 'open' | 'answered' | 'told' | 'running';
   /** Set once the card is on screen. */
   shown?: SecretCardEvent;
 }
+
+const SECRET_ANSWERED =
+  'The user answered a card that secret_request, secret_run, secret_connect or browser_fill_login opened. Repeat each of those calls that returned waiting, with the same arguments, to get the answer, then go on with the task.';
 
 /** One open secret card, as the tool that opened or took it up holds it. */
 export interface SecretCard {
@@ -317,7 +324,7 @@ export class SessionInteractions {
     for (const [requestId, pending] of [...scope.pendingSecrets]) {
       scope.pendingSecrets.delete(requestId);
       pending.controller.abort(new Error('The turn was stopped before this finished.'));
-      if (announce && !pending.running)
+      if (announce && pending.state === 'open')
         this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
     }
   }
@@ -326,7 +333,7 @@ export class SessionInteractions {
     const live = this.dependencies.getLiveSession(appSessionId);
     if (!live || live.closePromise) throw new Error('This DROIDEX chat is no longer open.');
     const requestId = randomUUID();
-    const pending: PendingSecret = { key, live, controller: new AbortController(), running: false };
+    const pending: PendingSecret = { key, live, controller: new AbortController(), state: 'open' };
     this.scope(live.summary.appSessionId).pendingSecrets.set(requestId, pending);
     return this.secretCard(live.summary.appSessionId, requestId, pending);
   }
@@ -341,12 +348,34 @@ export class SessionInteractions {
     this.dependencies.emit(event);
   }
 
+  /** The user answered a card after the call that opened it stopped waiting. */
+  secretAnswered(requestId: string): void {
+    for (const [appSessionId, scope] of this.scopes) {
+      const pending = scope.pendingSecrets.get(requestId);
+      if (pending?.state !== 'open') continue;
+      pending.state = 'answered';
+      this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
+      // A running turn may still ask again itself; its end tells it otherwise.
+      if (!pending.live.summary.streaming) this.tellAnsweredSecrets(appSessionId);
+    }
+  }
+
+  /** Wakes an idle chat for the answers it has not taken, once for each. */
+  tellAnsweredSecrets(appSessionId: string): void {
+    const answered = [...(this.scopes.get(appSessionId)?.pendingSecrets.values() ?? [])].filter(
+      ({ state }) => state === 'answered',
+    );
+    if (!answered.length) return;
+    for (const pending of answered) pending.state = 'told';
+    this.dependencies.sendAnswer(appSessionId, SECRET_ANSWERED, false, () => undefined);
+  }
+
   /** The open card asking for exactly this, so a repeated call waits on it again. */
   findSecretCard(appSessionId: string, key: string): SecretCard | undefined {
     const live = this.dependencies.getLiveSession(appSessionId);
     const scope = live ? this.scopes.get(live.summary.appSessionId) : undefined;
     for (const [requestId, pending] of scope?.pendingSecrets ?? []) {
-      if (pending.key === key && !pending.running && pending.live === live)
+      if (pending.key === key && pending.state !== 'running' && pending.live === live)
         return this.secretCard(live.summary.appSessionId, requestId, pending);
     }
     return undefined;
@@ -364,15 +393,17 @@ export class SessionInteractions {
       // The card retires once the run starts, so the chat reads as working again;
       // the run stays here until close, so a Stop still aborts it.
       setRunning: () => {
-        if (!isCurrent() || pending.running) return;
-        pending.running = true;
-        this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
+        if (!isCurrent() || pending.state === 'running') return;
+        const wasOpen = pending.state === 'open';
+        pending.state = 'running';
+        if (wasOpen)
+          this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
       },
       close: () => {
         const scope = this.scopes.get(appSessionId);
         if (scope?.pendingSecrets.get(requestId) !== pending) return;
         scope.pendingSecrets.delete(requestId);
-        if (!pending.running)
+        if (pending.state === 'open')
           this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
         if (!this.hasPending(appSessionId)) this.dependencies.onSessionAvailable?.(appSessionId);
       },
@@ -830,7 +861,7 @@ export class SessionInteractions {
       )
     )
       return true;
-    return [...(scope?.pendingSecrets.values() ?? [])].some((pending) => !pending.running);
+    return [...(scope?.pendingSecrets.values() ?? [])].some(({ state }) => state === 'open');
   }
 
   pendingApproval(appSessionId: string, requestId?: string): PermissionRequest | undefined {
@@ -864,15 +895,20 @@ export class SessionInteractions {
         if (!responding) approvals.push(approval.request);
       for (const [requestId, asked] of scope.pendingQuestions)
         questions.push(sessionQuestion(appSessionId, requestId, asked));
-      for (const { shown, running } of scope.pendingSecrets.values())
-        if (shown && !running) secrets.push(shown);
+      for (const { shown, state } of scope.pendingSecrets.values())
+        if (shown && state === 'open') secrets.push(shown);
     }
     return { approvals, questions, secrets };
   }
 
-  /** Any question still open, including one asked while working. */
+  /** Any question or secret card still open, including a question asked while working. */
   hasOpenQuestion(appSessionId: string): boolean {
-    return (this.scopes.get(appSessionId)?.pendingQuestions.size ?? 0) > 0;
+    const scope = this.scopes.get(appSessionId);
+    return (
+      !!scope &&
+      (scope.pendingQuestions.size > 0 ||
+        [...scope.pendingSecrets.values()].some(({ state }) => state === 'open'))
+    );
   }
 
   /**
@@ -886,7 +922,7 @@ export class SessionInteractions {
     const isBots = this.dependencies.getLiveSession(appSessionId)?.summary.botTools !== undefined;
     return (
       [...scope.pendingQuestions.values()].some((asked) => !asked.whileWorking) ||
-      scope.pendingSecrets.size > 0 ||
+      [...scope.pendingSecrets.values()].some(({ state }) => state !== 'told') ||
       [...scope.pendingPermissions.values()].some(
         ({ approval }) => !isBots || approval.confirmationType !== COMPUTER_USE_CONFIRMATION,
       )

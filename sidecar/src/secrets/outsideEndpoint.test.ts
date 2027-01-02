@@ -69,6 +69,7 @@ async function setup(t: test.TestContext) {
       if (sent.kind === 'outside-status') reportListening();
       return Promise.resolve(result as never);
     },
+    onKeptDecision: () => undefined,
     waitForDecision: (_id, _ms, signal) =>
       new Promise((_resolve, reject) => {
         signal.addEventListener('abort', () => reject(signal.reason as Error));
