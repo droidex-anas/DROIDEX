@@ -5,16 +5,28 @@ import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { errMsg } from '../../errors.js';
+import { linkRefusedSchema } from '@droidex/protocol/wire';
+import type { Invitation } from '@droidex/protocol/wire';
 import { createWorkerLinkKeyStore } from '../../linkKeyStore.js';
-import { signIdentity } from '../../../../packages/remote/src/index.js';
+import { claimHandle } from '../../remote/relayConnection.js';
+import { randomNonce, signIdentity } from '../../../../packages/remote/src/index.js';
 import { REMOTE_DESKTOP_METHODS } from '../../../../packages/remote/src/application.js';
-import { dialPc } from '../dialPc.js';
+import { dialPc, IncomingLinks, readHello } from '../dialPc.js';
+import { findPc } from '../linkCode.js';
 import { linkFile } from '../linkFile.js';
-import { LinkStore, type LinkStorage } from '../linkStore.js';
-import { MyPcs, readJoinLink } from '../myPcs.js';
+import { LinkStore, pcAddress, type LinkStorage } from '../linkStore.js';
+import { MyPcs } from '../myPcs.js';
 import type { PcLink } from '../pcLink.js';
 import { UserCheck } from './checkUser.js';
-import { areRunning, ask, cutLines, startCopies, stopCopies } from './copies.js';
+import {
+  areRunning,
+  ask,
+  codeIn,
+  cutLines,
+  startCopies,
+  stopCopies,
+  workerSaid,
+} from './copies.js';
 import { soon, Steps } from './steps.js';
 
 /** Returns whether every step went as it should. */
@@ -84,34 +96,65 @@ async function goThrough(
   );
   steps.report('and neither has made a key', !existsSync(join(folder, 'mac/data/link-key.bin')));
 
-  const workerLink = await works('mac makes a link for a worker', ['mac', 'invite', 'worker']);
-  await works('vm joins with it at once', ['vm', 'serve', workerLink], 'vm is ready for mac');
-  await refused('a second one on the same data stops', ['vm', 'serve'], 'already runs');
-  await refused('the same link does not work twice', ['linux', 'join', workerLink], 'already used');
+  const vmSays = async (what: string, part: string) => {
+    steps.report(what, await soon(() => workerSaid(folder).includes(part)), workerSaid(folder));
+  };
+  const vmCode = codeIn(await works('vm shows a code', ['vm', 'start'], 'Add a PC'));
+  await works('mac finds vm with it', ['mac', 'find', vmCode], 'vm is a worker');
+  await vmSays('vm says who asks', 'mac asks whether to add this PC');
+  await works('mac adds vm', ['mac', 'add'], 'vm is linked as a worker');
+  await vmSays('vm is ready', 'vm is ready for mac');
+  await refused('a second one on the same data stops', ['vm', 'start'], 'already runs');
+  await refused('the same code does not work twice', ['linux', 'find', vmCode], 'No PC shows');
   steps.report(
     'only its user can read vm’s key, which is in no other file',
     keyIsSafe(folder, join(folder, 'vm/data/droidex-worker/key')),
   );
 
-  const computerLink = await works('mac makes a link for a computer', [
-    'mac',
-    'invite',
-    'computer',
-  ]);
-  await works('linux uses it and has to wait', ['linux', 'join', computerLink], 'waits for Allow');
-  await refused('linux can do nothing before Allow', ['linux', 'ping', 'mac'], 'no PC called');
-  await user.beforeAllow();
-  await works('mac allows linux', ['mac', 'allow', 'linux'], 'is linked');
+  let code = codeIn(await works('linux shows a code', ['linux', 'code']));
+  const showsNewCode = (text: string) => !['', code].includes(codeIn(text));
+  const wrongCode = code.slice(0, 8) + (code.endsWith('2') ? '3' : '2');
+  await refused('mac tries a wrong one', ['mac', 'find', wrongCode], 'not right');
+  await refused('which uses the right one up', ['mac', 'find', code], 'No PC shows');
+  await soonSays('and linux shows a new one', ['linux', 'pcs'], showsNewCode);
+
+  code = codeIn((await run('linux', 'pcs')).text);
+  await works('mac finds linux with it', ['mac', 'find', code], 'linux is a computer');
+  await refused(
+    'linux can do nothing before mac adds it',
+    ['linux', 'ping', 'mac'],
+    'no PC called',
+  );
+  await works('mac’s user says no', ['mac', 'drop'], 'not added');
+  await soonSays('so linux shows a new code', ['linux', 'pcs'], showsNewCode);
+  await refused('and mac can’t add it any more', ['mac', 'add'], 'Type the code');
+
+  code = codeIn((await run('linux', 'pcs')).text);
+  const reason = await holdJoin(relayUrl, code, () => user.whileJoining());
+  steps.report('a computer can still refuse linux', reason === 'Not now.', reason);
+  await soonSays('and linux shows a new code again', ['linux', 'pcs'], showsNewCode);
+
+  code = codeIn((await run('linux', 'pcs')).text);
+  await works('mac finds linux', ['mac', 'find', code], 'linux is a computer');
+  await works('mac adds linux', ['mac', 'add'], 'linux is linked as a computer');
   await soonSays('mac lists linux and vm as on', ['mac', 'pcs'], isOn('linux', 'vm'));
   await soonSays('linux lists mac and vm as on', ['linux', 'pcs'], isOn('mac', 'vm'));
 
   await user.whileLinked();
 
+  await refused(
+    'linux, which mac added, shows no code',
+    ['linux', 'code'],
+    'already linked to mac',
+  );
+  code = codeIn(await works('mac shows a code', ['mac', 'code']));
   await works(
-    'inviting on linux warns to add on mac so all see each other',
-    ['linux', 'invite', 'computer'],
+    'adding on linux warns to add on mac so all see each other',
+    ['linux', 'find', code],
     "PCs you added on mac won't see this one. To have them all see each other, add it on mac.",
   );
+  await refused('linux can’t add the computer that added it', ['linux', 'add'], 'mac can’t join');
+  await works('mac stops showing codes', ['mac', 'hide']);
   await refused(
     'linux points to mac when asked to remove a PC from mac’s page',
     ['linux', 'remove', 'vm'],
@@ -122,7 +165,7 @@ async function goThrough(
   await works('linux reaches vm, without mac between them', ['linux', 'ping', 'vm'], 'answered');
   await works('mac reaches linux', ['mac', 'ping', 'linux'], 'answered');
   await works('linux reaches mac', ['linux', 'ping', 'mac'], 'answered');
-  await refusesWorker(steps, folder, relayUrl, readJoinLink(workerLink).id);
+  await refusesWorker(steps, folder, relayUrl);
 
   const project = makeProject(folder);
   const passing = await works(
@@ -164,7 +207,7 @@ async function goThrough(
   await soonSays('mac sees that it is off', ['mac', 'pcs'], (text) =>
     text.includes('vm: worker, off'),
   );
-  await works('started again without a link, vm goes on', ['vm', 'serve'], 'vm is ready for');
+  await works('started again, vm goes on without a code', ['vm', 'start'], 'vm is ready for');
   await soonSays('mac reaches it', ['mac', 'ping', 'vm'], answers);
 
   const copies = (data: string) => globSync(join(folder, data, 'copies/*')).length;
@@ -180,48 +223,53 @@ async function goThrough(
     'mac, now linked only with a worker, deletes its project copies',
     hadCopies && (await soon(() => !existsSync(join(folder, 'mac/data/link/copies')))),
   );
-  const again = await works('mac makes linux a new link', ['mac', 'invite', 'computer']);
-  await works('linux can join again with it', ['linux', 'join', again], 'waits for Allow');
-  await works('mac turns linux away', ['mac', 'remove', 'linux'], 'turned away');
-  await refused('so linux can’t be allowed later', ['mac', 'allow', 'linux'], 'no PC called');
+  code = codeIn(await works('linux can show a code again', ['linux', 'code']));
+  await works('with which mac finds it', ['mac', 'find', code], 'linux is a computer');
+  await works('linux stops showing it', ['linux', 'hide']);
+  await refused('so mac can’t add it any more', ['mac', 'add'], 'was lost');
 
   await works('mac removes vm', ['mac', 'remove', 'vm'], 'is removed');
-  await soonSays('vm says so and ends', ['vm', 'serve'], (text) => text.includes('not linked'));
+  await vmSays('vm says so', 'vm was removed on your computer');
+  await soonSays(
+    'and has ended, and shows a code when it is started again',
+    ['vm', 'start'],
+    (text) => codeIn(text) !== '',
+  );
+  await works('vm is killed again', ['vm', 'kill']);
   await works('vm leaves', ['vm', 'leave'], 'Its key is deleted');
   steps.report(
     'and nothing of its links is left, nor a project copy',
     hadCopies && !existsSync(join(folder, 'vm/data/droidex-worker')),
   );
 
-  const link = await works('mac makes a link for a modified computer', [
-    'mac',
-    'invite',
-    'computer',
-  ]);
-  await tryModified(steps, folder, relayUrl, link);
+  await tryModified(steps, folder, relayUrl);
 }
 type Words = [name: string, command: string, argument?: string];
 
 /** What someone could try who changed DROIDEX on their PC. */
-async function tryModified(
-  steps: Steps,
-  folder: string,
-  relayUrl: string,
-  link: string,
-): Promise<void> {
-  const mac = { id: readJoinLink(link).id, name: 'mac' };
-  const nobody = await LinkStore.open(memory());
-  const stranger = await dialAs(nobody, relayUrl, mac).catch(errMsg);
-  steps.report('a stranger who knows mac’s address is refused', typeof stranger === 'string');
-
+async function tryModified(steps: Steps, folder: string, relayUrl: string): Promise<void> {
   const storage = memory();
   const other = await MyPcs.open({ relayUrl, name: 'other' }, storage);
+  const addOther = async (code: string) => {
+    await ask(folder, 'mac', 'find', code);
+    await ask(folder, 'mac', 'add');
+  };
   try {
-    await other.join(link, () => void ask(folder, 'mac', 'allow', 'other'));
+    await other.showCode({
+      kind: 'computer',
+      onShow: (showing) => {
+        if (showing?.code && !showing.by) void addOther(showing.code);
+      },
+    });
   } finally {
     other.stop();
   }
   const store = await LinkStore.open(storage);
+  const mac = { id: store.state.parent?.id ?? '', name: 'mac' };
+  const nobody = await LinkStore.open(memory());
+  const stranger = await dialAs(nobody, relayUrl, mac).catch(errMsg);
+  steps.report('a stranger who knows mac’s address is refused', typeof stranger === 'string');
+
   const first = await dialAs(store, relayUrl, mac);
   const call = {
     id: crypto.randomUUID(),
@@ -261,9 +309,38 @@ async function tryModified(
   steps.report('removing it closes its open link', await soon(() => second.closed));
   const back = await dialAs(store, relayUrl, mac).catch(errMsg);
   steps.report(
-    'it can’t come back without a new link',
+    'it can’t come back without a new code',
     typeof back === 'string' && back.includes('not on the list'),
   );
+}
+
+/** Lets the PC that shows `code` join a computer that only answers after `during`, with a no. */
+async function holdJoin(
+  relayUrl: string,
+  code: string,
+  during: () => Promise<void>,
+): Promise<string> {
+  const { identity } = await LinkStore.open(memory());
+  const address = pcAddress(identity.id);
+  const { signal } = new AbortController();
+  await claimHandle(relayUrl, address, identity);
+  const computer = new IncomingLinks({
+    relayUrl,
+    address,
+    identity,
+    signal,
+    prove: readHello,
+    admit: async (_caller, pipe) => {
+      await during();
+      await pipe.closeWith({ type: 'refused', reason: 'Not now.' });
+    },
+  });
+  await computer.goOnline();
+  const { pipe } = await findPc(code, { relayUrl, name: 'other', signal });
+  pipe.send({ id: identity.id, secret: randomNonce() } satisfies Invitation);
+  const { reason } = linkRefusedSchema.parse(await pipe.next());
+  computer.relay.stop();
+  return reason;
 }
 
 /** A project with one saved and one unsaved file. */
@@ -298,18 +375,13 @@ function keyIsSafe(folder: string, keyFile: string): boolean {
 }
 
 /** Dials mac with vm's own key, as a worker could whose DROIDEX was changed. */
-async function refusesWorker(
-  steps: Steps,
-  folder: string,
-  relayUrl: string,
-  macId: string,
-): Promise<void> {
+async function refusesWorker(steps: Steps, folder: string, relayUrl: string): Promise<void> {
   const data = join(folder, 'vm/data/droidex-worker');
   const vm = await LinkStore.open({
     ...createWorkerLinkKeyStore(join(data, 'key')),
     ...linkFile(join(data, 'list.json')),
   });
-  const link = await dialAs(vm, relayUrl, { id: macId, name: 'mac' });
+  const link = await dialAs(vm, relayUrl, { id: vm.state.parent?.id ?? '', name: 'mac' });
   for (const method of ['ping', 'run.start']) {
     const call = { id: crypto.randomUUID(), method, input: null, startId: link.startId, age: 0 };
     const answer = await link.call(call).catch(errMsg);

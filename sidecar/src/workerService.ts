@@ -65,7 +65,7 @@ function systemd(): WorkerService {
   return {
     isOn: () => existsSync(file),
     async enable(workerFile) {
-      const command = [nodePath(), workerFile, 'serve']
+      const command = [nodePath(), workerFile]
         .map((part) => quoted(part).replaceAll('$', '$$$$'))
         .join(' ');
       // `mixed` lets the worker end its commands itself and save how they ended.
@@ -133,7 +133,7 @@ function launchAgent(): WorkerService {
 <dict>
   <key>Label</key>${string(label)}
   <key>ProgramArguments</key>
-  <array>${[nodePath(), workerFile, 'serve'].map(string).join('')}</array>
+  <array>${[nodePath(), workerFile].map(string).join('')}</array>
   <key>EnvironmentVariables</key>
   <dict>${environment()
     .map(([key, value]) => `<key>${key}</key>${string(value)}`)

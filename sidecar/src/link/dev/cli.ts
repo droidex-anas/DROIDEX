@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { check } from './check.js';
-import { areRunning, ask, startCopies, stopCopies } from './copies.js';
+import { areRunning, ask, codeIn, startCopies, stopCopies } from './copies.js';
 
 // Each checkout has its own copies.
 const checkout = createHash('sha256')
@@ -16,14 +16,16 @@ const HELP = `Two engines, mac and linux, and the built worker, vm, on this mach
 Each has its own data and home folder. None touches your own DROIDEX.
 
   npm run link -- up                       start and link them
-  npm run link -- mac invite worker        make a link for a worker, or for a computer
-  npm run link -- vm serve <link>          start the worker with it, or again without it
-  npm run link -- linux join <link>        join with a link for a computer
-  npm run link -- mac allow linux          let a computer in that waits
+  npm run link -- vm start                 start the worker, which shows a code unless it is linked
+  npm run link -- linux code               show a code on a computer
+  npm run link -- linux hide               stop showing it
+  npm run link -- mac find <code>          find the PC that shows the code
+  npm run link -- mac add                  add the PC that was found
+  npm run link -- mac drop                 don't add it
   npm run link -- mac pcs                  show the list, and who was on when last asked
   npm run link -- mac ping vm              ask another PC for an answer
   npm run link -- mac control linux off    stop linux from controlling mac, or on
-  npm run link -- mac remove linux         remove a PC, or turn a waiting one away
+  npm run link -- mac remove linux         remove a PC
   npm run link -- mac run vm <folder> <command>   run a command there, as run_on does in a chat
   npm run link -- mac chat claude <folder> <message>   start a chat (or codex, droid)
   npm run link -- mac ids                  show its user ID and PC ID
@@ -38,15 +40,19 @@ Start with DELAY_MS=20 to hold every message 20 ms on its way in and out of the 
 
 /** Links them as a user would, and shows each step. */
 async function linkCopies(): Promise<void> {
-  const step = async (name: string, command: string, argument: string) => {
+  const step = async (name: string, command: string, argument = '') => {
     const { ok, text } = await ask(folder, name, command, argument);
     if (!ok) throw new Error(text);
     console.log(`${name} ${command}: ${text}`);
     return text;
   };
-  await step('linux', 'join', await step('mac', 'invite', 'computer'));
-  await step('mac', 'allow', 'linux');
-  await step('vm', 'serve', await step('mac', 'invite', 'worker'));
+  for (const [name, command] of [
+    ['linux', 'code'],
+    ['vm', 'start'],
+  ] as const) {
+    await step('mac', 'find', codeIn(await step(name, command)));
+    await step('mac', 'add');
+  }
   await step('mac', 'ping', 'linux');
   await step('mac', 'ping', 'vm');
   console.log('Stop and delete them with: npm run link -- down');

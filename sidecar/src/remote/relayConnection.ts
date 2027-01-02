@@ -30,6 +30,9 @@ async function relayPost(url: string, body?: unknown): Promise<Response> {
   return response;
 }
 
+/** Someone else has the handle. */
+export class HandleTaken extends Error {}
+
 /** Registers `identity` as the owner of `handle`. The relay refuses a handle another key owns. */
 export async function claimHandle(
   origin: string,
@@ -48,7 +51,7 @@ export async function claimHandle(
     challenge: value.challenge,
     signature,
   });
-  if (!result.ok) throw new Error(`@${handle} is taken. Try another.`);
+  if (!result.ok) throw new HandleTaken(`@${handle} is taken. Try another.`);
 }
 
 // The relay answers a raw 'ping' itself. One still unanswered at the next means
@@ -68,7 +71,13 @@ export class RelayConnection {
   /** Whether this is an older relay, which numbers the frames it forwards. */
   countsFrames = false;
   constructor(
-    private readonly credentials: () => { origin: string; handle: string; identity: Identity },
+    private readonly credentials: () => {
+      origin: string;
+      handle: string;
+      identity: Identity;
+      /** Called when someone is there already, and it stops instead of taking their place. */
+      onTaken?: () => void;
+    },
     private readonly handlers: {
       status: (status: 'connecting' | 'connected' | 'error', error?: string) => void;
       open: (peerId: string, isCurrent: () => boolean) => Promise<void>;
@@ -113,7 +122,7 @@ export class RelayConnection {
     const generation = ++this.generation;
     this.handlers.status('connecting');
     try {
-      const { origin, handle, identity } = this.credentials();
+      const { origin, handle, identity, onTaken } = this.credentials();
       if (!this.running || generation !== this.generation) return;
       const url = new URL(origin);
       url.pathname = `/v1/handles/${handle}/socket`;
@@ -143,6 +152,11 @@ export class RelayConnection {
             const value: unknown = JSON.parse(text);
             if (!isRecord(value)) throw new Error('Invalid relay frame');
             if (value.type === 'relay-ready') this.countsFrames = false;
+            if (value.type === 'relay-ready' && value.laptopOnline === true && onTaken) {
+              this.stop();
+              onTaken();
+              return;
+            }
             if (value.type === 'forward' && typeof value.deliveryId === 'number') {
               this.countsFrames = true;
               socket.send(JSON.stringify({ type: 'received', deliveryId: value.deliveryId }));

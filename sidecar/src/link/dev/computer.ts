@@ -7,7 +7,6 @@ import { createServer } from 'node:http';
 import Module, { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { pcKindSchema } from '@droidex/protocol/wire';
 import type { YourPcs, YourPcsAnswers, YourPcsReply, YourPcsRequest } from '@droidex/protocol/wire';
 import { errMsg } from '../../errors.js';
 import { chat } from './chat.js';
@@ -77,24 +76,25 @@ const run = (command: string) => `npm run link -- ${command}`;
 
 const commands: Partial<Record<string, (argument: string) => Promise<string>>> = {
   pcs: async () => describe(await stateNow()),
-  invite: async (kind) => {
-    const parsed = pcKindSchema.safeParse(kind);
-    if (!parsed.success)
-      throw new Error(`Say which kind: ${run(`${name} invite worker`)} or computer.`);
-    const { link, note } = await ask({ type: 'invite', kind: parsed.data });
-    return note ? `${link}\n${note}` : link;
+  code: showCode,
+  hide: async () => {
+    await ask({ type: 'hideCode' });
+    return `${name} shows no code any more.`;
   },
-  join: joinWith,
-  allow: async (target) => {
-    const { untold } = await ask({ type: 'allow', id: await find(target, 'waiting') });
-    return `${target} is linked and can control ${name}.${learnLater(untold)}`;
+  find: async (code) => {
+    const { name: found, kind, note } = await ask({ type: 'find', code });
+    return `${found} is a ${kind}. To add it: ${run(`${name} add`)}${note ? `\n${note}` : ''}`;
+  },
+  add: async () => {
+    const { name: added, kind, untold } = await ask({ type: 'add' });
+    return `${added} is linked as a ${kind}.${learnLater(untold)}`;
+  },
+  drop: async () => {
+    await ask({ type: 'dropFound' });
+    return 'It was not added, and shows a new code.';
   },
   remove: async (target) => {
-    const { waiting } = await stateNow();
-    const isWaiting = waiting.some((pc) => pc.name === target);
-    const id = await find(target, isWaiting ? 'waiting' : 'pcs');
-    const { untold, linkedThere } = await ask({ type: 'remove', id });
-    if (isWaiting) return `${target} was turned away.`;
+    const { untold, linkedThere } = await ask({ type: 'remove', id: await find(target) });
     const gone =
       linkedThere.length > 0
         ? ` Gone with it, but still linked there: ${linkedThere.join(', ')}.`
@@ -107,11 +107,11 @@ const commands: Partial<Record<string, (argument: string) => Promise<string>>> =
     const [, target = '', value] = /^(.*) (on|off)$/.exec(words) ?? [];
     if (!value) throw new Error(`Say on or off: ${run(`${name} control linux off`)}`);
     const allowed = value === 'on';
-    await ask({ type: 'control', id: await find(target, 'pcs'), allowed });
+    await ask({ type: 'control', id: await find(target), allowed });
     return `${target} ${allowed ? 'can control' : 'can no longer control'} ${name}.`;
   },
   ping: async (target) => {
-    const { ms } = await ask({ type: 'ping', id: await find(target, 'pcs') });
+    const { ms } = await ask({ type: 'ping', id: await find(target) });
     return `${target} answered in ${String(ms)} ms.`;
   },
   ...counting.commands,
@@ -144,13 +144,12 @@ async function runOn(words: string): Promise<string> {
 }
 const ranSchema = z.object({ ok: z.boolean(), text: z.string() });
 
-async function find(target: string, where: 'pcs' | 'waiting'): Promise<string> {
-  const listed = (await stateNow())[where];
-  const found = listed.find((pc) => pc.name === target);
+async function find(target: string): Promise<string> {
+  const { pcs } = await stateNow();
+  const found = pcs.find((pc) => pc.name === target);
   if (found) return found.id;
-  const names = listed.map((pc) => pc.name).join(', ') || 'nobody';
-  const place = where === 'pcs' ? `on ${name}’s list` : `waiting for Allow on ${name}`;
-  throw new Error(`There is no PC called “${target}” ${place}. There is: ${names}.`);
+  const names = pcs.map((pc) => pc.name).join(', ') || 'nobody';
+  throw new Error(`There is no PC called “${target}” on ${name}’s list. There is: ${names}.`);
 }
 
 function learnLater(untold: string[]): string {
@@ -163,29 +162,26 @@ function describe(state: YourPcs): string {
     const isOn = pc.isOn === null ? 'not asked yet' : known;
     return `${pc.name}: ${pc.kind}, ${isOn}, ${pc.canControl ? 'can control' : 'can’t control'} ${name}`;
   });
-  for (const pc of state.waiting)
-    lines.push(`${pc.name}: wants to join. To let it in: ${run(`${name} allow ${pc.name}`)}`);
   if (lines.length === 0) lines.push('No other PC is linked yet.');
-  if (state.joining === 'waiting') lines.push(`${name} waits for Allow on the other computer.`);
-  if (state.isRemoved) lines.push(`${name} was removed. It needs a new link.`);
+  const { code, by } = state.showing ?? {};
+  if (code) lines.push(`${name} shows ${code}.${by ? ` ${by} asks whether to add it.` : ''}`);
+  if (state.isRemoved) lines.push(`${name} was removed. It needs a new code.`);
   if (state.problem) lines.push(state.problem);
   return [`${name}: this ${state.kind}`, ...lines].join('\n');
 }
 
-/** Returns as soon as this PC has joined or waits for Allow. */
-async function joinWith(link: string): Promise<string> {
-  const waiting = new Promise<string>((resolve) => {
-    const look = (state: YourPcs) => {
-      if (state.joining !== 'waiting') return;
+/** Returns the first code. This PC goes on showing codes until it is added. */
+async function showCode(): Promise<string> {
+  const shown = new Promise<string>((resolve) => {
+    const look = ({ showing }: YourPcs) => {
+      if (!showing?.code) return;
       pushes.off('state', look);
-      resolve(`${name} waits for Allow. To let it in: ${run(`mac allow ${name}`)}`);
+      resolve(showing.code);
     };
     pushes.on('state', look);
   });
-  const joined = ask({ type: 'join', link }).then(
-    (other) => `${name} is linked with ${other.name} as a ${other.kind}.`,
-  );
-  return Promise.race([joined, waiting]);
+  const ended = ask({ type: 'showCode' }).then(() => `${name} shows no code any more.`);
+  return Promise.race([shown, ended]);
 }
 
 const server = createServer((request, response) => {

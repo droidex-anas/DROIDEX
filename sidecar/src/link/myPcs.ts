@@ -3,18 +3,27 @@ import * as wire from '@droidex/protocol/wire';
 import { randomNonce, signIdentity } from '../../../packages/remote/src/index.js';
 import { errMsg } from '../errors.js';
 import type { RunHost } from '../runs/runHost.js';
-import { dialPc, IncomingLinks, Refused, Unreachable, type ProvenCaller } from './dialPc.js';
+import { claimHandle } from '../remote/relayConnection.js';
+import {
+  dialPc,
+  IncomingLinks,
+  readHello,
+  Refused,
+  Unreachable,
+  type ProvenCaller,
+} from './dialPc.js';
 import * as calls from './linkCalls.js';
+import { findPc, showCodes, type FoundPc, type OtherPc, type Showing } from './linkCode.js';
 import type { LinkedUser } from './linkedUser.js';
-import { LinkStore, type LinkStorage } from './linkStore.js';
-import { linkBudget, PipeClosed, type PcLink } from './pcLink.js';
+import { LinkStore, pcAddress, type LinkStorage } from './linkStore.js';
+import { PipeClosed, type PcLink } from './pcLink.js';
 import { PcList } from './pcList.js';
 
 const COME_BACK_MS = 60_000;
 const HELD_MS = 5_000;
 const RETRY_MS = 500;
 const TELL_MS = 10_000;
-const JOIN_MS = 10 * 60_000;
+const ADD_MS = 90_000;
 const ASK_FIRST_MS = 500;
 const ASK_OFF_MS = 60_000;
 const ASK_MAX_MS = 10 * 60_000;
@@ -26,21 +35,23 @@ const refusal = (reason: string, notListed = false): wire.LinkRefused => ({
   ...(notListed ? { notListed: true } : {}),
 });
 
-export function readJoinLink(text: string): { id: string; secret: string } {
-  const [prefix, id, secret, ...rest] = text.trim().split('.');
-  if (
-    prefix !== 'droidex' ||
-    !wire.pcIdSchema.safeParse(id).success ||
-    !wire.joinSecretSchema.safeParse(secret).success ||
-    rest.length > 0
-  )
-    throw new Error('This is not a join link. Copy the whole link from your computer.');
-  return { id, secret };
+interface LetIn {
+  id: string;
+  /** Settles once it is on the saved list. */
+  saved: Promise<void>;
 }
-interface Asking {
-  pc: Pick<wire.LinkHello, 'key' | 'name'>;
-  allowed: Promise<boolean>;
-  decide: (allowed: boolean | Promise<boolean>) => void;
+/** A PC that the user has said yes to. */
+interface Invited {
+  name: string;
+  kind: wire.PcKind;
+  onLetIn: (pc: LetIn) => void;
+}
+interface ShowCodeOptions {
+  kind: wire.PcKind;
+  /** Null when no code is shown any more. */
+  onShow: (showing: Showing | null) => void;
+  /** Runs what links this PC, once the user has said yes. */
+  whileJoining?: (join: () => Promise<OtherPc>) => Promise<OtherPc>;
 }
 
 interface Options {
@@ -49,18 +60,21 @@ interface Options {
   /** What this PC does when another one asks it to run something. */
   runs?: RunHost;
   user?: Pick<LinkedUser, 'sync'>;
-  /** The list, who waits for Allow or an open link changed. */
+  /** The list or an open link changed. */
   onChange?: () => void;
 }
 
 export class MyPcs {
   readonly list: PcList;
   private readonly desk: calls.CallDesk;
-  private readonly incoming: IncomingLinks;
+  private readonly incoming: IncomingLinks<ProvenCaller>;
   private readonly links = new Set<PcLink>();
   private readonly dialling = new Map<string, Promise<PcLink>>();
-  private readonly joinSecrets = new Map<string, { kind: wire.PcKind; until: number }>();
-  private readonly asking = new Map<string, Asking>();
+  /** By the secret each of them joins with. */
+  private readonly invited = new Map<string, Invited>();
+  private showing = new AbortController();
+  private finding = new AbortController();
+  private found?: FoundPc;
   private readonly stopping = new AbortController();
   private readonly pageReads = new Map<string, Promise<void>>();
   private readonly askTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -92,11 +106,14 @@ export class MyPcs {
         this.releaseInitialGate = resolve;
       });
     }
-    this.incoming = new IncomingLinks(store, {
+    const { identity } = store;
+    this.incoming = new IncomingLinks({
       relayUrl,
-      budget: linkBudget(),
+      address: pcAddress(identity.id),
+      identity,
       signal: this.stopping.signal,
-      admit: (caller) => this.admit(caller),
+      prove: readHello,
+      admit: this.admit.bind(this),
       onConnected: this.onConnected.bind(this),
     });
   }
@@ -115,9 +132,6 @@ export class MyPcs {
   get isRemoved(): boolean {
     return this.list.isRemoved;
   }
-  get waiting(): { id: string; name: string }[] {
-    return [...this.asking].map(([id, { pc }]) => ({ id, name: pc.name }));
-  }
   hasLink(pcId: string): boolean {
     return this.linksFor(pcId).length > 0;
   }
@@ -129,64 +143,127 @@ export class MyPcs {
     for (const link of this.links) link.close();
     this.links.clear();
   }
-  async invite(kind: wire.PcKind): Promise<{ link: string; note: string | null }> {
+  /**
+   * Shows codes until the user has added this PC on a computer, and returns that computer. Null
+   * after `hideCode`, or when codes are shown again.
+   */
+  async showCode({ kind, onShow, whileJoining = (join) => join() }: ShowCodeOptions) {
+    this.checkMayJoin();
+    this.hideCode();
+    const showing = (this.showing = new AbortController());
+    const show = (now: Showing | null) => {
+      if (this.showing === showing) onShow(now);
+    };
+    return showCodes({
+      relayUrl: this.relayUrl,
+      name: this.name,
+      kind,
+      signal: AbortSignal.any([showing.signal, this.stopping.signal]),
+      onShow: show,
+      join: (invitation) => whileJoining(() => this.join(invitation, kind)),
+    }).finally(() => {
+      show(null);
+    });
+  }
+  hideCode(): void {
+    this.showing.abort();
+  }
+  /** Finds the PC that shows this code. It learns the name of this one, and waits for `add`. */
+  async find(code: string): Promise<OtherPc & { note: string | null }> {
     if (this.kind !== 'computer')
-      throw new Error(`${this.name} is a worker. Make the link on a computer.`);
-    await this.incoming.goOnline();
-    for (const [old, { until }] of this.joinSecrets)
-      if (until <= Date.now()) this.joinSecrets.delete(old);
-    const secret = randomNonce();
-    this.joinSecrets.set(secret, { kind, until: Date.now() + JOIN_MS });
+      throw new Error(`${this.name} is a worker. Type the code on a computer.`);
+    this.dropFound();
+    this.finding = new AbortController();
+    const signal = AbortSignal.any([this.finding.signal, this.stopping.signal]);
+    const found = await findPc(code, { relayUrl: this.relayUrl, name: this.name, signal });
+    this.found = found;
     const { parent } = this.list;
     const note = parent
       ? `PCs you added on ${parent.name} won't see this one. To have them all see each other, add it on ${parent.name}.`
       : null;
-    return { link: `droidex.${this.store.identity.id}.${secret}`, note };
+    return { name: found.name, kind: found.kind, note };
   }
-  async join(joinLink: string, onWaiting?: () => void) {
-    const { id, secret } = readJoinLink(joinLink);
-    if (id === this.store.identity.id)
-      throw new Error('This link was made on this PC. Use it on the one you want to add.');
-    if (this.list.parent)
-      throw new Error(
-        `${this.name} is already linked to ${this.list.parent.name}. Remove it or leave first.`,
-      );
-    if (this.list.isChild(id)) throw new Error('This PC can’t join one of its own linked PCs.');
+  dropFound(): void {
+    this.finding.abort();
+    this.found = undefined;
+  }
+  /** Adds the PC that was found, and tells the others. */
+  async add(): Promise<OtherPc & { id: string; untold: string[] }> {
+    const { found } = this;
+    if (!found) throw new Error('Type the code of the new PC first.');
+    this.found = undefined;
+    // So `dropFound` and the next `find` leave this one alone.
+    this.finding = new AbortController();
+    const { name, kind, pipe } = found;
+    const secret = randomNonce();
+    const deadline = setTimeout(pipe.close.bind(pipe), ADD_MS);
+    try {
+      await this.goOnline();
+      const letIn = new Promise<LetIn>((resolve) => {
+        this.invited.set(secret, { name, kind, onLetIn: resolve });
+      });
+      pipe.send({ id: this.store.identity.id, secret } satisfies wire.Invitation);
+      // Once it is let in, this line may drop.
+      const { id, saved } = await Promise.race([letIn, this.readRefusal(found)]);
+      await saved;
+      const untold = await this.tellOwn(id);
+      return { id, name: this.list.get(id)?.name ?? name, kind, untold };
+    } finally {
+      clearTimeout(deadline);
+      this.invited.delete(secret);
+      pipe.close();
+    }
+  }
+  private async readRefusal({ name, pipe }: FoundPc): Promise<never> {
+    const said = await pipe.next().catch(() => {
+      throw new Error(`The line to ${name} was lost. Type the code it shows now.`);
+    });
+    throw new Error(wire.linkRefusedSchema.parse(said).reason);
+  }
+  private async goOnline(): Promise<void> {
+    const { identity, state } = this.store;
+    if (!state.claimed) {
+      await claimHandle(this.relayUrl, pcAddress(identity.id), identity);
+      await this.store.change((draft) => {
+        if (!this.stopping.signal.aborted) draft.claimed = true;
+      });
+    }
     await this.incoming.goOnline();
+  }
+  private checkMayJoin(): void {
+    const { parent } = this.list;
+    if (parent)
+      throw new Error(
+        `${this.name} is already linked to ${parent.name}. Remove ${parent.name} first.`,
+      );
+  }
+  /** What it throws is read on the computer that adds this PC. */
+  private async join({ id, secret }: wire.Invitation, shownAs: wire.PcKind): Promise<OtherPc> {
+    if (id === this.store.identity.id)
+      throw new Error('This PC shows that code itself. Type it on the other one.');
+    this.checkMayJoin();
+    if (this.list.isChild(id))
+      throw new Error(`${this.name} can’t join a computer that it added itself.`);
+    await this.goOnline();
     const { pipe, key, welcome } = await this.comeBack(
-      () => this.dial({ id, name: 'The other computer' }, secret, onWaiting),
-      'The other computer can’t be reached any more. Make a new link there and try again.',
+      () => this.dial({ id, name: 'The other computer' }, secret),
+      `${this.name} lost the line while it was added. Type the code it shows now.`,
     );
     const { name, kind, startId } = welcome;
     try {
+      if (kind !== shownAs) throw new Error(`${this.name} is already linked as a ${kind}.`);
       await this.list.joinAs(kind, { key, name });
     } catch (error) {
       pipe.close();
       throw error;
     }
+    // Another code may be shown since the user said yes.
+    this.hideCode();
     this.openLink(id, startId, pipe);
     if (this.kind === 'computer') void this.tellOwn(id);
     return { name, kind };
   }
-  async allow(id: string): Promise<string[]> {
-    const asking = this.asking.get(id);
-    if (!asking) throw new Error('This computer is no longer waiting. Make a new link for it.');
-    const added = this.list.add({ ...asking.pc, kind: 'computer' });
-    asking.decide(
-      added.then(
-        () => true,
-        () => false,
-      ),
-    );
-    await added;
-    return this.tellOwn(id);
-  }
   async remove(id: string): Promise<{ untold: string[]; linkedThere: string[] }> {
-    const asking = this.asking.get(id);
-    if (asking) {
-      asking.decide(false);
-      return { untold: [], linkedThere: [] };
-    }
     const child = this.list.isChild(id) ? this.list.get(id) : undefined;
     const linkedThere = await this.list.remove(id);
     const goodbye = refusal('This PC is no longer on the list.', true);
@@ -259,23 +336,17 @@ export class MyPcs {
       pauseMs *= 2;
     }
   }
-  private async admit({ id, hello, pipe, letThrough }: ProvenCaller): Promise<void> {
-    const send = (greeting: wire.LinkGreeting) => {
-      letThrough();
-      pipe.send(greeting);
-    };
-    let addedWorker = false;
+  private async admit({ id, hello }: ProvenCaller, pipe: PcLink, letThrough: () => void) {
     try {
       if (hello.join) {
-        addedWorker = await this.admitJoin(id, hello, send);
+        await this.admitJoin(id, hello.join, hello.key);
       } else {
         if (!this.list.isOwn(id)) await this.pagesReady;
         if (!this.list.get(id))
-          throw new Refused('This PC is not on the list. Join with a new link.', true);
+          throw new Refused('This PC is not on the list. Add it again with a new code.', true);
       }
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      this.onChange();
       await pipe.closeWith(refusal(error.message, error.notListed));
       return;
     }
@@ -284,63 +355,39 @@ export class MyPcs {
       pipe.close();
       return;
     }
-    send({ type: 'welcome', name: this.name, kind: pc.kind, startId: this.desk.startId });
+    letThrough();
+    const { name, desk } = this;
+    const welcome: wire.LinkGreeting = {
+      type: 'welcome',
+      name,
+      kind: pc.kind,
+      startId: desk.startId,
+    };
+    pipe.send(welcome);
     this.openLink(id, hello.startId, pipe);
-    if (addedWorker) void this.tellOwn(id);
   }
-  private async admitJoin(
-    id: string,
-    hello: wire.LinkHello,
-    send: (greeting: wire.LinkGreeting) => void,
-  ): Promise<boolean> {
+  /** Lets a PC in that the user has just said yes to, or that is on the list already. */
+  private async admitJoin(id: string, secret: string, key: wire.PcKey): Promise<void> {
+    const invited = this.invited.get(secret);
     if (this.list.isParent(id))
       throw new Refused('This computer is already the parent of this PC.');
-    if (this.list.isChild(id)) {
-      const link = hello.join ? this.joinSecrets.get(hello.join) : undefined;
-      if (hello.join) this.joinSecrets.delete(hello.join);
-      const existing = this.list.get(id);
-      if (link && existing && link.kind !== existing.kind)
-        throw new Refused(
-          `This PC is already linked on ${this.name} as a ${existing.kind}. On ${this.name}, remove it first, then make a new link.`,
-        );
-      return false;
+    const existing = this.list.isChild(id) ? this.list.get(id) : undefined;
+    if (!invited) {
+      if (existing) return;
+      throw new Refused('This code was already used. Type a new one.');
     }
-    const asking = await this.checkJoin(id, hello);
-    if (!asking) return true;
-    send({ type: 'waiting' });
-    this.onChange();
-    if (!(await asking.allowed)) throw new Refused('This computer did not allow the join request.');
-    return false;
-  }
-  private async checkJoin(id: string, { join, key, name }: wire.LinkHello): Promise<Asking | null> {
-    const link = join ? this.joinSecrets.get(join) : undefined;
-    if (join) this.joinSecrets.delete(join);
-    const existing = this.asking.get(id);
-    if (!link || link.until <= Date.now()) {
-      if (existing) return existing;
-      throw new Refused('This link was already used or is older than ten minutes. Make a new one.');
-    }
-    existing?.decide(false);
-    if (link.kind === 'worker') {
-      try {
-        await this.list.add({ key, name, kind: 'worker' });
-      } catch (error) {
-        throw new Refused(error instanceof Error ? error.message : 'This PC could not join.');
-      }
-      return null;
-    }
-    let decide: Asking['decide'] = () => undefined;
-    const allowed = new Promise<boolean>((resolve) => {
-      decide = (answer) => {
-        clearTimeout(timer);
-        this.asking.delete(id);
-        resolve(answer);
-      };
-      const timer = setTimeout(decide, JOIN_MS, false).unref();
+    const { name, kind, onLetIn } = invited;
+    if (existing && existing.kind !== kind)
+      throw new Refused(
+        `${existing.name} is already linked as a ${existing.kind}. Remove it on ${this.name} first, then add it again.`,
+      );
+    // Not before this, since a PC whose line drops before it hears a no asks again.
+    this.invited.delete(secret);
+    const saved = this.list.add({ key, name, kind }).catch((error: unknown) => {
+      throw new Refused(errMsg(error));
     });
-    const asking = { pc: { key, name }, allowed, decide };
-    this.asking.set(id, asking);
-    return asking;
+    onLetIn({ id, saved });
+    await saved;
   }
   private linkTo(pcId: string, ask = true): Promise<PcLink> {
     const open = this.linksFor(pcId).at(-1);
@@ -521,7 +568,7 @@ export class MyPcs {
       this.runsEnded = Promise.all([this.runsEnded, ended]);
     }
   }
-  private dial(to: { id: string; name: string }, join?: string, onWaiting?: () => void) {
+  private dial(to: { id: string; name: string }, join?: string) {
     const { privateKey, publicKey: key } = this.store.identity;
     const hello = async (proof: string): Promise<wire.LinkHello> => ({
       type: 'hello',
@@ -532,6 +579,6 @@ export class MyPcs {
       join,
     });
     const { relayUrl, stopping } = this;
-    return dialPc({ relayUrl, to, signal: stopping.signal, hello, onWaiting });
+    return dialPc({ relayUrl, to, signal: stopping.signal, hello });
   }
 }

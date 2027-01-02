@@ -4,7 +4,7 @@ export const pcKindSchema = z.enum(['computer', 'worker']);
 export type PcKind = z.infer<typeof pcKindSchema>;
 export const pcIdSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const joinSecretSchema = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
-const sig = z.string().regex(/^[A-Za-z0-9_-]{86}$/);
+const base64Of64Bytes = z.string().regex(/^[A-Za-z0-9_-]{86}$/);
 // Strict so a private key can never pass as a public one.
 export const pcKeySchema = z
   .object({ kty: z.literal('EC'), crv: z.literal('P-256'), x: pcIdSchema, y: pcIdSchema })
@@ -43,29 +43,35 @@ export const linkHelloSchema = z.object({
   type: z.literal('hello'),
   key: pcKeySchema,
   name: pcNameSchema,
-  signature: sig,
+  signature: base64Of64Bytes,
   startId: uuid,
   join: joinSecretSchema.optional(),
 });
 export type LinkHello = z.infer<typeof linkHelloSchema>;
-const refusedSchema = z.object({
+export const linkRefusedSchema = z.object({
   type: z.literal('refused'),
   reason: remoteText(500),
   notListed: z.boolean().optional(),
 });
-export type LinkRefused = z.infer<typeof refusedSchema>;
+export type LinkRefused = z.infer<typeof linkRefusedSchema>;
 const welcomeSchema = z.object({
   type: z.literal('welcome'),
   name: pcNameSchema,
   kind: pcKindSchema,
   startId: uuid,
 });
-export const linkGreetingSchema = z.discriminatedUnion('type', [
-  welcomeSchema,
-  z.object({ type: z.literal('waiting') }),
-  refusedSchema,
-]);
+export const linkGreetingSchema = z.discriminatedUnion('type', [welcomeSchema, linkRefusedSchema]);
 export type LinkGreeting = z.infer<typeof linkGreetingSchema>;
+
+// Between a PC that shows a code and the computer it was typed on, in this order. Both send
+// their share and proof, and the computer's come first.
+export const codeShareSchema = z.object({ share: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
+export const codeProofSchema = z.object({ proof: base64Of64Bytes });
+export const codeShownBySchema = codeProofSchema.extend({ name: pcNameSchema, kind: pcKindSchema });
+export const codeTypedBySchema = z.object({ name: pcNameSchema });
+/** Lets the new PC join that computer, once. */
+export const invitationSchema = z.object({ id: pcIdSchema, secret: joinSecretSchema });
+export type Invitation = z.infer<typeof invitationSchema>;
 
 const callSchema = z.object({
   type: z.literal('call'),
@@ -87,4 +93,4 @@ const answerSchema = z.discriminatedUnion('ok', [
   }),
 ]);
 export type LinkAnswer = z.infer<typeof answerSchema>;
-export const linkMessageSchema = z.union([callSchema, answerSchema, refusedSchema]);
+export const linkMessageSchema = z.union([callSchema, answerSchema, linkRefusedSchema]);

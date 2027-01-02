@@ -174,9 +174,9 @@ export class PcList {
   async joinAs(kind: PcKind, inviter: Pick<PagePc, 'key' | 'name'>): Promise<void> {
     const id = await fingerprint(inviter.key);
     await this.edit((draft) => {
-      if (draft.parent) throw new Error('This PC already has a parent. Remove it or leave first.');
+      if (draft.parent) throw new Error('This PC already has a parent.');
       if (id === draft.ownId)
-        throw new Error('This link was made on this PC. Use it on the one you want to add.');
+        throw new Error('This PC shows that code itself. Type it on the other one.');
       if (draft.children.some((c) => c.id === id))
         throw new Error('This PC can’t join one of its own linked PCs.');
       if (kind === 'worker' && draft.children.length > 0)

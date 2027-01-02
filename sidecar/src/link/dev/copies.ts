@@ -156,16 +156,24 @@ export function cutLines(folder: string): void {
 
 const workerFile = (folder: string) => join(folder, WORKER, 'worker.mjs');
 
+/** The code that a PC shows in this text, or nothing. */
+export const codeIn = (shown: string) => /\b[2-9A-Z]{4}-[2-9A-Z]{4}\b/.exec(shown)?.[0] ?? '';
+
+/** What the worker has said since its log was `from` bytes long. */
+export const workerSaid = (folder: string, from = 0) =>
+  readFileSync(logFile(folder, WORKER)).subarray(from).toString().trim();
+
 async function askWorker(folder: string, command: string, argument: string): Promise<string> {
   if (command === 'autostart')
     throw new Error('A copy can’t start with this PC: it would replace the real worker.');
   if (command === 'kill') {
     signal(folder, 'SIGKILL', workerFile(folder));
-    return `${WORKER} was killed. To start it again: npm run link -- ${WORKER} serve`;
+    return `${WORKER} was killed. To start it again: npm run link -- ${WORKER} start`;
   }
   const log = openSync(logFile(folder, WORKER), 'a', 0o600);
   const { size } = statSync(logFile(folder, WORKER));
-  const args = [workerFile(folder), command, ...(argument ? [argument] : [])];
+  const words = command === 'start' ? [] : [command, ...(argument ? [argument] : [])];
+  const args = [workerFile(folder), ...words];
   const child = spawn(process.execPath, ['--import', join(folder, 'copyName.mjs'), ...args], {
     cwd: join(folder, WORKER),
     detached: true,
@@ -173,8 +181,8 @@ async function askWorker(folder: string, command: string, argument: string): Pro
     stdio: ['ignore', log, log],
   });
   closeSync(log);
-  const said = () => readFileSync(logFile(folder, WORKER)).subarray(size).toString().trim();
-  while (!said().includes('is ready for')) {
+  const said = () => workerSaid(folder, size);
+  while (!said().includes('is ready for') && !codeIn(said())) {
     if (child.exitCode === 0) return said();
     if (child.exitCode !== null) throw new Error(said());
     await delay(50);
