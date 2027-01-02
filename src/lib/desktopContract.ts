@@ -43,6 +43,7 @@ import type {
   SimulatorState,
   SimulatorSupport,
 } from '@droidex/protocol';
+import type { YourPcs, YourPcsAnswers, YourPcsReply, YourPcsRequest } from '@droidex/protocol/wire';
 import type { EditorId, EditorTarget } from './editorOpen';
 import type { RepoStatus } from './repoEnvironment';
 import type { AppUpdate, AppUpdateCheckResult } from './appUpdate';
@@ -392,6 +393,31 @@ export interface FeedbackReportReceipt {
   eventId: string;
 }
 
+/** What was last sent, exactly. A picture or crash dump is named, not included. */
+export interface SentRecord {
+  at: string;
+  content: unknown;
+}
+
+/** Everything DROIDEX sends about itself, for Settings. */
+export interface AnonymousIdentity {
+  /** Shared by the user's linked PCs. Null while none is stored. */
+  userId: string | null;
+  pcId: string | null;
+  /** Null when nothing was sent under the stored user ID. */
+  sent: {
+    /** The daily count, to PostHog. */
+    appActive: SentRecord | null;
+    /** App session health, to Sentry. */
+    appSession: SentRecord | null;
+    crash: SentRecord | null;
+    /** A `/bug` or `/feedback` report, to Sentry. */
+    feedback: SentRecord | null;
+  };
+  usageAnalytics: { enabled: boolean };
+  automaticDiagnostics: { enabled: boolean };
+}
+
 export interface NotifyOptions {
   /** When true, the OS notification plays without sound. */
   silent?: boolean;
@@ -680,6 +706,9 @@ export interface DroidexApi {
   submitFeedbackReport: (report: FeedbackReportRequest) => Promise<FeedbackReportReceipt>;
   getUsageAnalytics: () => Promise<{ enabled: boolean }>;
   setUsageAnalytics: (enabled: boolean) => Promise<{ enabled: boolean }>;
+  getAnonymousIdentity: () => Promise<AnonymousIdentity>;
+  /** Gives this PC a new user ID and PC ID. Does nothing while none is stored. */
+  renewAnonymousIdentity: () => Promise<AnonymousIdentity>;
   getHardwareAcceleration: () => Promise<{ enabled: boolean }>;
   setHardwareAcceleration: (enabled: boolean) => Promise<{ enabled: boolean }>;
   relaunchApp: () => Promise<void>;
@@ -712,6 +741,14 @@ export interface DroidexApi {
   };
   /** The macOS menu bar. Absent in a paired browser and used only on a Mac. */
   menuBar?: MenuBarApi;
+  /** The user's linked PCs. Absent in a paired browser: only this PC's own window decides on them. */
+  yourPcs?: {
+    [Type in YourPcsRequest['type']]: (
+      ...args: Type extends 'state' | 'showCode' | 'hideCode' | 'add' | 'dropFound' | 'leave'
+        ? []
+        : [Omit<Extract<YourPcsRequest, { type: Type }>, 'type'>]
+    ) => Promise<YourPcsReply<YourPcsAnswers[Type]>>;
+  } & { onChanged: (handler: (state: YourPcs) => void) => () => void };
   /**
    * Agent secrets. Values go to main only; nothing here ever returns one.
    * Absent in a paired browser: secrets are handled only in the laptop's own window.

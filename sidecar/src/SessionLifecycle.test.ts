@@ -1825,6 +1825,7 @@ test('an old typed turn cannot close the replacement runtime event source', asyn
     eventFlow: flow,
     forgetEventFlow: (id) => flow.forgetSession(id),
     cancelSecrets: () => undefined,
+    stopRemoteRuns: () => undefined,
     runPrimaryTurn: (live) => {
       flow.beginTurn(live.summary.appSessionId, live.summary.appSessionId);
       return waiting;

@@ -84,6 +84,27 @@ test('a failed call that its retry recovered shows only the retry', () => {
   assert.equal(html(twice).match(/Couldn/g)?.length, 2);
 });
 
+test('a command on another PC says what became of it, never a PC or an end it does not know', () => {
+  const run = (answer: object, pc?: string) =>
+    pair('mcp__droidex-sessions__run_on', { command: 'npm test', pc }, JSON.stringify(answer));
+  const said = (events: TranscriptEvent[], live = false) =>
+    html(events, live)
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const ended = { pc: 'Linux PC', status: 'finished', notSentCount: 1 };
+  const failed = run({ ...ended, exitCode: 1 });
+  assert.equal(
+    said(run({ ...ended, exitCode: 0 })),
+    'Ran npm test on Linux PC · 1 private file stayed here',
+  );
+  assert.equal(said(run({ pc: 'Linux PC', status: 'running' })), 'Started npm test on Linux PC');
+  // An id is no name, and the answer that has the name is still to come.
+  assert.equal(said(run({}, 'a'.repeat(43)).slice(0, 1), true), 'Running npm test on another PC');
+  // It wears the mark of a failed command, though its call got through.
+  assert.match(html(failed), /<svg[^]*Ran/);
+});
+
 test('a retry must name the same target and come after the failure answered', () => {
   // Another worker's handoff is not a retry of this one.
   const otherWorker = [

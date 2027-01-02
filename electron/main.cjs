@@ -66,6 +66,11 @@ const { getApiKey } = require('./apiKeyStore.cjs');
 const { installAppQuit } = require('./appQuit.cjs');
 const { installApplicationMenu } = require('./applicationMenu.cjs');
 const { createAppUpdater } = require('./appUpdater.cjs');
+const {
+  createAnonymousIdentity,
+  registerAnonymousIdentityIpc,
+} = require('./anonymousIdentity.cjs');
+const { createLinkedUser } = require('./linkedUser.cjs');
 const { createDiagnostics } = require('./diagnostics.cjs');
 const { createUsageAnalytics } = require('./usageAnalytics.cjs');
 const { createRemoteAccess } = require('./remoteAccess.cjs');
@@ -122,6 +127,7 @@ const { registerCanvasIpc } = require('./canvasIpc.cjs');
 const { registerSourceControlIpc } = require('./sourceControlIpc.cjs');
 const { registerTerminalIpc } = require('./terminalIpc.cjs');
 const { registerBrowserIpc } = require('./browserIpc.cjs');
+const { registerYourPcsIpc } = require('./yourPcs.cjs');
 
 const APP_NAME = 'DROIDEX';
 // An explicit profile override means a second dev instance is running beside
@@ -162,17 +168,30 @@ const performanceMetrics = createPerformanceMetricsCollector({
   onSample: (metrics) => powerTier.noteRss(metrics.memory.rssBytes),
 });
 const filesRootAccess = createRootAccessRegistry();
+const anonymousIdentity = createAnonymousIdentity({
+  app,
+  logError: (message, error) => console.error('[anonymous-identity] %s:', message, error),
+});
 const diagnostics = createDiagnostics({
   app,
+  identity: anonymousIdentity,
+  // A preference that cannot be read sends nothing, so it counts as off.
+  isCounting: () =>
+    usageAnalytics.preference().then(
+      ({ enabled }) => enabled,
+      () => false,
+    ),
   loadSentry: () => require('@sentry/electron/main'),
   dsn: buildMetadata.sentryDsn,
   logError: (message, error) => console.error('[diagnostics] %s:', message, error),
 });
 const usageAnalytics = createUsageAnalytics({
   app,
+  identity: anonymousIdentity,
   ...buildMetadata.posthog,
   logError: (message, error) => console.error('[usage-analytics] %s:', message, error),
 });
+const linkedUser = createLinkedUser({ identity: anonymousIdentity, usageAnalytics, diagnostics });
 const agentSecrets = createAgentSecrets({
   app,
   safeStorage,
@@ -266,10 +285,15 @@ const sidecarSupervisor = createSidecarSupervisor({
       if (!runEnded()) simulators?.usedFromShell(message.appSessionId);
       return;
     }
+    if (linkedUser.answer(message, reply)) return;
     if (agentSecrets.handleSidecarMessage(message, reply, runEnded)) return;
     if (simulatorRequests.handle(message, reply, runEnded)) return;
     if (!projectImageRequests(message, reply, runEnded))
       void nativeBrowserRequests.handle(message, reply, runEnded);
+  },
+  onYourPcs: (state) => {
+    if (isWindowUsable(getMainWindow()))
+      getMainWindow().webContents.send('your-pcs-changed', state);
   },
 });
 const importCanvasImage = createCanvasImageImporter(nativeImage, sidecarSupervisor);
@@ -434,7 +458,7 @@ const remoteAccess = createRemoteAccess({
 });
 const profileUsage = createProfileUsage({ bridgeInfo: () => sidecarSupervisor.getBridgeInfo() });
 
-usageAnalytics.notePriorInstall();
+anonymousIdentity.notePriorInstall();
 app.on('browser-window-focus', () => void usageAnalytics.reportActive());
 const diagnosticsInitialization = diagnostics.initialize();
 const { registerLocalImageProtocol, registerFaviconProtocol, registerCanvasPreviewProtocol } =
@@ -514,6 +538,11 @@ app.whenReady().then(async () => {
   remoteAccess.registerIpc(desktopIpc);
   registerAgentSecretsIpc({ ipcMain, assertRenderer: assertMainRenderer, agentSecrets });
   void agentSecrets.startConnections();
+  registerYourPcsIpc({
+    ipcMain,
+    assertRenderer: assertMainRenderer,
+    ask: sidecarSupervisor.askYourPcs,
+  });
   registerBrowserSignInsIpc({
     ipcMain,
     assertRenderer: assertMainRenderer,
@@ -552,7 +581,14 @@ app.whenReady().then(async () => {
   registerRendererStorageIpc({ desktopIpc, remoteDesktop });
   appUpdater.registerIpc(desktopIpc);
   registerDiagnosticsIpc({ desktopIpc, diagnostics });
-  usageAnalytics.registerIpc(desktopIpc);
+  usageAnalytics.registerIpc(desktopIpc, linkedUser);
+  registerAnonymousIdentityIpc({
+    desktopIpc,
+    identity: anonymousIdentity,
+    linkedUser,
+    usageAnalytics,
+    diagnostics,
+  });
   registerAppPreferencesIpc({
     desktopIpc,
     hardwareAccelerationPreferencePath,
@@ -606,7 +642,7 @@ app.whenReady().then(async () => {
   void remoteAccess
     .resume()
     .catch(() =>
-      console.error('[remote] Could not resume. Open Remote settings to review configuration.'),
+      console.error('[remote] Could not resume. Open Connections in Settings to review it.'),
     );
   // The relay socket rarely survives sleep, and it can look open long after.
   powerMonitor.on('resume', () => remoteAccess.reconnect());
@@ -661,7 +697,7 @@ app.on('activate', () => {
   void remoteAccess
     .resume()
     .catch(() =>
-      console.error('[remote] Could not resume. Open Remote settings to review configuration.'),
+      console.error('[remote] Could not resume. Open Connections in Settings to review it.'),
     );
 });
 

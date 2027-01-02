@@ -9,9 +9,13 @@ meta:
   internal_user_policy: exclude development environment from production views
 
 entities:
-  local_profile:
+  user:
     id_property: user_id
-    id_format: 'USR-[A-F0-9]{12}'
+    id_format: random UUID shared by the user's linked PCs
+    traits: []
+  pc:
+    id_property: pc_id
+    id_format: random UUID, one per local Electron profile
     traits: []
 
 groups: []
@@ -19,17 +23,17 @@ events:
   - name: app_active
     destination: posthog
     question: How many people use DROIDEX each day, week and month, and how many are new?
-    trigger: once per installation on each local day a window gets focus
-    distinct_id: random installation UUID, not linked to the Sentry profile ID
-    properties: [app_version, platform, architecture, new_install]
+    trigger: once per computer on each local day a window gets focus
+    distinct_id: random user UUID, the same one Sentry gets
+    properties: [app_version, platform, architecture, new_install, pc_id, linked_pcs]
 
 operational_signals:
   - name: app sessions
     source: Sentry Release Health session
     question: How often is the packaged app launched?
-  - name: unique active local profiles
+  - name: unique active users
     source: unique pseudonymous user IDs on production Release Health sessions
-    question: How many pseudonymous local profiles are active for a selected period?
+    question: How many pseudonymous users are active for a selected period?
   - name: crash-free sessions
     source: Sentry Release Health session status
     question: Is a release operationally healthy?
@@ -39,7 +43,8 @@ operational_signals:
 
 privacy:
   collected:
-    - pseudonymous local profile ID
+    - random user ID and PC ID
+    - number of linked PCs
     - app version and runtime versions
     - operating system and CPU architecture
     - packaged status and Sentry environment
@@ -52,8 +57,8 @@ privacy:
     - product interaction events sent as Sentry messages
   controls:
     - Automatic diagnostics can be disabled in Settings.
-    - Usage counting can be disabled in Settings, which deletes the installation UUID.
+    - Usage counting can be disabled in Settings, which deletes the IDs; Sentry goes on with new ones if it is on.
     - Preference changes relaunch the app so Sentry initializes once before readiness.
-    - Disabling automatic diagnostics deletes the local profile ID.
-    - Manual feedback is sent only after explicit submission and uses a report-scoped ID while opted out.
+    - Disabling automatic diagnostics deletes the IDs unless counting is on.
+    - Manual feedback is sent only after explicit submission and uses an ID made for that one report while automatic diagnostics are off, even with counting on.
     - Sentry access and retention must be restricted for crash artifacts.

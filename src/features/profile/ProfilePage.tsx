@@ -89,7 +89,7 @@ function usernameLock(
   if (browser) return 'Change your username in DROIDEX on your laptop.';
   if (published) return 'Your username is part of your public link. Unpublish to change it.';
   if (state.authenticatorReady) {
-    return 'Your username is your Remote address. Reset pairing in Remote to change it.';
+    return 'Your username is your Remote address. Reset pairing in Connections to change it.';
   }
   return unverified ? 'Your username can change once your public page has been checked.' : null;
 }
@@ -110,7 +110,10 @@ function publishBlocker(
   }
   if (publication.checking) return { text: 'Checking your public page…', remote: false };
   if (!publication.known) {
-    return { text: 'Your public page could not be checked. Open Remote to see why.', remote: true };
+    return {
+      text: 'Your public page could not be checked. Open Connections to see why.',
+      remote: true,
+    };
   }
   return null;
 }
@@ -274,7 +277,7 @@ export function ProfilePage() {
           blocker={browser ? null : publishBlocker(usage, publication, remoteReady)}
           onOpenRemote={() => {
             closeDialog();
-            dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Remote' } });
+            dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Connections' } });
           }}
           onClose={closeDialog}
         />

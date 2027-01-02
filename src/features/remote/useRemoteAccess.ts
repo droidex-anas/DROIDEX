@@ -2,6 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import type { RemoteState } from '../../../packages/remote/src/desktop';
 import { ipcErrorMessage } from '../../lib/ipcError';
 
+/**
+ * Setup ends when the authenticator is linked and Remote has run: the page then owns
+ * switching off, and the journey does not come back for someone who only turns it off
+ * for a while.
+ */
+export function isRemoteSetUp(state: RemoteState): boolean {
+  return (
+    state.authenticatorReady &&
+    (state.enabled || state.devices.length > 0 || state.temporaryDevices.length > 0)
+  );
+}
+
 /** Runs a change on the laptop; false when it failed and `error` says why. */
 export type RunRemote = (action: () => Promise<RemoteState>) => Promise<boolean>;
 

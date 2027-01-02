@@ -89,7 +89,8 @@ export function permissionTarget(target: McpToolTarget, input: unknown): McpTool
   // an absent input keeps ACP judging them the same at High.
   if (['session_start', 'session_send', 'teammate_save'].includes(target.toolName))
     return input !== undefined ? { ...target, input } : target;
-  return target.toolName === 'pr_watch_set' ||
+  return target.toolName === 'run_on' ||
+    target.toolName === 'pr_watch_set' ||
     target.toolName === 'pr_watch_status' ||
     isAutomationMutationTool(target.serverName, target.toolName)
     ? { ...target, input }

@@ -23,9 +23,10 @@ async function asRemoteBrowser(page: Page): Promise<void> {
       forget: pending,
     };
     Object.defineProperty(window, 'droidex', {
+      // Linked PCs belong to DROIDEX's own window; a paired browser has no such calls.
       value: new Proxy(
-        { remoteBrowser },
-        { get: (api, key) => (key === 'remoteBrowser' ? api.remoteBrowser : pending) },
+        { remoteBrowser, yourPcs: undefined },
+        { get: (api, key) => (key in api ? Reflect.get(api, key) : pending) },
       ),
     });
   });

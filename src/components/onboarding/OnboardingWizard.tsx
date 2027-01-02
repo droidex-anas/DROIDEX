@@ -213,7 +213,7 @@ export default function OnboardingWizard({
       dispatch({ type: 'SET_DRAFT_PROVIDER', provider: draftAgent });
     }
     if (openRemote) {
-      dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Remote', start: true } });
+      dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Connections', start: true } });
     }
     onComplete();
   }

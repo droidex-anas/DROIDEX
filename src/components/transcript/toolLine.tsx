@@ -208,6 +208,8 @@ export function ToolLine({
           verb
         )}
         {!hideTarget && <ToolTarget call={call} onOpenReviewFile={onOpenReviewFile} />}
+        {call.where && <span className="shrink-0 text-muted">{call.where}</span>}
+        {call.note && <span className="shrink-0 text-muted/60">· {call.note}</span>}
         {call.source && !mark && <span className="shrink-0 text-muted/60">· {call.source}</span>}
         {collapsible && (
           // The verb is the accessible toggle; the chevron repeats it for the pointer.

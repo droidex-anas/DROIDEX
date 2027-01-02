@@ -3,10 +3,8 @@ import type { RemoteState } from '../../packages/remote/src/desktop';
 import type { RunRemote } from '../features/remote/useRemoteAccess';
 import { SettingRow } from './settingsKit';
 import { Button } from './ui/Button';
-import { Card } from './ui/Card';
 import { Dialog, DialogActions, DialogBody, DialogTitle } from './ui/Dialog';
 import { Field, Input } from './ui/Field';
-import { SectionHeader } from './ui/SectionHeader';
 
 // The effective addresses the host reports are the official service unless a
 // self-hoster replaced them; empty is the never-configured initial state.
@@ -28,7 +26,8 @@ function relayCaption(state: RemoteState): string {
   return `Self-hosted · ${host(state.clientUrl || state.relayUrl)}`;
 }
 
-export function RelaySection({
+/** Which relay Remote goes through, with the dialog that changes it. */
+export function RelayRow({
   state,
   busy,
   run,
@@ -39,19 +38,16 @@ export function RelaySection({
 }) {
   const [editing, setEditing] = useState(false);
   return (
-    <section className="flex flex-col gap-3">
-      <SectionHeader title="Relay" />
-      <Card>
-        <SettingRow label="Relay" description={relayCaption(state)}>
-          <Button
-            onClick={() => {
-              setEditing(true);
-            }}
-          >
-            Change…
-          </Button>
-        </SettingRow>
-      </Card>
+    <>
+      <SettingRow label="Relay" description={relayCaption(state)}>
+        <Button
+          onClick={() => {
+            setEditing(true);
+          }}
+        >
+          Change…
+        </Button>
+      </SettingRow>
       {editing && (
         <RelayDialog
           state={state}
@@ -62,7 +58,7 @@ export function RelaySection({
           }}
         />
       )}
-    </section>
+    </>
   );
 }
 

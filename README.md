@@ -146,16 +146,20 @@ Release builds send two kinds of data, and you can turn off each one under
 **Settings > Privacy & diagnostics**:
 
 - **Crash reports**, so bugs get fixed. They include crash details and device
-  and runtime information, tied to a random local ID.
+  and runtime information, tied to the same random IDs as the analytics below.
 - **Anonymous usage analytics**, so we know how many people use DROIDEX. On each
-  day you open or return to it, the app sends a random installation ID, the app version,
-  your platform and architecture, and whether the installation is new. The
-  counting service, PostHog, also sees the IP address the request comes from,
-  and is told not to look up a location from it.
+  day you open or return to it, the app sends a random user ID, a random ID for this PC,
+  how many PCs are linked to it, the app version, your platform and architecture,
+  and whether the installation is new. Computers you link share the user
+  ID and this switch. The counting service, PostHog, also sees the IP address the
+  request comes from, and is told not to look up a location from it.
 
-DROIDEX never sends your prompts, messages, file contents, repository names, or
+DROIDEX never sends us your prompts, messages, file contents, repository names, or
 paths. Reports you send with `/bug` or `/feedback` go out only when you submit
 them.
+
+When you run a command on [a PC you linked](docs/link.md), your project's files go
+to that PC only, sealed so that the relay between them can't read them.
 
 Found a security problem? Please do not open a public issue. Follow
 [`SECURITY.md`](SECURITY.md).
@@ -205,6 +209,7 @@ the [architecture overview](docs/architecture.md).
 - [Library and memory](docs/library-memory.md)
 - [Automations](docs/automations.md)
 - [Remote](docs/remote.md)
+- [DROIDEX Link, your PCs working for each other](docs/link.md)
 - [Command reference](docs/generated/project-reference.md)
 - [Runbooks](docs/runbooks.md)
 - [Release guide](docs/releasing.md)

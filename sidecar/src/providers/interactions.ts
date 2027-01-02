@@ -5,6 +5,12 @@ import type {
   SessionQuestion,
 } from '@droidex/protocol';
 
+export interface McpToolCall {
+  serverName: string;
+  toolName: string;
+  input?: unknown;
+}
+
 // An approval a provider runtime needs from the user, in DROIDEX's own terms:
 // the request the renderer receives, plus what the session layer decides with.
 export interface ProviderApprovalRequest {
@@ -18,7 +24,9 @@ export interface ProviderApprovalRequest {
   // The MCP server and tool of every tool the request covers, when each is one.
   // The policies for DROIDEX's own servers approve their tools by the chat's
   // autonomy, and a request only when they approve every tool in it.
-  mcpTools?: { serverName: string; toolName: string; input?: unknown }[];
+  mcpTools?: McpToolCall[];
+  // Every run_on in the request, when a command or an edit beside it keeps mcpTools empty.
+  pcRuns?: McpToolCall[];
 }
 
 export interface ProviderQuestionAnswers {

@@ -33,6 +33,8 @@ import type {
 } from './projects/projectSessionTools.js';
 import type { HarnessLimits } from './providers/harnessLimits.js';
 import type { PrWatchService } from './pullRequests/PrWatchService.js';
+import type { RemoteRuns } from './runs/runClient.js';
+import { runGuideLine } from './runs/runTools.js';
 import { OutsideCards } from './secrets/outsideCards.js';
 import { SECRETS_GUIDANCE } from './secrets/secretsGuidance.js';
 import type { SecretToolsHost } from './secrets/secretTools.js';
@@ -69,6 +71,7 @@ export interface SessionToolServersDependencies {
   library: LibraryService | undefined;
   projectTools: ProjectSessionTools | undefined;
   prWatch: PrWatchService | undefined;
+  remoteRuns?: RemoteRuns;
   secretTools: SecretToolsHost;
   sidebarSessions: SidebarSessions;
   spawnedChats: SpawnedChats;
@@ -170,6 +173,7 @@ export class SessionToolServers {
         ? await simulatorMcpServer(await simulatorTools, appSessionId)
         : undefined;
     const tasks = managesChats && attended ? this.d.taskSuggester(cwd) : undefined;
+    const remoteRuns = this.d.remoteRuns?.pcs.hasPcs() ? this.d.remoteRuns : undefined;
     const canvas = await this.canvasMcpServer(kind, ref);
     const makeSessionsServer = () =>
       createSessionsMcpServer(
@@ -181,9 +185,16 @@ export class SessionToolServers {
         this.d.secretTools,
         this.d.prWatch,
         tasks,
+        remoteRuns,
       );
+    const savedPc = cwd && managesChats ? await remoteRuns?.preferred.nameFor(cwd) : undefined;
     const guidance = managesChats
-      ? [SECRETS_GUIDANCE, tasks && TASK_GUIDANCE, !attended && SCHEDULED_GUIDANCE]
+      ? [
+          SECRETS_GUIDANCE,
+          tasks && TASK_GUIDANCE,
+          !attended && SCHEDULED_GUIDANCE,
+          savedPc && runGuideLine(savedPc),
+        ]
           .filter(Boolean)
           .join('\n\n')
       : undefined;

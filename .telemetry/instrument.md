@@ -7,9 +7,10 @@ event lives in `electron/usageAnalytics.cjs`, described in
 ## Startup order
 
 1. Read the automatic-diagnostics preference. The documented default is enabled.
-2. Load or create the locally persisted pseudonymous `USR-…` profile ID.
-3. Initialize the Sentry Electron main-process SDK with that ID in
-   `initialScope.user.id`.
+2. Load or create the user ID and PC ID (`electron/anonymousIdentity.cjs`).
+3. Initialize the Sentry Electron main-process SDK. Its transport puts the
+   IDs on each envelope as it leaves; never give them to Sentry's scope, which is
+   kept on disk and would outlive an ID the user turned off.
 4. Let the SDK's main-process session integration create one Release Health
    session for the app lifetime.
 5. Continue app startup even if diagnostics identity persistence fails; log an
@@ -43,4 +44,4 @@ are disabled.
 
 Run `node --test electron/diagnostics.test.cjs`, then verify a packaged build in
 the private Sentry project with the `production` environment filter. Confirm the
-session includes a `USR-…` user ID and the expected `droidex@<version>` release.
+session includes a UUID user ID and the expected `droidex@<version>` release.

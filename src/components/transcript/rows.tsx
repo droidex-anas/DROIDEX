@@ -20,6 +20,7 @@ import {
   stripAnsi,
   formatDuration,
   parseTodos,
+  isFailedRun,
   isListingTool,
   isFileExploration,
   isScriptTool,
@@ -579,7 +580,7 @@ export function renderToolEvents(
       // The provider says when a call never ran because the user steered or
       // stopped the turn. That is not a failure, and must not read as one.
       const interrupted = result?.interrupted === true;
-      const isError = !!result?.isError;
+      const isError = !!result?.isError || isFailedRun(e, result?.text);
       // A call without its result while the group is live is still in flight —
       // web/fetch cards show a shimmer until the result lands.
       const running = live && !result;

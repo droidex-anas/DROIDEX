@@ -20,7 +20,13 @@ import {
 import { shouldAutoApproveLoadTools } from './deferredTools.js';
 import { SIMULATOR_CONFIRMATION, shouldAutoApproveSimulator } from './simulator/simulatorPolicy.js';
 import { shouldAutoApproveLibraryTool } from './library/libraryMcpPolicy.js';
-import { shouldAutoApproveSessionsTool, type TeammateAccess } from './sessionsMcpPolicy.js';
+import {
+  isRunOnTool,
+  shouldAutoApproveSessionsTool,
+  type TeammateAccess,
+} from './sessionsMcpPolicy.js';
+import { withRunTargets } from './runs/runApproval.js';
+import type { RemoteRuns } from './runs/runClient.js';
 import { shouldAutoApproveProjectTool } from './projects/projectMcpPolicy.js';
 import { projectToolRole } from './projects/projectSessionTools.js';
 import {
@@ -124,6 +130,7 @@ export interface SessionInteractionsDependencies {
   setProviderSpecMode: (appSessionId: string, spec: boolean) => Promise<void>;
   setAutonomy: (appSessionId: string, autonomy: Autonomy) => Promise<boolean>;
   emit: (event: ServerEvent) => void;
+  remoteRuns?: RemoteRuns | undefined;
   emitError: (error: InteractionError) => void;
   /** An approval or question starts waiting for an answer. */
   requestOpened?: (appSessionId: string, requestId: string, ask: NeedsYouAsk) => void;
@@ -430,8 +437,10 @@ export class SessionInteractions {
       !approval.signal?.aborted &&
       this.dependencies.getLiveSession(sessionId) === liveSession &&
       liveSession.session === providerSession;
+    const pcRuns = approval.pcRuns ?? tools.filter(isRunOnTool);
+    const isPlannedRun = () => pcRuns.length > 0 && liveSession.summary.interactionMode === 'spec';
     const autoApproved = (unattended: boolean) => {
-      if (!isCurrent() || liveSession.closePromise) return false;
+      if (!isCurrent() || liveSession.closePromise || isPlannedRun()) return false;
       const autonomy = liveSession.session.autonomy;
       // A Bot session runs its own role's tools, the browser and computer use without a card, nothing else.
       const allowed = (tool: (typeof tools)[number]) =>
@@ -476,6 +485,8 @@ export class SessionInteractions {
     ) {
       return 'proceed_once';
     }
+    if (this.dependencies.remoteRuns && pcRuns.length > 0)
+      approval = await withRunTargets(approval, pcRuns, this.dependencies.remoteRuns, sessionId);
     if (!isCurrent()) return 'cancel';
     // Only the user lets a Bot chat use an app: no rule, level or grant of Bot's answers that card.
     const isBotAppCard =
@@ -526,14 +537,19 @@ export class SessionInteractions {
     }
     return await new Promise<PermissionOutcome>((resolve) => {
       const { request, signature } = approval;
+      // A grant DROIDEX keeps itself is not the harness's to remember, which could reach further.
+      const answer = (outcome: PermissionOutcome) => {
+        resolve(request.alwaysMeans && outcome === 'proceed_always' ? 'proceed_once' : outcome);
+      };
       // What a gated agent still asks is decided every time, apart from a level for an app,
       // which only the user gives a Bot chat.
       const canAlwaysAllow =
         request.canAlwaysAllow &&
         Boolean(signature) &&
+        !isPlannedRun() &&
         (!isGatedAgent(liveSession.summary) || isBotAppCard);
       if (canAlwaysAllow && signature && scope.permissionGrants.has(signature)) {
-        resolve('proceed_always');
+        answer('proceed_always');
         return;
       }
       const asked = { ...request, canAlwaysAllow };
@@ -547,7 +563,7 @@ export class SessionInteractions {
       scope.pendingPermissions.set(request.requestId, {
         resolve: (outcome) => {
           approval.signal?.removeEventListener('abort', cancel);
-          resolve(outcome);
+          answer(outcome);
         },
         approval: { ...approval, request: asked },
       });

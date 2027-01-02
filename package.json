@@ -28,6 +28,7 @@
     "electron:check": "node tools/check-electron-syntax.mjs",
     "electron:rebuild": "electron-rebuild -f -w node-pty",
     "sidecar:build": "npm --prefix sidecar run build",
+    "worker:pack": "npm --prefix sidecar run build:worker && node tools/pack-worker.mjs",
     "sidecar:typecheck": "npm --prefix sidecar run typecheck",
     "sidecar:typecheck:incremental": "npm --prefix sidecar run typecheck:incremental",
     "test": "node tools/run-tests.mjs --changed",
@@ -83,6 +84,7 @@
     "remote:typecheck": "node node_modules/@typescript/native/bin/tsc -p remote-web/tsconfig.json",
     "remote:build": "npm run remote:typecheck && vite build --config remote-web/vite.config.ts",
     "relay:typecheck": "node node_modules/@typescript/native/bin/tsc -p relay/tsconfig.json --noEmit",
+    "link": "node --import tsx sidecar/src/link/dev/cli.ts",
     "relay:deploy": "npx --yes wrangler@4 deploy --config relay/wrangler.jsonc"
   },
   "dependencies": {

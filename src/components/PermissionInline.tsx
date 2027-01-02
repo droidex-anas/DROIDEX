@@ -82,12 +82,13 @@ function appRisk({ level }: NonNullable<PermissionRequest['app']>): string {
 /** What Always allow covers. Codex holds it to the request, for the chat, and on the
     shared ACP runtime DROIDEX does so itself; the other harnesses keep rules of
     their own, so nothing narrower is promised. */
-function alwaysMeans(
-  { app, connector, kind }: PermissionRequest,
+function alwaysCovers(
+  { alwaysMeans, app, connector, kind }: PermissionRequest,
   provider: ProviderKind,
   agent: string,
 ): string {
   if (app) return `${levelLabel(app.level)} in every chat${appRisk(app)}.`;
+  if (alwaysMeans) return alwaysMeans;
   // DROIDEX keeps this one itself, whatever the harness.
   if (connector) return 'Stop asking about this tool in this chat.';
   if (harnessDefinition(provider).runtime.kind === 'acp')
@@ -140,7 +141,7 @@ function allowAnswers(
     once,
     {
       label: 'Always allow',
-      means: alwaysMeans(request, provider, agent),
+      means: alwaysCovers(request, provider, agent),
       lasting: true,
       onPick: always,
     },

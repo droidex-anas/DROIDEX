@@ -239,6 +239,7 @@ export function createHarness(
     onScheduledCapacityChanged: () => {
       capacityReleases += 1;
     },
+    stopRemoteRuns: () => undefined,
     cancelSecrets: (appSessionId) => {
       record('cleanup', 'interactions.cancelSecrets', appSessionId);
     },

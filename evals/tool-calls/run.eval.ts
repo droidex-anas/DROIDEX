@@ -7,7 +7,7 @@ import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
-import { cases, type Stage } from './cases.js';
+import { cases, type Stage, type ToolCall } from './cases.js';
 
 const model = process.env.EVAL_MODEL ?? 'haiku';
 const runs = Number(process.env.EVAL_RUNS ?? 4);
@@ -20,7 +20,14 @@ interface Score {
 }
 
 /** One Claude Code session that has the case's tools and nothing else. */
-async function play({ server, prompt, done }: Stage): Promise<Score> {
+async function play({
+  server,
+  prompt,
+  cwd: stageCwd,
+  tools = [],
+  appendSystemPrompt,
+  done,
+}: Stage): Promise<Score> {
   const { url, headers = [] } = (await server.start()) as {
     url: string;
     headers?: { name: string; value: string }[];
@@ -30,37 +37,46 @@ async function play({ server, prompt, done }: Stage): Promise<Score> {
     url,
     headers: Object.fromEntries(headers.map(({ name, value }) => [name, value])),
   };
-  const cwd = await mkdtemp(join(tmpdir(), 'droidex-eval-'));
+  const cwd = stageCwd ?? (await mkdtemp(join(tmpdir(), 'droidex-eval-')));
   const env = { ...process.env, HOME: userInfo().homedir, ENABLE_TOOL_SEARCH: 'false' };
   for (const name of Object.keys(env)) if (/^CLAUDE(CODE|_CODE)/.test(name)) delete env[name];
+  const allowed = [`mcp__${server.name}`, ...tools].join(',');
   const child = spawn(
     'claude',
     [
-      ...['-p', prompt, '--model', model, '--tools', '', '--setting-sources', ''],
-      ...['--strict-mcp-config', '--allowedTools', `mcp__${server.name}`],
+      ...['-p', prompt, '--model', model, '--tools', tools.join(','), '--setting-sources', ''],
+      ...['--strict-mcp-config', '--allowedTools', allowed],
       ...['--mcp-config', JSON.stringify({ mcpServers: { [server.name]: mcp } })],
+      ...(appendSystemPrompt ? ['--append-system-prompt', appendSystemPrompt] : []),
       ...['--output-format', 'stream-json', '--verbose', '--no-session-persistence'],
     ],
     { cwd, env, stdio: ['ignore', 'pipe', 'inherit'], timeout: 240_000 },
   );
   const score: Score = { done: false, calls: 0, refused: [] };
   const names = new Map<string, string>();
-  for await (const line of createInterface({ input: child.stdout })) {
-    const { message } = JSON.parse(line) as { message?: { content?: unknown } };
-    if (!Array.isArray(message?.content)) continue;
-    for (const block of message.content) {
-      if (block.type === 'tool_use') {
-        score.calls += 1;
-        names.set(block.id, block.name.replace(/^mcp__.*__/, ''));
-        if (process.env.EVAL_SHOW) console.log(block.name, JSON.stringify(block.input));
+  const called: ToolCall[] = [];
+  try {
+    for await (const line of createInterface({ input: child.stdout })) {
+      const { message } = JSON.parse(line) as { message?: { content?: unknown } };
+      if (!Array.isArray(message?.content)) continue;
+      for (const block of message.content) {
+        if (block.type === 'tool_use') {
+          score.calls += 1;
+          const name = block.name.replace(/^mcp__.*__/, '');
+          names.set(block.id, name);
+          called.push({ name, input: block.input });
+          if (process.env.EVAL_SHOW) console.log(block.name, JSON.stringify(block.input));
+        }
+        if (block.type === 'tool_result' && block.is_error)
+          score.refused.push(`${names.get(block.tool_use_id)}: ${JSON.stringify(block.content)}`);
+        if (process.env.EVAL_SHOW && block.type === 'text') console.log(block.text);
       }
-      if (block.type === 'tool_result' && block.is_error)
-        score.refused.push(`${names.get(block.tool_use_id)}: ${JSON.stringify(block.content)}`);
     }
+    score.done = await done(called);
+  } finally {
+    await server.close();
+    if (!stageCwd) await rm(cwd, { recursive: true, force: true });
   }
-  score.done = await done();
-  await server.close();
-  await rm(cwd, { recursive: true, force: true });
   return score;
 }
 

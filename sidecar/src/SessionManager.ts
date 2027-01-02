@@ -94,6 +94,8 @@ import type { LibraryService } from './library/LibraryService.js';
 import { captureTurnFiles, SessionFiles } from './library/libraryCapture.js';
 import { resolveTurnAttachments } from './library/libraryTurnAttachments.js';
 import { promptWithoutWaitingReports } from './sidebar/reportBack.js';
+import type { LinkedPcs } from './runs/runLink.js';
+import { createRemoteRuns } from './runs/runTools.js';
 import { stripLeadingTeammateTags } from './teammates/teammateTags.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 import {
@@ -252,6 +254,7 @@ export interface SessionManagerOptions extends CanvasHostOptions {
   /** Finds a session's Project role; without it every session opens as an ordinary chat. */
   projectTools?: ProjectSessionTools;
   prWatch?: PrWatchService;
+  linkedPcs?: LinkedPcs;
   /** Whether a window is connected, so a chat can be on screen; without it one always is. */
   windowOpen?: () => boolean;
 }
@@ -635,6 +638,7 @@ export class SessionManager {
   private readonly canvasTurns: CanvasTurns;
   private readonly projectExports = new ProjectExports();
   private readonly prWatch?: PrWatchService;
+  private readonly remoteRuns: ReturnType<typeof createRemoteRuns>;
   private readonly projectTools: ProjectSessionTools | undefined;
   private readonly browsers: SessionBrowsers;
   private readonly designReferences: DesignReferences;
@@ -726,9 +730,12 @@ export class SessionManager {
       (event) => {
         this.emitStored(() => event);
         this.sidebarSessions.needsYou.organizationChanged();
-        // A hidden chat stops following its PRs, with or without a window.
-        for (const [appSessionId, chat] of Object.entries(event.chats))
-          if (isHidden(chat)) this.prWatch?.remove(appSessionId);
+        // A hidden chat stops following its PRs and its runs, with or without a window.
+        for (const [appSessionId, chat] of Object.entries(event.chats)) {
+          if (!isHidden(chat)) continue;
+          this.prWatch?.remove(appSessionId);
+          void this.remoteRuns?.stopForSession(appSessionId);
+        }
       },
       (appSessionId) => chatStarter(this.sessionSummary(appSessionId)),
     );
@@ -792,6 +799,9 @@ export class SessionManager {
     this.projectForSession = options.projectForSession;
     this.projectTools = options.projectTools;
     this.prWatch = options.prWatch;
+    this.remoteRuns = createRemoteRuns(options.linkedPcs, this.sidebarSessions.reports, (id) =>
+      this.projectFolder(id),
+    );
     const canvasHost = resolveCanvasHost(options);
     this.canvasTurns = canvasHost.canvasTurns;
     const deps = options.dependencies;
@@ -947,6 +957,7 @@ export class SessionManager {
         this.registry.updateSummary(id, patch);
       },
       emit,
+      remoteRuns: this.remoteRuns,
       // An approved Spec plan runs in Auto; a failed approval returns to planning.
       setProviderSpecMode: async (appSessionId, spec) => {
         await this.registry
@@ -1279,6 +1290,7 @@ export class SessionManager {
       forgetInteractions: (appSessionId) => {
         this.interactions.forgetSession(appSessionId);
       },
+      stopRemoteRuns: (appSessionId) => void this.remoteRuns?.stopForSession(appSessionId),
       cancelSecrets: (appSessionId) => {
         this.interactions.cancelSecrets(appSessionId);
         this.toolServers.cancelBotSecrets(appSessionId);
@@ -1516,6 +1528,7 @@ export class SessionManager {
       teammateChats: this.teammateChats,
       projectTools: this.projectTools,
       prWatch: this.prWatch,
+      remoteRuns: this.remoteRuns,
       secretTools: this.secretTools,
       sidebarSessions: this.sidebarSessions,
       spawnedChats: this.spawnedChats,
@@ -1581,7 +1594,9 @@ export class SessionManager {
   /** Delivers the chat reports the last run left undelivered, once every chat is known. */
   async resumeReports(): Promise<void> {
     await this.whenSessionsKnown();
-    if (!this.shutdownStarted) this.sidebarSessions.reports.start();
+    if (this.shutdownStarted) return;
+    await this.remoteRuns?.resumePending();
+    this.sidebarSessions.reports.start();
   }
 
   appSessionIds(): string[] {
@@ -3409,6 +3424,7 @@ export class SessionManager {
 
   private async performShutdown(): Promise<void> {
     this.spawnedChats.userStopped();
+    this.remoteRuns?.close();
     const closingReports = this.sidebarSessions.close();
     this.suggestions.close();
     this.startupCatalogDeferral.cancel();
@@ -3463,19 +3479,9 @@ export class SessionManager {
     await run(() => this.history.close());
     await run(() => this.chatOrganization.flush());
     if (catalogRefresh) {
+      const drained = delay(CATALOG_REFRESH_SHUTDOWN_DRAIN_MS, undefined, { ref: false });
       await run(async () => {
-        let drainTimer: NodeJS.Timeout | undefined;
-        try {
-          await Promise.race([
-            catalogRefresh,
-            new Promise<void>((resolve) => {
-              drainTimer = setTimeout(resolve, CATALOG_REFRESH_SHUTDOWN_DRAIN_MS);
-              drainTimer.unref();
-            }),
-          ]);
-        } finally {
-          if (drainTimer !== undefined) clearTimeout(drainTimer);
-        }
+        await Promise.race([catalogRefresh, drained]);
       });
     }
     if (firstError !== undefined)

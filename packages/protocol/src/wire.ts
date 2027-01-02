@@ -12,3 +12,5 @@ export * from './wire/bridge.js';
 export * from './wire/teammates.js';
 export * from './wire/tailored.js';
 export { prWatchSchema } from './wire/pullRequests.js';
+export * from './link.js';
+export * from './yourPcs.js';
