@@ -234,7 +234,7 @@ async function main([command, value]: string[]): Promise<void> {
     process.exit();
   }
   say(HELP);
-  process.exitCode = 1;
+  if (command !== 'help') process.exitCode = 1;
 }
 
 main(process.argv.slice(2)).catch((error: unknown) => {

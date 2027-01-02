@@ -17,6 +17,7 @@ const CHARACTERS = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE = new RegExp(`^[${CHARACTERS}]{8}$`);
 const CODE_MS = 10 * 60_000;
 const RETRY_MS = 3_000;
+const LONGEST_WAIT_MS = 5 * 60_000;
 const ANSWER_MS = 10_000;
 
 export type Showing = NonNullable<wire.YourPcs['showing']>;
@@ -77,21 +78,24 @@ const inputsFor = (password: string, pipe: PcLink) => ({
 });
 const isProof = (proof: string, expected: Buffer) => timingSafeEqual(decodeBase64(proof), expected);
 
-/** Waits with a new code at its address. `typed` is null once nobody can use the code any more. */
+/** How a code ended without a link. `guessed`: a caller got the share and didn't prove the code. */
+type Ended = 'guessed' | 'over';
+
+/** Waits with a new code at its address. `typed` is the line to who proved it, or how it ended. */
 async function putUp({ relayUrl, name, kind, signal }: ShowOptions) {
   const code = newCode();
   const { address, password } = readCode(code);
   const identity = await addressKey(address);
   await claimHandle(relayUrl, address, identity);
 
-  let end: (pipe: PcLink | null) => void = () => undefined;
-  const typed = new Promise<PcLink | null>((resolve) => {
+  let end: (how: PcLink | Ended) => void = () => undefined;
+  const typed = new Promise<PcLink | Ended>((resolve) => {
     end = resolve;
   });
-  const useUp = () => {
-    end(null);
-  };
   let isUsed = false;
+  const useUp = () => {
+    end(isUsed ? 'guessed' : 'over');
+  };
   const prove = async (pipe: PcLink) => {
     const { share } = wire.codeShareSchema.parse(await pipe.next());
     if (isUsed) throw new Error('This code was already used.');
@@ -114,7 +118,6 @@ async function putUp({ relayUrl, name, kind, signal }: ShowOptions) {
     relayUrl,
     address,
     identity,
-    mustBeFree: true,
     signal,
     prove,
     admit: (proof, pipe, letThrough) => {
@@ -124,6 +127,7 @@ async function putUp({ relayUrl, name, kind, signal }: ShowOptions) {
       return Promise.resolve();
     },
     onDisconnected: useUp,
+    onTaken: useUp,
   });
   const expiry = setTimeout(() => {
     if (!isUsed) useUp();
@@ -146,14 +150,14 @@ async function putUp({ relayUrl, name, kind, signal }: ShowOptions) {
   return { code, typed, close };
 }
 
-/** Lets the computer that typed the code link this PC. Null when the code is used up without that. */
+/** Lets the computer that typed the code link this PC. */
 async function useCode(
   { code, typed }: Awaited<ReturnType<typeof putUp>>,
   { onShow, join }: ShowOptions,
-): Promise<OtherPc | null> {
+): Promise<OtherPc | Ended> {
   onShow({ code, by: null });
   const pipe = await typed;
-  if (!pipe) return null;
+  if (typeof pipe === 'string') return pipe;
   try {
     const { name } = wire.codeTypedBySchema.parse(await pipe.next());
     onShow({ code, by: name });
@@ -162,7 +166,7 @@ async function useCode(
     // The user is at the computer, and reads there what went wrong here.
     const reason = errMsg(error).slice(0, 500);
     await pipe.closeWith({ type: 'refused', reason } satisfies wire.LinkRefused);
-    return null;
+    return 'over';
   }
 }
 
@@ -170,18 +174,27 @@ async function useCode(
 export async function showCodes(options: ShowOptions): Promise<OtherPc | null> {
   const { signal, onShow } = options;
   let hasShown = false;
+  let waitMs = 0;
+  // Grows with each guess, or a relay could guess at one code after the other.
+  let guessWaitMs = 0;
   while (!signal.aborted) {
     onShow({ code: null, by: null });
     try {
+      await delay(waitMs, undefined, { signal });
       const shown = await putUp(options);
       hasShown = true;
-      const joined = await useCode(shown, options).finally(shown.close);
-      if (joined) return joined;
+      const result = await useCode(shown, options).finally(shown.close);
+      if (typeof result === 'object') return result;
+      waitMs = 0;
+      if (result === 'guessed') {
+        waitMs = guessWaitMs;
+        guessWaitMs = Math.min(guessWaitMs * 2 || RETRY_MS, LONGEST_WAIT_MS);
+      }
     } catch (error) {
       // The user hears at once that the first code can't be had. Later ones are tried again.
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- It can abort meanwhile.
       if (!hasShown && !signal.aborted && !(error instanceof HandleTaken)) throw error;
-      await delay(RETRY_MS, undefined, { signal }).catch(() => undefined);
+      waitMs = RETRY_MS;
     }
   }
   return null;

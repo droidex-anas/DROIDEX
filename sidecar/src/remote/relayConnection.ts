@@ -75,8 +75,8 @@ export class RelayConnection {
       origin: string;
       handle: string;
       identity: Identity;
-      /** Stops when someone is there already, instead of taking their place. */
-      mustBeFree?: boolean;
+      /** Called when someone is there already, and it stops instead of taking their place. */
+      onTaken?: () => void;
     },
     private readonly handlers: {
       status: (status: 'connecting' | 'connected' | 'error', error?: string) => void;
@@ -122,7 +122,7 @@ export class RelayConnection {
     const generation = ++this.generation;
     this.handlers.status('connecting');
     try {
-      const { origin, handle, identity, mustBeFree } = this.credentials();
+      const { origin, handle, identity, onTaken } = this.credentials();
       if (!this.running || generation !== this.generation) return;
       const url = new URL(origin);
       url.pathname = `/v1/handles/${handle}/socket`;
@@ -152,8 +152,9 @@ export class RelayConnection {
             const value: unknown = JSON.parse(text);
             if (!isRecord(value)) throw new Error('Invalid relay frame');
             if (value.type === 'relay-ready') this.countsFrames = false;
-            if (value.type === 'relay-ready' && value.laptopOnline === true && mustBeFree) {
+            if (value.type === 'relay-ready' && value.laptopOnline === true && onTaken) {
               this.stop();
+              onTaken();
               return;
             }
             if (value.type === 'forward' && typeof value.deliveryId === 'number') {

@@ -14,7 +14,7 @@ import {
 import { claimHandle } from '../remote/relayConnection.js';
 import { Cpace } from './cpace.js';
 import { dialPc, IncomingLinks, openPipe, Unreachable } from './dialPc.js';
-import { addressKey, readCode, showCodes } from './linkCode.js';
+import { addressKey, readCode, showCodes, type OtherPc } from './linkCode.js';
 import { LinkStore, type LinkStorage } from './linkStore.js';
 import { MyPcs } from './myPcs.js';
 import { PipeClosed, type PcLink } from './pcLink.js';
@@ -61,23 +61,26 @@ async function open(
   });
   return pcs;
 }
+type Join = () => Promise<OtherPc>;
 /** Shows codes on a PC. `code` waits for the first, second or later one. */
-function showCode(pcs: MyPcs, kind: PcKind = 'computer') {
+function showCode(pcs: MyPcs, kind: PcKind = 'computer', whileJoining = (join: Join) => join()) {
   const codes: string[] = [];
   const shown = new EventEmitter();
   const joined = pcs.showCode({
     kind,
     onShow: (showing) => {
+      if (!showing?.code) shown.emit('none');
       if (!showing?.code || codes.includes(showing.code)) return;
       codes.push(showing.code);
       shown.emit('code');
     },
+    whileJoining,
   });
   const code = async (index: number) => {
     while (codes.length <= index) await once(shown, 'code');
     return codes[index] ?? '';
   };
-  return { joined, code };
+  return { joined, code, codes, shown };
 }
 /** The user types the code of a PC on `by`, and says yes. The others know it when this returns. */
 async function link(by: MyPcs, pcs: MyPcs, kind?: PcKind): Promise<string> {
@@ -175,7 +178,7 @@ async function callAt(code: string): Promise<PcLink> {
 
 test('a guess uses the code up and links nothing', { timeout: 10_000 }, async (t) => {
   const [mac, linux] = [await open(t, 'mac'), await open(t, 'linux')];
-  const { code } = showCode(linux);
+  const { code, codes, shown } = showCode(linux);
   const first = await code(0);
   const wrong = first.slice(0, 8) + (first.endsWith('2') ? '3' : '2');
   await assert.rejects(mac.find(wrong), /not right/);
@@ -190,9 +193,15 @@ test('a guess uses the code up and links nothing', { timeout: 10_000 }, async (t
   assert.deepEqual(Object.keys(Object(await caller.next())), ['share']);
   late.send({ share });
   await assert.rejects(late.next(), PipeClosed, 'a code is good for one guess, not one for each');
-  caller.close();
   // Who hangs up after the share has guessed too, and who only called has not.
-  await code(2);
+  const isOver = once(shown, 'none');
+  caller.close();
+  await isOver;
+  const vm = showCode(await open(t, 'vm'));
+  await mac.find(await vm.code(0));
+  mac.dropFound();
+  await vm.code(1);
+  assert.equal(codes.length, 2, 'linux waits after a second guess, and vm not after a no');
   assert.deepEqual([mac.list.pcs, linux.list.pcs], [[], []]);
 });
 
@@ -363,11 +372,31 @@ test('linux does not keep its control when the user adds it again as a worker', 
   const mac = await open(t, 'mac');
   const linux = await add(t, mac, 'linux');
   await linux.pcs.remove(linux.pcs.list.parent?.id ?? '');
-  const isIn = await link(mac, linux.pcs, 'worker').then(
-    () => true,
-    () => false,
-  );
-  assert.ok(!isIn || !mac.list.mayControl(linux.id), 'it joined as a worker, and controls mac');
+  // A PC whose line drops before it hears the no asks again.
+  const { code } = showCode(linux.pcs, 'worker', (join) => join().catch(join));
+  await mac.find(await code(0));
+  await assert.rejects(mac.add(), /already linked as a computer/);
+  assert.equal(linux.pcs.list.parent, null, 'it joined as a worker, and controls mac');
+});
+
+test('a PC that was let in counts as added, whatever ends its code', async (t) => {
+  const storage = memory();
+  const [mac, linux] = [await open(t, 'mac', storage), await open(t, 'linux')];
+  const other = showCode(await open(t, 'vm'));
+  const { code, joined } = showCode(linux);
+  await mac.find(await code(0));
+  const { saveList } = storage;
+  storage.saveList = async (text) => {
+    if (text.includes('linux')) {
+      linux.hideCode();
+      await mac.find(await other.code(0));
+    }
+    await saveList(text);
+  };
+  const adding = mac.add();
+  mac.dropFound();
+  assert.equal((await adding).name, 'linux');
+  assert.equal((await joined)?.name, 'mac');
 });
 
 test(

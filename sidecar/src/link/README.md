@@ -82,11 +82,17 @@ A code is used up by the first caller who gets the share of the new PC, whatever
 proof, a lost line or a no. After that, after ten minutes, and when the line to the relay is lost,
 the new PC shows a new one. Just calling uses nothing up.
 
+A caller who gets the share and doesn't prove the password has made a guess. The new PC shows the
+next code at once after the first guess. Then it waits 3 seconds, and twice as long after each
+further one, up to five minutes. Showing codes again (`showCode`) starts this afresh.
+
 - **Who knows the address** has one guess in 810,000, and then the code is gone. Nothing that was
-  sent helps to try the others. They can use the code up, which only brings the next one.
+  sent helps to try the others. They can use codes up, so that the next one comes later.
 - **Who takes the place of the new PC** has one guess for each time the user types a code.
 - **The relay** can do both, and no more. Passing messages on between two sealed lines of its own
-  fails, since the proofs hold only for the line they were made on.
+  fails, since the proofs hold only for the line they were made on. It knows every address, so it
+  can guess at each new code. The waits leave it about 290 guesses a day. On a PC that shows codes
+  all the time, that is an even chance after more than five years.
 
 ## Why entries are not signed
 
