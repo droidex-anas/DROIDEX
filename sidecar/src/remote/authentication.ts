@@ -22,7 +22,7 @@ export interface Invite {
 type Authentication =
   | { kind: 'trusted'; device: RemoteDevice }
   | { kind: 'returning'; id: string }
-  | { kind: 'new'; id: string; key: JsonWebKey; name: string; invite: Invite | null }
+  | { kind: 'new'; id: string; key: JsonWebKey; name: string; invited: boolean }
   | { kind: 'locked' };
 
 export async function authenticateDevice(
@@ -58,7 +58,7 @@ export async function authenticateDevice(
   const name = value.deviceName.trim() || 'Phone';
   // Ahead of the lock: wrong codes must not stop an invite, nor an old invite count as one.
   if (invite && invite.expiresAt > Date.now() && isSecret(value.invite, invite.secret))
-    return { kind: 'new', id, key, name, invite };
+    return { kind: 'new', id, key, name, invited: true };
   if (
     state.lockedUntil > Date.now() ||
     typeof value.code !== 'string' ||
@@ -80,7 +80,7 @@ export async function authenticateDevice(
   state.lastStep = step;
   state.failures = 0;
   state.lockedUntil = 0;
-  return { kind: 'new', id, key, name, invite: null };
+  return { kind: 'new', id, key, name, invited: false };
 }
 
 function isSecret(value: unknown, secret: string): boolean {

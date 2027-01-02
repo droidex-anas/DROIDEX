@@ -679,7 +679,7 @@ for (const trustDays of [0, 7] as const)
   );
 
 test(
-  'an invite lets one browser ask without a code, until it is used, replaced or runs out',
+  'an invite lets one browser ask without a code, until it is used or runs out',
   { timeout: 10_000 },
   async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
@@ -691,11 +691,10 @@ test(
       return browser;
     };
 
-    const replaced = host.createInvite();
-    const live = host.createInvite();
-    assert.deepEqual((await scan('replaced', replaced)).received, ['locked']);
-    const invited = await scan('invited', live);
-    assert.deepEqual((await scan('second', live)).received, ['locked']);
+    const invite = host.createInvite();
+    assert.deepEqual(host.createInvite(), invite);
+    const invited = await scan('invited', invite);
+    assert.deepEqual((await scan('second', invite)).received, ['locked']);
 
     // It only asks: the laptop still has to allow it.
     assert.deepEqual(invited.received, ['pairing']);
@@ -705,8 +704,10 @@ test(
     await relay.until(() => invited.received.includes('authorized'));
 
     const late = host.createInvite();
+    assert.notEqual(late.url, invite.url);
     t.mock.timers.setTime(late.expiresAt);
     assert.deepEqual((await scan('late', late)).received, ['locked']);
+    assert.notEqual(host.createInvite().url, late.url);
   },
 );
 

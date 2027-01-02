@@ -202,11 +202,15 @@ export async function createRemoteHost(options: {
     return pairingLink(clientUrl.replace(/\/$/, ''), profile.username, pin, secret);
   }
   function createInvite(): RemoteInvite {
-    const next = { secret: randomNonce(), expiresAt: Date.now() + INVITE_MS };
-    const url = pairingUrl(next.secret);
+    // One that still works is shared, so a second dialog does not end the first one's QR code.
+    const live =
+      invite && invite.expiresAt > Date.now()
+        ? invite
+        : { secret: randomNonce(), expiresAt: Date.now() + INVITE_MS };
+    const url = pairingUrl(live.secret);
     if (!state.settings.enabled || !url) throw new Error('Turn on Remote first');
-    invite = next;
-    return { url, expiresAt: next.expiresAt };
+    invite = live;
+    return { url, expiresAt: live.expiresAt };
   }
   function temporaryDevices(): RemoteDevice[] {
     const connected = new Map<string, RemoteDevice>();
@@ -561,13 +565,12 @@ export async function createRemoteHost(options: {
     }
     await persist();
     if (!active(peer)) return;
-    // The invite may have been replaced while this was saved.
-    if (result.kind === 'locked' || (result.invite && result.invite !== invite)) {
+    if (result.kind === 'locked') {
       send(peer, { type: 'locked' });
       return;
     }
     if (pending.size >= 20) return;
-    if (result.invite) invite = null;
+    if (result.invited) invite = null;
     const { id, key, name } = result;
     const pendingId = crypto.randomUUID();
     const expiresAt =

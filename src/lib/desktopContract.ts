@@ -550,7 +550,7 @@ export interface DroidexApi {
   configureRemote: (patch: Partial<RemoteSettings>) => Promise<RemoteState>;
   setupRemoteAuthenticator: () => Promise<RemoteSetup>;
   confirmRemoteAuthenticator: (code: string) => Promise<RemoteState>;
-  /** A pairing link that stands in for the authenticator code once. It ends the one before it. */
+  /** A pairing link that stands in for the authenticator code once. The same one until it is used or runs out. */
   createRemoteInvite: () => Promise<RemoteInvite>;
   decideRemoteRequest: (id: string, approved: boolean) => Promise<RemoteState>;
   revokeRemoteDevice: (id: string) => Promise<RemoteState>;
