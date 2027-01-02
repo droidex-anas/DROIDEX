@@ -5,7 +5,13 @@ import {
   type LiveRuntimeJournal,
   type LiveSessionIdentity,
 } from './liveRuntimeJournal.js';
-import type { InterruptedSessionRecord, SessionPhase, SessionSummary } from '@droidex/protocol';
+import {
+  chatStarter,
+  teammateOf,
+  type InterruptedSessionRecord,
+  type SessionPhase,
+  type SessionSummary,
+} from '@droidex/protocol';
 import { errMsg } from './errors.js';
 import { isProcessAlive } from './processes/isProcessAlive.js';
 import type { RegisteredSession } from './SessionRegistry.js';
@@ -105,14 +111,18 @@ export class SessionAdoption {
     this.writeJournal(sessions, this.dependencies.liveChildren());
   }
 
-  // Project chats work on their own, so the next run continues the turns a quit
-  // cuts off. Any other chat waits for its user. Call it before the sessions close.
+  // Project chats and a teammate's jobs work on their own, so the next run
+  // continues the turns a quit cuts off. Any other chat waits for its user.
+  // Call it before the sessions close.
   persistForQuit(): void {
     // Nothing of the last run was read yet, so its journal still stands.
     if (!this.started) return;
     const unfinished = this.dependencies.registry
       .liveSessionsSnapshot()
-      .filter(({ summary }) => summary.streaming && summary.projectTools);
+      .filter(
+        ({ summary }) =>
+          summary.streaming && (summary.projectTools !== undefined || isJob(summary)),
+      );
     this.writeJournal(liveIdentities(unfinished), []);
   }
 
@@ -264,6 +274,11 @@ export class SessionAdoption {
       reason: CHILD_INTERRUPTED,
     });
   }
+}
+
+/** A chat a teammate set to work: a job of its own, or a chat it started. */
+function isJob(chat: SessionSummary): boolean {
+  return teammateOf(chat) !== undefined && chatStarter(chat) !== undefined;
 }
 
 function liveIdentities(live: readonly { summary: SessionSummary }[]): LiveSessionIdentity[] {

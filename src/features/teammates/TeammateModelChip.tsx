@@ -28,11 +28,15 @@ export function runsOn(state: AppState, ai: Teammate['ai'], choice?: Runs): Runs
 export function useRuns(ai: Teammate['ai'], choice?: Runs) {
   const runs = useStoreSelector((state) => runsOn(state, ai, choice), shallowEqual);
   const { model, name } = useRunsModel(runs);
-  if (!choice && ai.use === 'auto')
-    return { runs, settled: false, name: 'Auto', effort: undefined };
-  if (ai.use === 'auto') return { runs, settled: true, name: `Auto · ${name}`, effort: undefined };
+  const auto = ai.use === 'auto';
+  if (!choice && auto) return { runs, settled: false, name: 'Auto', effort: undefined };
   const effort = runs.reasoningEffort ?? model?.defaultReasoningEffort;
-  return { runs, settled: true, name, effort: effort && capitalize(effort) };
+  return {
+    runs,
+    settled: true,
+    name: auto ? `Auto · ${name}` : name,
+    effort: effort && capitalize(effort),
+  };
 }
 
 /**

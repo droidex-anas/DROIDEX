@@ -9,6 +9,7 @@ import { SidePanel } from '../../components/bots/chat/SidePanel';
 import { useBotEscape } from '../../components/bots/chat/useBotEscape';
 import { WorkRow } from '../../components/bots/chat/WorkRow';
 import { StatusIcon } from '../../components/bots/kit/status';
+import { ModelIcon } from '../../components/ModelIcon';
 import { BackButton } from '../../components/ui/BackButton';
 import { cn } from '../../components/ui/cn';
 import { useScrolling } from '../../components/ui/useScrolling';
@@ -17,6 +18,7 @@ import { chatDisplayTitle } from '../../lib/chatMetadata';
 import { notificationSnippet } from '../../lib/finishNotifications';
 import { sessionIsLive } from '../../lib/sessions';
 import { useAutomationSnapshot } from '../automations/client';
+import { PROVIDER_MARKS } from '../providers/providerIdentity';
 import { Automations } from './Automations';
 import { editMemory, useMemory } from './client';
 import { useStanding } from './useStanding';
@@ -179,6 +181,7 @@ function Work({
       <WorkRow
         mark={<StatusIcon status={status} />}
         title={title}
+        runsOn={<ModelIcon provider={PROVIDER_MARKS[chat.provider]} size={14} />}
         at={chat.updatedAt}
         words={notificationSnippet(says)}
         tone={status === 'needs-you' ? 'asks' : 'plain'}

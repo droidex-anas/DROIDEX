@@ -1,4 +1,4 @@
-import type { BotLook } from '@droidex/protocol';
+import type { BotLook, BotMood } from '@droidex/protocol';
 import { TeammateFace } from './TeammateFace';
 
 /** Larger than the icons around it, over a slot of their size, as the Bot's face in the sidebar. */
@@ -12,11 +12,16 @@ const LOOK: BotLook = {
   tilt: 4,
 };
 
-/** Stands for all teammates where other places have a line icon. */
-export function TeammatesIcon() {
+/** A face in place of a line icon. */
+export function FaceAsIcon({ look, mood }: { look: BotLook; mood?: BotMood }) {
   return (
     <span className="flex size-icon-md shrink-0 items-center justify-center">
-      <TeammateFace look={LOOK} size={FACE_PX} />
+      <TeammateFace look={look} mood={mood} size={FACE_PX} />
     </span>
   );
+}
+
+/** Stands for all teammates where other places have a line icon. */
+export function TeammatesIcon() {
+  return <FaceAsIcon look={LOOK} />;
 }

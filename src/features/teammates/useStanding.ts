@@ -22,6 +22,9 @@ export const MOOD: Partial<Record<BotStatus, BotMood>> = {
   failed: 'stuck',
 };
 
+/** An answer is on its way for a few seconds once the teammate rests, and so is the news of a longer job of its own. */
+export const ANSWER_COMES_MS = 6_000;
+
 interface Standing {
   status: BotStatus;
   /** What it is doing, or its answer once it is done, empty until that is known. */

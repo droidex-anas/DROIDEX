@@ -14,12 +14,12 @@ its tools, and nothing in it runs until a tool is called.
 | `teammate_save` | Adds a new [teammate](#teammates) with `add: true`, proposes one on a card without it, or changes one on the user's request. With only its name it returns what is saved | asks for a change or `add: true`, with everything it would save (runs when it proposes or only reads) | nothing, on OpenCode too |
 | `session_list` | Lists the sidebar's chats, workspace folders, saved teammates with what each is doing `now` (`teammates`, excluding the caller itself), and what the chats the caller started wait on the user for. `nestedUnder` gives the id and title of the chat one is nested under. `show` and `limit` narrow the chat list (30 chats by default, at most 100). | runs | never asks |
 | `session_read` | Reads one chat: its status, the approval or questions it waits on word for word with the question's id, its settings, up to 12,000 characters (start and end) of its latest reply, and `nestedUnder` | runs | never asks |
-| `session_send` | Sends one chat, or a saved teammate by its name, a message, with `images` by absolute path if any, `answers` to the question `questionId` names, or for a teammate `report_back: false` so its answer shows to the user without waking this chat | asks (runs for a saved teammate, its own conversation, and a teammate chat this caller started) | that one chat |
+| `session_send` | Sends one chat, or a saved teammate by its name, a message, with `images` by absolute path if any, `answers` to the question `questionId` names, or for a teammate `report_back: false` so its answer shows to the user without waking this chat. With `effort`, a chat the caller started goes on at that reasoning level, or the nearest one its model has | asks (runs for a saved teammate, its own conversation, and a teammate chat this caller started) | that one chat |
 | `session_stop` | Stops the turn one chat is running and drops its queued messages | asks | that one chat |
 | `session_mark` | Pins, unpins, archives or renames one chat | asks | that one mark on that one chat |
 | `task_suggest` | Leaves the user a task with a full brief, shown under new chats in the repository ([suggestions](suggestions.md)). Absent where suggested tasks are off. Bot has it too, with the folder, a summary and the steps required, and where tasks are off it is there and says so. | runs | never asks |
 | `task_withdraw` | Takes back a suggested task by its title | runs | never asks |
-| `check_limits` | Checks sign-in, usage windows and reset times for one harness or all of them, including each signed-in Droid login, with [the model guide](model-guide.md) | runs | never asks |
+| `check_limits` | Checks sign-in, usage windows and reset times for one harness or all of them, including each signed-in Droid login, with [the model guide](model-guide.md). With a harness, it also lists that harness's models and their reasoning levels, except for Bot | runs | never asks |
 
 Every tool runs without asking at High. Claude Code at High bypasses its
 permissions entirely, so each tool checks its own refusals whatever the
@@ -106,12 +106,15 @@ one, and a job starts none: other chats and Bot write to the teammate with
 `session_send`. A job always reports back, and jobs for different messages report one at a
 time, so that each answer goes to the chat that asked for it. A `harness`, `profile` or
 `model` given with a job holds for that task; a `model` alone runs on whichever harness
-offers it. Otherwise it runs on the model the user picked, or on Auto on the best value
-for its work that has room left ([the model guide](model-guide.md)). On a picked
-teammate an `effort` can be lower than its own and never higher; on Auto it defaults to
-medium and caps agent asks at high. When capped, the result has the level it runs on and
-a `note`. Its autonomy is the user's setting too, so
-starting a job and writing to a teammate never ask. Only a turn Auto-fix woke below High still
+offers it, and `harness: droid` without a `profile` runs on the Droid login with the most
+room. Otherwise it runs on the model the user picked, or on Auto on the best value
+for its work that has room left ([the model guide](model-guide.md)). An `effort` can be
+any level the model has, above or below the teammate's own; without one it runs at the
+teammate's, or at medium on Auto. Codex's persistent mode is no level: naming it is like naming none.
+The result has the level it runs on. `session_send` with an `effort` changes that of a job
+already at work: no harness changes a running turn, so DROIDEX cuts it and the same chat goes
+on at once at the new level, with all it did. Its autonomy is the user's setting too, so starting
+a job and writing to a teammate never ask. Only a turn Auto-fix woke below High still
 does.
 
 Its instructions are read from the store each time its chat opens or reopens, so
@@ -135,8 +138,9 @@ a reply the caller already read with `session_read` is not sent again; a teammat
 still delivers so the user sees its bubble. What such a chat
 asks the user is listed where the teammate was started. Stop in a chat that
 asked a teammate ends only what that chat asked, with the jobs started for it; `session_stop`
-does the same. Stop on the teammate's own page ends all it works on, stops the chats it
-started and drops its undelivered reports. Either way the next message in line goes in.
+does the same. Stop on the teammate's own page ends the reply it is writing and nothing else:
+its jobs go on, each with a Stop of its own, and still report to it. Either way the next
+message in line goes in.
 A message from the chat that started it restarts its count of report wakes.
 
 `teammate_save` sets its name, line, instructions, `hello`, `starters` (up to 3 ready-to-send

@@ -12,8 +12,7 @@ up a subscription, so read them as a rough guide.
 
 The first model below that a harness you are signed in to offers and has room for, on
 the login with the most room left. It runs at medium, or at the nearest lower level the
-model has. An agent can ask for a lower level on small work, or up to high when it pays
-off. Above high only you go, by picking a model and level on the Teammates page.
+model has. An agent can ask for any other level the model has for a job.
 A Reviewer skips the model that wrote
 the work. The lists live in `sidecar/src/teammates/goodModels.ts`, cheapest good one
 first, and each goes on with the one for building.

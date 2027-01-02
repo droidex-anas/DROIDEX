@@ -129,22 +129,32 @@ function nearestEffort(model: ModelInfo | undefined, wanted: ReasoningEffort) {
   );
 }
 
-/** Auto starts at medium and caps agent asks at high; a picked teammate keeps its level as its most. */
-export function teammateEffort(ai: Teammate['ai'], asked: ReasoningEffort | undefined) {
-  if (!asked) return ai.use === 'auto' ? 'medium' : ai.effort;
-  const most = ai.use === 'auto' ? 'high' : (ai.effort ?? 'medium');
-  // The model decides at dynamic, which is no licence to ask for its highest.
-  const limit = most === 'dynamic' ? 'medium' : most;
-  return EFFORT_ORDER.indexOf(asked) <= EFFORT_ORDER.indexOf(limit) ? asked : most;
+/** The level a chat's model has nearest to `wanted`. Throws when that changes nothing. */
+export async function nearestLevel(
+  { provider, droidProfile, modelId, reasoningEffort: runsAt }: SessionSummary,
+  wanted: ReasoningEffort,
+  catalogs: ChatCatalogs,
+): Promise<ReasoningEffort> {
+  const login = droidProfile
+    ? await catalogs.altCatalog(droidProfile)
+    : (await catalogs.catalog()).find((item) => item.provider === provider);
+  const level = nearestEffort(
+    catalogModel(login?.models ?? [], modelId ?? login?.defaultModelId),
+    wanted,
+  );
+  if (!level) throw new Error('Its model has no reasoning levels.');
+  if (level === runsAt)
+    throw new Error(`It already runs at ${level}, the nearest level its model has.`);
+  return level;
 }
 
-/** What an agent is told when a teammate runs at less than it asked for. */
-export function cappedNote(
-  { name, ai }: Pick<Teammate, 'name' | 'ai'>,
-  asked: ReasoningEffort | undefined,
-): string | undefined {
-  if (!asked || teammateEffort(ai, asked) === asked) return undefined;
-  return `${name} runs at this effort at most. Only the user can raise it, on the Teammates page.`;
+/**
+ * The level named for the task, else the teammate's own. Auto starts at medium.
+ * Persistent mode is no level: nothing starts an hours-long turn by itself.
+ */
+export function teammateEffort(ai: Teammate['ai'], asked: ReasoningEffort | undefined) {
+  if (asked && asked !== 'persistent') return asked;
+  return ai.use === 'auto' ? 'medium' : ai.effort;
 }
 
 /**
@@ -166,13 +176,17 @@ export async function teammateSettings(
       { title, prompt, folder, worktree, ...runs, effort },
       catalogs,
     );
-  if (harness || profile) return start({ harness: harness ?? 'droid', profile, model });
-  if (!model && ai.use === 'picked')
+  // Droid has several logins, and only naming one says which.
+  const droid = harness === 'droid' && !profile ? harness : undefined;
+  if ((harness || profile) && !droid) return start({ harness: harness ?? 'droid', profile, model });
+  if (!model && ai.use === 'picked' && (!droid || ai.harness === droid))
     return start({ harness: ai.harness, profile: ai.droidProfile, model: ai.model });
   // A review is worth more from another model than wrote the work.
   const wrote = !model && preset === 'reviewer' ? caller?.modelId : undefined;
-  const offer = await firstOffered(model ? [model] : goodModels(preset), wrote, catalogs, limits);
+  const wanted = model ? [model] : goodModels(preset);
+  const offer = await firstOffered(wanted, wrote, catalogs, limits, droid);
   if (offer) return start(offer);
+  if (droid) return start({ harness: droid, model });
   if (model) throw new Error(`No harness signed in here offers ${model} with room left.`);
   return start({ harness: caller?.provider, profile: caller?.droidProfile });
 }

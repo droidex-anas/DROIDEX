@@ -57,7 +57,7 @@ import { defaultsModeForSummary, modelDefaultForMode } from './modeDefaults.js';
 import { normalizeAutonomy } from './values.js';
 import type { FactoryRuntime, FactorySession, SessionInitResult } from './DroidRuntime.js';
 import { detectEnvironment } from './Environment.js';
-import { droidHome } from './droidProfiles.js';
+import { droidHome, enabledDroidProfiles } from './droidProfiles.js';
 import { hasDroidLogin } from './providers/droid/droidLogin.js';
 import { buildInstallCommand, buildUpdateCommand, runStreaming } from './CliInstaller.js';
 import { readFactoryDefaults } from './history.js';
@@ -579,8 +579,14 @@ export class SessionManager {
           .listSummaries()
           .sessions.flatMap(({ appSessionId }) => (shown.has(appSessionId) ? [] : [appSessionId])),
       ]),
-    steerRunningTurn: (appSessionId, prompt, isCurrent) =>
-      this.lifecycle.steerRunningTurn(appSessionId, prompt, isCurrent),
+    steerRunningTurn: (appSessionId, prompt, isCurrent, now) =>
+      this.lifecycle.steerRunningTurn(appSessionId, prompt, isCurrent, now),
+    catalog: () => this.chatProviderCatalog(),
+    altCatalog: (profile) => this.readAltCatalog(profile),
+    changeEffort: async (appSessionId, reasoningEffort) => {
+      if (!(await this.modelSettings.update(appSessionId, { reasoningEffort })))
+        throw new Error('The chat was closed or replaced.');
+    },
     deliver: (appSessionId, prompt, isCurrent) =>
       this.lifecycle.deliverScheduled(appSessionId, prompt, isCurrent),
     answerQuestion: (appSessionId, requestId, answers) =>
@@ -2637,6 +2643,8 @@ export class SessionManager {
         this.droidModels.known(),
         modelId,
         (provider) => this.providerProbes.status(provider),
+      ).map((status) =>
+        status.provider === 'droid' ? { ...status, profiles: enabledDroidProfiles() } : status,
       ),
     });
   }

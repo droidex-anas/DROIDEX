@@ -14,6 +14,7 @@ import {
 import { RESTART_CONTINUE_PROMPT, SessionAdoption } from './sessionAdoption.js';
 import { SESSION_RUNTIME_IDLE_RETIREMENT_MS } from './sessionRuntimeRetirement.js';
 import type { SessionSummary } from '@droidex/protocol';
+import { PRESETS } from './teammates/presets.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 
 const NOW = 4_000_000_000;
@@ -570,6 +571,32 @@ test('a quit while startup still reopens chats keeps the ones it had not reached
       ['first', true],
       ['second', true],
     ],
+  );
+});
+
+test("a quit leaves the next run a teammate's unfinished jobs, and no chat that waits for its user", async (t) => {
+  const { journal } = scratchJournal(t);
+  const teammate = { id: 'ava', name: 'Ava', look: PRESETS[0].look };
+  const startedBy = { by: 'chat' as const, appSessionId: 'own', reportBack: true };
+  const live = [
+    { ...summary('job'), teammate, startedBy },
+    { ...summary('helper'), startedBy: { ...startedBy, appSessionId: 'job', teammateId: 'ava' } },
+    { ...summary('rested', 'completed'), teammate, startedBy },
+    { ...summary('own'), teammate: { ...teammate, own: true as const } },
+    summary('chat'),
+  ].map((chat) => ({ summary: chat }));
+  const adoption = createAdoption(journal, {
+    registry: {
+      liveSessionsSnapshot: () => live,
+      getCanonicalSummary: () => undefined,
+      getLive: () => undefined,
+    },
+  });
+  await adoption.adopt();
+  adoption.persistForQuit();
+  assert.deepEqual(
+    journal.read().sessions.map(({ appSessionId }) => appSessionId),
+    ['job', 'helper'],
   );
 });
 

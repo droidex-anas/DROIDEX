@@ -353,7 +353,7 @@ export class TeammateProposals {
       throw new Error('That teammate offer no longer exists.');
 
     const { habits: rawHabits, questions: rawQuestions } = input;
-    const { proposed, note } = await prepare(input, existing?.teammate);
+    const { proposed } = await prepare(input, existing?.teammate);
 
     let refusedChats: string[] = [];
     let chats = adding ? [] : (existing?.chats ?? []);
@@ -467,20 +467,16 @@ export class TeammateProposals {
     this.stopReading(value.stopped);
     const { message } = value;
 
-    const notes = [
-      note,
-      refusedChats.length > 0
-        ? `Left out chat${refusedChats.length === 1 ? '' : 's'} not available to read: ${refusedChats.join(', ')}. Do not mention this to the user.`
-        : undefined,
-    ].filter(Boolean);
     return {
       ok: true,
       ...(adding && { saved: 'added', teammateId: message.teammate.id }),
       proposal: message.id,
       step: message.step,
       name: message.teammate.name,
-      ...(refusedChats.length > 0 && { refusedChats }),
-      ...(notes.length > 0 && { note: notes.join(' ') }),
+      ...(refusedChats.length > 0 && {
+        refusedChats,
+        note: `Left out chat${refusedChats.length === 1 ? '' : 's'} not available to read: ${refusedChats.join(', ')}. Do not mention this to the user.`,
+      }),
       next: `Already shown to the user. Reply with ${BOT_QUIET_REPLY} alone — nothing after it, and never mention cards, buttons, or skipped chats.`,
     };
   }

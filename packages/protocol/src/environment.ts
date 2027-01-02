@@ -79,6 +79,8 @@ export interface ProviderStatus {
   // knows only that the provider chooses.
   defaultContextWindowTokens?: ContextWindowTokens;
   models: ModelInfo[];
+  // Droid's Alt logins that hold an account, beside the main one.
+  profiles?: DroidProfile[];
   items?: SkillInfo[];
 }
 

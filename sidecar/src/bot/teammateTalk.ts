@@ -13,6 +13,9 @@ import { workerAskTeammate, workerOfAsk } from './workerAsks.js';
 /** How much of what was said between the user and a teammate Bot is told. */
 const TOLD_CHARS = 2_000;
 
+/** Within this long the same words are one answer to several messages, which one turn can settle. */
+const ONE_ANSWER_MS = 10_000;
+
 const quoted = (text: string) => JSON.stringify(clip(text, TOLD_CHARS));
 
 /** Identifies one teammate's ask from a user message in Bot's chat. */
@@ -121,15 +124,24 @@ export function addTeammateAnswer(draft: BotRecord, answer: Answer, at: number):
     failed,
   } = answer;
   if (draft.conversation.some((message) => message.id === answerId(ask))) return;
-  addHomeMessage(draft, {
-    kind: 'teammate',
-    id: answerId(ask),
-    at,
-    teammate: { id, name, look },
-    ...(chat !== undefined && { chat }),
-    text,
-    ...(failed && { failed }),
-  });
+  const last = draft.conversation.at(-1);
+  const isShown =
+    !failed &&
+    last?.kind === 'teammate' &&
+    !last.failed &&
+    last.teammate.id === id &&
+    last.text === text &&
+    at - last.at < ONE_ANSWER_MS;
+  if (!isShown)
+    addHomeMessage(draft, {
+      kind: 'teammate',
+      id: answerId(ask),
+      at,
+      teammate: { id, name, look },
+      ...(chat !== undefined && { chat }),
+      text,
+      ...(failed && { failed }),
+    });
   const said = failed ? `could not answer: ${quoted(text)}` : `answered: ${quoted(text)}`;
   const messageId = messageIdOf(ask, id);
   const written = draft.conversation.find((message) => message.id === messageId);

@@ -196,18 +196,20 @@ function TeammateRow({
   };
   const conversation = useTeammateChats(teammate.id).own.at(-1);
   useSessionHistory(near && conversation ? conversation.appSessionId : null);
-  const { latest, live, asking, unread } = useStoreSelector(
+  const { latest, working, asking, unread } = useStoreSelector(
     (state) => newsOf(state, teammate.id),
     shallowEqual,
   );
-  const { status, says } = useStanding(latest);
+  // What rested last can be a job that stopped while it works on.
+  const tells = working ?? latest;
+  const { status, says } = useStanding(tells);
   const neverBegan = failed && failed.requestedAt > (latest?.updatedAt ?? 0) ? failed : undefined;
   const at = neverBegan?.requestedAt ?? latest?.updatedAt;
-  let line = latest ? notificationSnippet(says) : helloOf(teammate);
+  let line = tells ? notificationSnippet(says) : helloOf(teammate);
   if (asking) line = asking === 'approval' ? 'Needs your approval' : 'Asks you something';
   else if (neverBegan) line = `Didn’t finish: ${neverBegan.automation.title}`;
-  else if (latest && status === 'failed' && isAutomationRun(latest))
-    line = `Didn’t finish: ${latest.title}`;
+  else if (tells && status === 'failed' && isAutomationRun(tells))
+    line = `Didn’t finish: ${tells.title}`;
   return (
     <button
       ref={row}
@@ -220,7 +222,7 @@ function TeammateRow({
       onBlur={turnTo(false)}
       className={`flex w-full select-none items-center gap-3 rounded-md px-3 py-2.5 text-left ${rowFill(active)}`}
     >
-      <TeammateFace look={teammate.look} size={40} mood={live ? 'working' : 'idle'} />
+      <TeammateFace look={teammate.look} size={40} mood={working ? 'working' : 'idle'} />
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate text-body-strong text-primary">

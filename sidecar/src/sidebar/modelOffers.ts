@@ -9,12 +9,13 @@ import type { HarnessLimitRow, HarnessLimits } from '../providers/harnessLimits.
 import type { ChatCatalogs } from './chatSettings.js';
 import { modelAnswersTo } from './modelNames.js';
 
-/** The first of these models, by id or name, that a harness signed in here offers and has room for, on the login with the most of it. */
+/** The first of these models, by id or name, that a harness signed in here, or `only` that one, offers and has room for, on the login with the most of it. */
 export async function firstOffered(
   names: readonly string[],
   exceptModelId: string | undefined,
   catalogs: ChatCatalogs,
   limits: Pick<HarnessLimits, 'read'>,
+  only?: ProviderKind,
 ) {
   const rows = new Map<ProviderKind, Promise<{ harnesses: HarnessLimitRow[] }>>();
   const loginsOf = async (harness: ProviderKind) => {
@@ -27,7 +28,8 @@ export async function firstOffered(
     // An Alt login of Droid's works without the Main one.
     .filter(
       ({ provider, readiness }) =>
-        readiness === 'ready' || (provider === 'droid' && readiness === 'unauthenticated'),
+        (only === undefined || provider === only) &&
+        (readiness === 'ready' || (provider === 'droid' && readiness === 'unauthenticated')),
     )
     .sort(
       (one, other) =>

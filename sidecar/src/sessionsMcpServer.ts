@@ -28,12 +28,27 @@ import {
   type BotTeammatePropose,
 } from './teammates/teammateTools.js';
 
-function checkLimitsTool(limits: HarnessLimits) {
+function checkLimitsTool(limits: HarnessLimits, chats?: Pick<SpawnedChats, 'models'>) {
   return sessionTool(
     'check_limits',
-    'Check sign-in, usage windows and reset times for one or all harnesses, including each enabled Droid login, with a guide to which model and effort suit a task.',
+    `Check sign-in, usage windows and reset times for one or all harnesses, including each enabled Droid login, with a guide to which model and effort suit a task.${
+      chats ? ' With a harness, also list its models and the reasoning levels of each.' : ''
+    }`,
     z.object({ harness: z.enum(PROVIDER_KINDS).optional() }),
-    async ({ harness }) => ({ ...(await limits.read(harness)), modelGuide: MODEL_GUIDE }),
+    async ({ harness }) => {
+      const { harnesses } = await limits.read(harness);
+      return {
+        harnesses:
+          harness && chats
+            ? await Promise.all(
+                harnesses.map(async (row) =>
+                  row.signed_in ? { ...row, models: await chats.models(row) } : row,
+                ),
+              )
+            : harnesses,
+        modelGuide: MODEL_GUIDE,
+      };
+    },
   );
 }
 
@@ -47,7 +62,7 @@ export function outsideSessionTools(
 ): DroidTool[] {
   return [
     outsideSessionStartTool(caller, chats),
-    checkLimitsTool(limits),
+    checkLimitsTool(limits, chats),
     ...sidebarTools(() => caller, sidebar),
     ...(watches ? prWatchTools(() => caller, sidebar, watches) : []),
   ];
@@ -76,7 +91,7 @@ export function createSessionsMcpServer(
   return sessionsServer([
     sessionStartTool(appSessionId, chats),
     teammateSaveTool(appSessionId, teammates),
-    checkLimitsTool(limits),
+    checkLimitsTool(limits, chats),
     ...sidebarTools(appSessionId, sidebar),
     ...(watches ? prWatchTools(appSessionId, sidebar, watches) : []),
     ...secretTools(appSessionId, secrets),

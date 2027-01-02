@@ -8,6 +8,7 @@ const TONE = { plain: 'text-muted', asks: 'text-warning', failed: 'text-danger' 
 export function WorkRow({
   mark,
   title,
+  runsOn,
   at,
   words,
   tone = 'plain',
@@ -17,6 +18,8 @@ export function WorkRow({
 }: {
   mark: ReactNode;
   title: string;
+  /** The mark of the agent that does it. */
+  runsOn?: ReactNode;
   /** When it last moved, where that says something. */
   at?: number;
   words: string;
@@ -39,6 +42,7 @@ export function WorkRow({
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-3">
           <span className="min-w-0 flex-1 truncate text-body-strong text-primary">{title}</span>
+          {runsOn && <span className="flex shrink-0 self-center">{runsOn}</span>}
           {at !== undefined && (
             <span className="shrink-0 text-caption tabular-nums text-muted">
               {formatRelativeTime(at)}
