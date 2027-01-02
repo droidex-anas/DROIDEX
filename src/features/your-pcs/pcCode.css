@@ -3,3 +3,8 @@
   font-size: var(--font-size-headline);
   font-weight: 500;
 }
+
+/* Two lines, so an error that takes the place of the help moves nothing. */
+.pc-code-help {
+  min-height: 2lh;
+}

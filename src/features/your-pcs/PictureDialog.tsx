@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { motion } from 'framer-motion';
 import { X } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
@@ -10,6 +10,7 @@ export function PictureDialog({
   picture,
   step,
   isBusy = false,
+  initialFocusRef,
   onClose,
   children,
 }: {
@@ -17,11 +18,19 @@ export function PictureDialog({
   step: string;
   /** Work is under way that closing can't take back. */
   isBusy?: boolean;
+  /** Takes the focus on open. Otherwise the first control does. */
+  initialFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
   children: ReactNode;
 }) {
   return (
-    <Dialog size="form" step={step} dismissible={!isBusy} onClose={onClose}>
+    <Dialog
+      size="form"
+      step={step}
+      dismissible={!isBusy}
+      initialFocusRef={initialFocusRef}
+      onClose={onClose}
+    >
       <div className="no-scrollbar relative -m-6 min-h-0 overflow-y-auto rounded-lg">
         {picture}
         <motion.div

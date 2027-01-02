@@ -10,6 +10,7 @@ import { PC_CODE } from './pcCode';
 import { PcPicture } from './PcPicture';
 import { PictureDialog, PictureWords } from './PictureDialog';
 import { yourPcsApi } from './yourPcs';
+import './pcCode.css';
 
 type Step =
   | { at: 'code'; error: string }
@@ -115,7 +116,7 @@ function TypeCode({
       </div>
       <div
         aria-live="polite"
-        className="mt-4 min-h-8 max-w-sm text-balance text-caption text-muted"
+        className="pc-code-help mt-4 max-w-sm text-balance text-caption text-muted"
       >
         {help}
       </div>

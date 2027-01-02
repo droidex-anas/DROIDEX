@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { YourPcs } from '@droidex/protocol/wire';
 import { Button } from '../../components/ui/Button';
@@ -23,6 +23,8 @@ export function ConnectPcDialog({
   const [linkedWith, setLinkedWith] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  /** It opens here and not on Close, where a stray Enter would end the code. */
+  const words = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let isOpen = true;
     void yourPcsApi()
@@ -54,34 +56,33 @@ export function ConnectPcDialog({
         </Button>
       </PictureDialog>
     );
+  let line: ReactNode = 'On your other computer, choose Add a PC and type this code.';
+  if (error) line = <span className="text-danger">{error}</span>;
+  else if (by !== null) line = `It asks whether to link ${thisComputer()}.`;
   return (
     <PictureDialog
       picture={<PcPicture kind="computer" stage={by === null ? 'waiting' : 'asking'} />}
       step="code"
+      initialFocusRef={words}
       onClose={onClose}
     >
-      <div aria-live="polite">
+      <div ref={words} tabIndex={-1} aria-live="polite" className="outline-none">
         <PictureWords title={by === null ? 'Connect this PC' : `Now confirm on ${by}`}>
-          {by === null
-            ? 'On your other computer, choose Add a PC and type this code.'
-            : `It asks whether to link ${thisComputer()}.`}
+          {line}
         </PictureWords>
       </div>
       <div className="mt-6 flex h-16 w-full items-center justify-center">
         {error ? (
-          <div className="flex items-center gap-4">
-            <p role="alert" className="text-pretty text-left text-body text-danger">
-              {error}
-            </p>
-            <Button
-              onClick={() => {
-                setError('');
-                setAttempt(attempt + 1);
-              }}
-            >
-              Try again
-            </Button>
-          </div>
+          <Button
+            className="w-48"
+            onClick={() => {
+              setError('');
+              setAttempt(attempt + 1);
+              words.current?.focus({ preventScroll: true });
+            }}
+          >
+            Try again
+          </Button>
         ) : (
           <Code code={showing?.code ?? null} isUsed={by !== null} />
         )}
@@ -96,7 +97,7 @@ function Code({ code, isUsed }: { code: string | null; isUsed: boolean }) {
   return (
     <div
       role="img"
-      aria-label={code === null ? 'Getting a code' : `Code: ${[...characters].join(' ')}`}
+      aria-label={code === null ? 'Getting a code' : `Code: ${characters.split('').join(' ')}`}
       className={cn(
         'pc-code flex w-full select-all gap-2 transition-opacity',
         isUsed && 'opacity-40',
