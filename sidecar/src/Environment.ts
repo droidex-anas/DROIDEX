@@ -141,7 +141,7 @@ function windowsExecutableExtensions(pathExt: string | undefined): string[] {
     .filter(Boolean);
 }
 
-const AUTH_MARKER_NAMES = ['auth.v2.key', 'auth.v2.loginkeychain'];
+export const AUTH_MARKER_NAMES = ['auth.v2.key', 'auth.v2.loginkeychain', 'auth.v2.keyring'];
 
 export function hasCliLogin(authDir = join(homedir(), '.factory')): boolean {
   return AUTH_MARKER_NAMES.some((name) => existsSync(join(authDir, name)));

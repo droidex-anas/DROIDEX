@@ -4,7 +4,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { childEnv } from './childEnv.js';
-import { resolveDroidPath, wrapDroidInvocation } from './Environment.js';
+import { hasCliLogin, resolveDroidPath, wrapDroidInvocation } from './Environment.js';
+
+test('a Droid login kept in the Windows keyring counts as signed in', (t) => {
+  const factory = mkdtempSync(join(tmpdir(), 'droidex-cli-login-'));
+  t.after(() => rmSync(factory, { recursive: true, force: true }));
+  assert.equal(hasCliLogin(factory), false);
+  writeFileSync(join(factory, 'auth.v2.keyring'), '');
+  assert.equal(hasCliLogin(factory), true);
+});
 
 test('childEnv drops the app-private variables and keeps the user shell', () => {
   const env = childEnv({

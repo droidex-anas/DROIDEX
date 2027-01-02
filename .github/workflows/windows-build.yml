@@ -48,8 +48,11 @@ jobs:
           sidecar/src/automations/automationStore.test.ts
           sidecar/src/canvas/canvasRuntime.test.ts
           sidecar/src/computerUse/windowsDesktop.test.ts
+          sidecar/src/droidProfiles.test.ts
           sidecar/src/droidexPaths.test.ts
           sidecar/src/processes/processTree.test.ts
+          sidecar/src/providers/droid/droidBotContainment.test.ts
+          sidecar/src/providers/droid/droidLogin.test.ts
           sidecar/src/usage/isPathInside.test.ts
           src/lib/diff.test.ts
           src/lib/pathDisplay.test.ts
