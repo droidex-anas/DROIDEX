@@ -57,7 +57,6 @@ export class MyPcs {
   readonly list: PcList;
   private readonly desk: calls.CallDesk;
   private readonly incoming: IncomingLinks;
-  private readonly budget = linkBudget();
   private readonly links = new Set<PcLink>();
   private readonly dialling = new Map<string, Promise<PcLink>>();
   private readonly joinSecrets = new Map<string, { kind: wire.PcKind; until: number }>();
@@ -95,7 +94,7 @@ export class MyPcs {
     }
     this.incoming = new IncomingLinks(store, {
       relayUrl,
-      budget: this.budget,
+      budget: linkBudget(),
       signal: this.stopping.signal,
       admit: (caller) => this.admit(caller),
       onConnected: this.onConnected.bind(this),
@@ -532,7 +531,7 @@ export class MyPcs {
       startId: this.desk.startId,
       join,
     });
-    const { relayUrl, budget, stopping } = this;
-    return dialPc({ relayUrl, to, budget, signal: stopping.signal, hello, onWaiting });
+    const { relayUrl, stopping } = this;
+    return dialPc({ relayUrl, to, signal: stopping.signal, hello, onWaiting });
   }
 }

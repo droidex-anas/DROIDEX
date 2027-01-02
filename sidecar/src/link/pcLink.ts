@@ -8,6 +8,7 @@ const MAX_STRANGER_CHARS = 4 * 1024;
 const MAX_UNREAD = 64;
 const LAST_WORDS_MS = 2000;
 const QUIET_MS = 5 * 60_000;
+const CHECK_MS = 10_000;
 
 export const linkBudget = () =>
   new remote.SendBudget({ bytesPerSecond: 512 * 1024, framesPerSecond: 180 });
@@ -39,14 +40,16 @@ export class PcLink {
   private readonly waiting = new Map<string, Pending>();
   private answering = 0;
   private quiet?: ReturnType<typeof setTimeout>;
+  private check?: ReturnType<typeof setInterval>;
+  private heard = false;
   constructor(
     private readonly channel: remote.SecureChannel,
     private readonly line: { write: (payload: unknown) => void; close: () => void },
-    budget: remote.SendBudget,
+    pace: { budget: remote.SendBudget; relayCountsFrames: boolean },
   ) {
     const maxChars = () => (this.trusted ? MAX_PACKET_CHARS : MAX_STRANGER_CHARS);
     this.tunnel = new remote.Tunnel({
-      budget,
+      ...pace,
       get maxReceiveChars() {
         return maxChars();
       },
@@ -68,7 +71,11 @@ export class PcLink {
   receive(payload: unknown): void {
     if (++this.waitingFrames > remote.MAX_WAITING_FRAMES) this.close();
     const step = async () => {
-      if (!this.closed) await this.tunnel.receive(await this.channel.decrypt(payload));
+      if (!this.closed) {
+        const frame = await this.channel.decrypt(payload);
+        this.heard = true;
+        await this.tunnel.receive(frame);
+      }
       this.waitingFrames--;
     };
     this.frames = this.frames.then(step).catch(this.close.bind(this));
@@ -104,7 +111,21 @@ export class PcLink {
       }
       this.waiting.set(call.id, [resolve, reject]);
       this.stayOpen();
+      if (this.check) return;
+      this.heard = true;
+      this.check = setInterval(this.checkLine.bind(this), CHECK_MS).unref();
     });
+  }
+  /** A line can die without a close, and a call on it would then wait forever. */
+  private checkLine(): void {
+    if (this.waiting.size === 0) {
+      clearInterval(this.check);
+      this.check = undefined;
+    } else if (this.heard) {
+      this.heard = false;
+      const ping = { method: 'ping', input: null, startId: this.startId, age: 0 };
+      this.call({ id: crypto.randomUUID(), ...ping }).catch(() => undefined);
+    } else this.close();
   }
   lineEnded(): void {
     void this.frames.then(this.close.bind(this));
@@ -113,6 +134,7 @@ export class PcLink {
     if (this.closed) return;
     this.closed = true;
     clearTimeout(this.quiet);
+    clearInterval(this.check);
     this.tunnel.close();
     this.line.close();
     this.waiter?.[1](new PipeClosed());

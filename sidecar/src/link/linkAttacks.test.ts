@@ -9,7 +9,6 @@ import { randomNonce, signIdentity } from '../../../packages/remote/src/index.js
 import { dialPc } from './dialPc.js';
 import { LinkStore, type LinkStorage } from './linkStore.js';
 import { MyPcs, readJoinLink } from './myPcs.js';
-import { linkBudget } from './pcLink.js';
 
 let relayUrl = '';
 const relay = fork(fileURLToPath(new URL('./dev/localRelay.ts', import.meta.url)), {
@@ -77,7 +76,6 @@ async function dialAs(
   const { pipe, welcome } = await dialPc({
     relayUrl,
     to: { id, name: 'it' },
-    budget: linkBudget(),
     signal: AbortSignal.timeout(10_000),
     hello: async (proof) => {
       const signature = await signIdentity(privateKey, proof);

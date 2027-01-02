@@ -12,7 +12,7 @@ import { dialPc } from '../dialPc.js';
 import { linkFile } from '../linkFile.js';
 import { LinkStore, type LinkStorage } from '../linkStore.js';
 import { MyPcs, readJoinLink } from '../myPcs.js';
-import { linkBudget, type PcLink } from '../pcLink.js';
+import type { PcLink } from '../pcLink.js';
 import { UserCheck } from './checkUser.js';
 import { areRunning, ask, cutLines, startCopies, stopCopies } from './copies.js';
 import { soon, Steps } from './steps.js';
@@ -344,7 +344,6 @@ async function dialAs(
   const { pipe, welcome } = await dialPc({
     relayUrl,
     to,
-    budget: linkBudget(),
     signal: new AbortController().signal,
     hello: async (proof) => {
       const signature = await signIdentity(privateKey, proof);

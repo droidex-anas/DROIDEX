@@ -154,8 +154,17 @@ export class RemoteRuns {
       runId: run.runId,
       pc: pc.name,
       ...saved,
-      note: `${now}. Its result will wake this chat when it finishes. Do not wait or poll.`,
+      note: `${now}. Its result will wake this chat when it finishes. Do not wait or poll. To end it early, call run_stop.`,
     };
+  }
+
+  /** Ends one run that the chat started earlier. */
+  async stopRun(appSessionId: string, runId: string) {
+    const job = this.jobs.get(runId);
+    if (job?.run.appSessionId !== appSessionId)
+      throw new Error('This chat has no run with that id. It may have finished already.');
+    await this.stop(job);
+    return { status: 'stopped' as const, runId, pc: job.run.pcName };
   }
 
   /** Ends the chat's runs. Each stop is saved, then sent until the other PC confirms it. */
