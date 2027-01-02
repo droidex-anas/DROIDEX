@@ -14,7 +14,7 @@ tests, builds and other heavy commands. It needs Node 22.13 or newer and Git.
 In DROIDEX, add a PC as a worker. Then run the command it shows here:
 
 \`\`\`
-npx droidex serve <link>
+npx -y droidex serve <link>
 \`\`\`
 
 \`npx droidex\` lists the other commands. Your computers can run anything on this PC as you, so

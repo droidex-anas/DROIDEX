@@ -27,7 +27,7 @@ One computer makes a link, which holds for ten minutes. The new PC opens it: a c
 until you allow it, a worker is in at once. On the worker, run:
 
 ```bash
-npx droidex serve <link>
+npx -y droidex serve <link>
 ```
 
 On a Mac or Linux PC, it asks whether to start with the PC from then on. `npx droidex` shows the
