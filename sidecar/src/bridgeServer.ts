@@ -82,6 +82,8 @@ export function startBridgeServer(options: {
   ) => Promise<BridgeRuntimeSnapshot> | BridgeRuntimeSnapshot;
   // Electron reads it from /health to warn before a quit stops working agents.
   workingSessionCount?: () => number;
+  // Approvals, questions, or secret cards waiting on a human answer.
+  waitingSessionCount?: () => number;
   // Electron keeps a windowless sidecar running for these too.
   reportWakesDue?: () => number;
   // And warns that these do not reach the user while the app is closed.
@@ -132,6 +134,7 @@ export function startBridgeServer(options: {
           return { generation: queue.generation, lastSeq: queue.lastSeq };
         },
         workingSessionCount: () => options.workingSessionCount?.() ?? 0,
+        waitingSessionCount: () => options.waitingSessionCount?.() ?? 0,
         reportWakesDue: () => options.reportWakesDue?.() ?? 0,
         reminders: () => options.reminders?.(),
       })

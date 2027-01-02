@@ -64,7 +64,7 @@ export function createSessionsMcpServer(
   chats: SpawnedChats,
   teammates: TeammateChats,
   limits: HarnessLimits,
-  secrets: SecretToolsHost,
+  secrets?: SecretToolsHost,
   watches?: PrWatchService,
   /** Absent when the user wants no suggested tasks here. */
   tasks?: TaskSuggester,
@@ -82,7 +82,7 @@ export function createSessionsMcpServer(
     checkLimitsTool(limits),
     ...sidebarTools(appSessionId, sidebar),
     ...(watches ? prWatchTools(appSessionId, sidebar, watches) : []),
-    ...secretTools(appSessionId, secrets),
+    ...(secrets ? secretTools(appSessionId, secrets) : []),
     ...(tasks ? taskTools(appSessionId, tasks) : []),
     ...(remoteRuns ? runTools(appSessionId, remoteRuns) : []),
   ]);

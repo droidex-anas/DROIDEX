@@ -257,6 +257,7 @@ export interface SessionManagerOptions extends CanvasHostOptions {
   linkedPcs?: LinkedPcs;
   /** Whether a window is connected, so a chat can be on screen; without it one always is. */
   windowOpen?: () => boolean;
+  desktop?: boolean;
 }
 
 // The renderer caps chat titles the same way (MAX_CHAT_TITLE_LENGTH).
@@ -1519,6 +1520,7 @@ export class SessionManager {
     });
     this.toolServers = new SessionToolServers({
       emit,
+      desktop: options.desktop,
       canvas: canvasHost,
       browsers: resolved.browserSessionManager,
       computerUse: this.computerUse.tool,

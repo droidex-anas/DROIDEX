@@ -57,6 +57,7 @@ export interface StartableLocalMcpResource {
 /** What the servers reach DROIDEX through. */
 export interface SessionToolServersDependencies {
   emit: (event: ServerEvent) => void;
+  desktop?: boolean;
   canvas: {
     canvasWorkspace: () => Promise<CanvasWorkspace>;
     canvasTurns: CanvasTurns;
@@ -174,7 +175,10 @@ export class SessionToolServers {
         : undefined;
     const tasks = managesChats && attended ? this.d.taskSuggester(cwd) : undefined;
     const remoteRuns = this.d.remoteRuns?.pcs.hasPcs() ? this.d.remoteRuns : undefined;
-    const canvas = await this.canvasMcpServer(kind, ref);
+    const hasDesktop = this.d.desktop !== false;
+    const hasAutomations = attended && hasDesktop;
+    const canvas = hasDesktop ? await this.canvasMcpServer(kind, ref) : undefined;
+    const secretTools = hasDesktop ? this.d.secretTools : undefined;
     const makeSessionsServer = () =>
       createSessionsMcpServer(
         appSessionId,
@@ -182,7 +186,7 @@ export class SessionToolServers {
         this.d.spawnedChats,
         this.d.teammateChats,
         this.d.harnessLimits,
-        this.d.secretTools,
+        secretTools,
         this.d.prWatch,
         tasks,
         remoteRuns,
@@ -190,20 +194,20 @@ export class SessionToolServers {
     const savedPc = cwd && managesChats ? await remoteRuns?.preferred.nameFor(cwd) : undefined;
     const guidance = managesChats
       ? [
-          SECRETS_GUIDANCE,
+          secretTools && SECRETS_GUIDANCE,
           tasks && TASK_GUIDANCE,
           !attended && SCHEDULED_GUIDANCE,
           savedPc && runGuideLine(savedPc),
         ]
           .filter(Boolean)
-          .join('\n\n')
+          .join('\n\n') || undefined
       : undefined;
     if (kind === 'codex') {
       const inAppServers = [
         ...(managesChats ? [makeSessionsServer()] : []),
-        ...(attended ? [createAutomationMcpServer(appSessionId, { directSchedule })] : []),
+        ...(hasAutomations ? [createAutomationMcpServer(appSessionId, { directSchedule })] : []),
         ...(libraryServer ? [libraryServer] : []),
-        canvas,
+        ...(canvas ? [canvas] : []),
         ...(await this.agentToolServers(appSessionId, attended)),
         ...(simulatorServer ? [simulatorServer] : []),
       ];
@@ -212,12 +216,12 @@ export class SessionToolServers {
     }
     const { describedMcpServer, lightMcpServer } = await import('./onDemandMcpServer.js');
     const servers: StartableLocalMcpResource[] = [
-      canvas,
+      ...(canvas ? [canvas] : []),
       ...(await this.localAgentToolServers(kind, appSessionId, attended)),
       ...(simulatorServer ? [lightMcpServer(kind, simulatorServer)] : []),
       ...(libraryServer ? [describedMcpServer(libraryServer)] : []),
     ];
-    if (attended) {
+    if (hasAutomations) {
       servers.push(
         this.d.create.automations
           ? this.d.create.automations(appSessionId)
@@ -250,18 +254,22 @@ export class SessionToolServers {
       return { ...(await this.startListeners([project], [])), projectRole: role };
     }
     const appSessionId = () => ref.id;
-    const canvas = await this.canvasMcpServer(kind, ref);
+    const canvas = this.d.desktop !== false ? await this.canvasMcpServer(kind, ref) : undefined;
     // The Project view does not show a worker's cards, so its sign-ins never ask.
     if (kind === 'codex')
       return {
         servers: [],
         configs: this.configuredMcpServers(cwd),
-        inAppServers: [project, canvas, ...(await this.agentToolServers(appSessionId, false))],
+        inAppServers: [
+          project,
+          ...(canvas ? [canvas] : []),
+          ...(await this.agentToolServers(appSessionId, false)),
+        ],
         projectRole: role,
       };
     const servers = [
       project,
-      canvas,
+      ...(canvas ? [canvas] : []),
       ...(await this.localAgentToolServers(kind, appSessionId, false)),
     ];
     return {
@@ -368,7 +376,7 @@ export class SessionToolServers {
       import('./computerUse/computerUseMcpServer.js'),
     ]);
     return [
-      ...(this.d.browsers
+      ...(this.d.desktop !== false && this.d.browsers
         ? [
             createBrowserMcpServer(
               this.d.browsers,

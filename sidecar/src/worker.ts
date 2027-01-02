@@ -4,7 +4,7 @@
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { nonEmptyEnv } from './droidexPaths.js';
 import { errMsg } from './errors.js';
@@ -14,6 +14,7 @@ import { MyPcs } from './link/myPcs.js';
 import { linkRelayUrl, thisPcName } from './link/thisPc.js';
 import { createWorkerLinkKeyStore } from './linkKeyStore.js';
 import { createRunHost } from './runs/runHost.js';
+import { ENGINE_FILES, WorkerEngine } from './workerEngine.js';
 import { isService, workerService } from './workerService.js';
 
 const folder = join(
@@ -87,6 +88,7 @@ async function run(wantsService = false): Promise<void> {
   const unlock = await lockFolder();
   const name = thisPcName();
   const runHost = openRunHost();
+  const engine = new WorkerEngine({ dataDir: join(folder, 'engine') });
   let isStopping = false;
   // Hearing that it was removed doesn't end it then: it shows a code instead.
   let isLinking = !isService;
@@ -109,7 +111,7 @@ async function run(wantsService = false): Promise<void> {
   const close = () => {
     isStopping = true;
     pcs.stop();
-    return runHost.close();
+    return Promise.all([runHost.close(), engine.close()]).then(() => undefined);
   };
   const stop = (exitCode: number) => {
     void close().finally(() => process.exit(exitCode));
@@ -189,11 +191,20 @@ async function askToStartWithPc(): Promise<boolean> {
   return false;
 }
 
-/** The service runs a copy of this file, since the one started here may be a download. */
+/** The service runs copies of this file and its matching engine, since npx may run from a cache. */
 async function keepOwnFile(): Promise<string> {
   const own = await realpath(process.argv[1] ?? '');
-  const kept = join(await realpath(folder), 'worker.mjs');
-  if (own !== kept) await copyFile(own, kept);
+  const from = dirname(own);
+  const to = await realpath(folder);
+  const kept = join(to, 'worker.mjs');
+  if (own !== kept) {
+    await copyFile(own, kept);
+    for (const file of ENGINE_FILES) {
+      const source = join(from, file);
+      const target = join(to, file);
+      if (source !== target && existsSync(source)) await copyFile(source, target);
+    }
+  }
   return kept;
 }
 
@@ -217,7 +228,15 @@ async function leave(): Promise<void> {
   await rm(join(folder, 'key'), { force: true });
   // Also ends a command that a crash left running in them.
   await openRunHost().deleteCopies();
-  for (const name of ['list.json', 'runs', 'worker.mjs', 'no-autostart', 'lock'])
+  for (const name of [
+    'list.json',
+    'runs',
+    'engine',
+    'worker.mjs',
+    ...ENGINE_FILES,
+    'no-autostart',
+    'lock',
+  ])
     await rm(join(folder, name), { recursive: true, force: true });
   // Stays when the user put something else in it.
   await rmdir(folder).catch(() => undefined);

@@ -58,6 +58,9 @@ import {
   type TidyModel,
 } from './library/memoryTidy.js';
 
+// Electron utilityProcess and forked desktop hosts keep an IPC parent channel;
+// a headless worker spawns this engine over stdio only, for chats alone.
+const hasDesktop = typeof process.send === 'function';
 const initialFactoryApiKey = await requestFactoryApiKey();
 const REQUESTED_PORT = bridgePort(process.env.BRIDGE_PORT ?? '0');
 const TOKEN = requiredSecret('BRIDGE_TOKEN');
@@ -68,24 +71,28 @@ const EXIT_ON_STDIN_CLOSE = process.env.BRIDGE_EXIT_ON_STDIN_CLOSE !== '0';
 
 let shuttingDown = false;
 const canvasScopes = new CanvasScopes();
-const library = new LibraryService(droidexUserDataDir());
+const library = hasDesktop ? new LibraryService(droidexUserDataDir()) : undefined;
 // eslint-disable-next-line prefer-const -- assigned once after the canvas boot closure exists.
 let manager: SessionManager;
 let automationManager: AutomationManager | null = null;
 let openBot: OpenBot | undefined;
-const usage = new UsageWorkerClient({
-  workerData: {
-    databasePath: join(droidexUserDataDir(), 'usage.sqlite'),
-    // Alt profiles run Droid under their own HOME, so their sessions live there.
-    droidSettingsRoots: [...droidSettingsRoots(), ...altSessionRoots().map(({ root }) => root)],
-  },
-  onError: (error) => {
-    console.error('Usage ledger failed:', error);
-  },
-});
-const usageSessions = new UsageSessionQueue(usage, (error) => {
-  console.error('DROIDEX session ledger failed:', error);
-});
+const usage = hasDesktop
+  ? new UsageWorkerClient({
+      workerData: {
+        databasePath: join(droidexUserDataDir(), 'usage.sqlite'),
+        // Alt profiles run Droid under their own HOME, so their sessions live there.
+        droidSettingsRoots: [...droidSettingsRoots(), ...altSessionRoots().map(({ root }) => root)],
+      },
+      onError: (error) => {
+        console.error('Usage ledger failed:', error);
+      },
+    })
+  : undefined;
+const usageSessions = usage
+  ? new UsageSessionQueue(usage, (error) => {
+      console.error('DROIDEX session ledger failed:', error);
+    })
+  : undefined;
 
 // Projects open at startup, so due wakes run; a failed open is tried again on the next use.
 let projectRuntime: Promise<{ projects: ProjectService; runtime: ProjectRuntime }> | undefined;
@@ -117,10 +124,10 @@ function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: Proj
       openProjects = projects;
       openProjectRuntime = runtime;
       projects.onChange((id) => {
-        prWatch.reconcile();
+        prWatch?.reconcile();
         openBot?.runtime.news.projectChanged(id);
       });
-      prWatch.reconcile();
+      prWatch?.reconcile();
       return { projects, runtime };
     } catch (error) {
       runtime.close();
@@ -152,35 +159,45 @@ const canvasStorage = new CanvasStorageLoader({
 });
 // A resumed canvas-attached chat must mint its first lease with that canvas.
 // Only persisted storage pays this boot cost; a canvas-free profile stays lazy.
-await canvasStorage.openPersisted().catch((error: unknown) => {
-  console.error('Canvas storage did not open during startup:', error);
-});
+if (hasDesktop) {
+  await canvasStorage.openPersisted().catch((error: unknown) => {
+    console.error('Canvas storage did not open during startup:', error);
+  });
+}
 
-const projectImages = createDesktopImageChannel();
+const projectImages = hasDesktop ? createDesktopImageChannel() : undefined;
 const server = startBridgeServer({
   requestedPort: REQUESTED_PORT,
   token: TOKEN,
-  canvasImages: {
-    secret: CANVAS_ASSET_SECRET,
-    importImage: async (request) => {
-      const { requestId } = request;
-      const isWanted = () => requestId === undefined || projectImages.isWaiting(requestId);
-      return (await loadCanvasWorkspace()).importCanvasImage(request, isWanted);
-    },
-    importKitImage: async (request) => {
-      const { importKitImage } = await import('./canvas/kitAssets.js');
-      return importKitImage(request);
-    },
-  },
+  ...(projectImages
+    ? {
+        canvasImages: {
+          secret: CANVAS_ASSET_SECRET,
+          importImage: async (request) => {
+            const { requestId } = request;
+            const isWanted = () => requestId === undefined || projectImages.isWaiting(requestId);
+            return (await loadCanvasWorkspace()).importCanvasImage(request, isWanted);
+          },
+          importKitImage: async (request) => {
+            const { importKitImage } = await import('./canvas/kitAssets.js');
+            return importKitImage(request);
+          },
+        },
+      }
+    : {}),
   canvasExportToken: CANVAS_EXPORT_TOKEN,
   library,
   admitProjectExport: (appSessionId) => manager.admitProjectExport(appSessionId),
   onCommand: async (command, pageId, reply) => {
+    if (!hasDesktop) {
+      const desktopOnly = desktopOnlyMessage(command.type);
+      if (desktopOnly) throw new Error(desktopOnly);
+    }
     if (reply && isBotCommand(command)) {
       reply(await handleBotCommand(command));
       return;
     }
-    if (await handleLibraryCommand(command, reply)) return;
+    if (handleLibraryCommand && (await handleLibraryCommand(command, reply))) return;
     if (await handleProjectCommand(command)) return;
     await manager.refuseBotTarget(command);
     if (await handleCanvasCommand(command, pageId)) return;
@@ -197,20 +214,25 @@ const server = startBridgeServer({
   },
   getSnapshot: async (reason) => ({
     ...(await manager.runtimeSnapshot(reason)),
-    prWatches: prWatch.snapshot(),
+    prWatches: prWatch?.snapshot() ?? [],
   }),
   visibleEvent: (event) => windowEvent(event, (id) => manager.isBotSession(id)),
   onWindowConnected: () => {
     manager.windowConnected();
-    server.broadcast({ type: 'pr_watch.snapshot', prWatches: prWatch.snapshot() });
+    if (prWatch) server.broadcast({ type: 'pr_watch.snapshot', prWatches: prWatch.snapshot() });
   },
   workingSessionCount: () => manager.workingSessionCount(),
+  waitingSessionCount: () => manager.interactions.waitingCount(),
   reportWakesDue: () => manager.reportWakesDue() + (openBot?.runtime.wakesDue() ?? 0),
   reminders: () => openBot?.runtime.remindersAhead(),
-  getProfileUsage: async () => {
-    await usageSessions.queue([], true);
-    return await usage.snapshot();
-  },
+  ...(usage && usageSessions
+    ? {
+        getProfileUsage: async () => {
+          await usageSessions.queue([], true);
+          return await usage.snapshot();
+        },
+      }
+    : {}),
   onChildHistoryWatch: (owner, command) => {
     manager.setChildHistoryWatch(owner, command);
   },
@@ -245,78 +267,88 @@ function watchFolder(id: string): string | null | undefined {
     return null;
   return manager.projectFolder(id);
 }
-const prWatch = new PrWatchService(new PrWatchStore(droidexUserDataDir()), {
-  cwd: watchFolder,
-  canRunOutsideWatch: (id, clientId) =>
-    manager.canRunOutsideWatch(id, clientId, (client) => outsideSecrets.chatCap(client)),
-  isAutoFixTurn: (id) => manager.isAutoFixTurn(id),
-  wakesForOpened: (id) => {
-    const chat = manager.sessionSummary(id);
-    return !!chat && !chat.projectTools && !openProjects?.hasSession(id);
-  },
-  emit: (event) => {
-    server.broadcast(event);
-  },
-  async deliver(id, prompt, current) {
-    const { projects, runtime } = await loadProjectRuntime();
-    const summary = manager.sessionSummary(id);
-    if (!current() || shuttingDown) return { status: 'cancelled' };
-    if (summary?.appSessionId !== id || manager.isBotSession(id))
-      return { status: 'unavailable', error: 'Chat unavailable.' };
-    if (projects.hasSession(id) || summary.projectTools)
-      return runtime.autoFix(id, prompt, current);
-    if (!manager.canOpenInBackground(id))
-      return {
-        status: 'unavailable',
-        error: 'Cannot background-open a Droid chat started outside DROIDEX.',
-      };
-    return manager.lifecycle.deliverScheduled(
-      id,
-      prompt,
-      () => current() && !projects.hasSession(id) && manager.canOpenInBackground(id),
-      { autoFix: true },
-    );
-  },
-});
-const followOpened = openedPullRequests((appSessionId, prUrl) => {
-  // A Project shows its workers' PRs itself, and Bot follows its writers'.
-  if (manager.isBotSession(appSessionId)) return;
-  const followed = prWatch.opened(appSessionId, prUrl).catch((error: unknown) => {
-    console.error(`Could not follow the PR a chat opened: ${errMsg(error)}`);
-    return undefined;
-  });
-  newPullRequests.opened(appSessionId, followed);
-});
-const newPullRequests = new NewPullRequests(() => manager);
-const secretsChannel = createSecretsChannel();
-const agentDesktop = process.env.DROIDEX_AGENT_DESKTOP;
+const prWatch = hasDesktop
+  ? new PrWatchService(new PrWatchStore(droidexUserDataDir()), {
+      cwd: watchFolder,
+      canRunOutsideWatch: (id, clientId) =>
+        manager.canRunOutsideWatch(id, clientId, (client) => outsideSecrets?.chatCap(client)),
+      isAutoFixTurn: (id) => manager.isAutoFixTurn(id),
+      wakesForOpened: (id) => {
+        const chat = manager.sessionSummary(id);
+        return !!chat && !chat.projectTools && !openProjects?.hasSession(id);
+      },
+      emit: (event) => {
+        server.broadcast(event);
+      },
+      async deliver(id, prompt, current) {
+        const { projects, runtime } = await loadProjectRuntime();
+        const summary = manager.sessionSummary(id);
+        if (!current() || shuttingDown) return { status: 'cancelled' };
+        if (summary?.appSessionId !== id || manager.isBotSession(id))
+          return { status: 'unavailable', error: 'Chat unavailable.' };
+        if (projects.hasSession(id) || summary.projectTools)
+          return runtime.autoFix(id, prompt, current);
+        if (!manager.canOpenInBackground(id))
+          return {
+            status: 'unavailable',
+            error: 'Cannot background-open a Droid chat started outside DROIDEX.',
+          };
+        return manager.lifecycle.deliverScheduled(
+          id,
+          prompt,
+          () => current() && !projects.hasSession(id) && manager.canOpenInBackground(id),
+          { autoFix: true },
+        );
+      },
+    })
+  : undefined;
+const newPullRequests = hasDesktop ? new NewPullRequests(() => manager) : undefined;
+const followOpened =
+  prWatch && newPullRequests
+    ? openedPullRequests((appSessionId, prUrl) => {
+        // A Project shows its workers' PRs itself, and Bot follows its writers'.
+        if (manager.isBotSession(appSessionId)) return;
+        const followed = prWatch.opened(appSessionId, prUrl).catch((error: unknown) => {
+          console.error(`Could not follow the PR a chat opened: ${errMsg(error)}`);
+          return undefined;
+        });
+        newPullRequests.opened(appSessionId, followed);
+      })
+    : undefined;
+const secretsChannel = hasDesktop ? createSecretsChannel() : undefined;
+const agentDesktop = hasDesktop ? process.env.DROIDEX_AGENT_DESKTOP : undefined;
 const cursors = import.meta.url.endsWith('.ts')
   ? '../../src/components/computer-use/cursors'
   : './cursors';
 const linkFolder = join(droidexUserDataDir(), 'link');
-const runHost = createRunHost({
-  copiesDir: join(linkFolder, 'copies'),
-  runsDir: join(linkFolder, 'runs'),
-});
-const link = new LinkHost({
-  name: thisPcName(),
-  relayUrl: linkRelayUrl(),
-  keys: createDesktopLinkKeyStore(),
-  user: createDesktopLinkedUser(),
-  file: linkFile(join(linkFolder, 'list.json')),
-  onChange: pushToWindow,
-  runs: runHost,
-});
+const runHost = hasDesktop
+  ? createRunHost({
+      copiesDir: join(linkFolder, 'copies'),
+      runsDir: join(linkFolder, 'runs'),
+    })
+  : undefined;
+const link =
+  hasDesktop && runHost
+    ? new LinkHost({
+        name: thisPcName(),
+        relayUrl: linkRelayUrl(),
+        keys: createDesktopLinkKeyStore(),
+        user: createDesktopLinkedUser(),
+        file: linkFile(join(linkFolder, 'list.json')),
+        onChange: pushToWindow,
+        runs: runHost,
+      })
+    : undefined;
 manager = new SessionManager(
   (event) => {
-    if (event.type === 'session.created') void usageSessions.queue([event.session.appSessionId]);
+    if (event.type === 'session.created') void usageSessions?.queue([event.session.appSessionId]);
     manager.chatLaunches.observe(event);
     openBot?.runtime.observe(event);
-    if (event.type === 'event.appended') followOpened(event.event);
-    if (event.type === 'session.closed') newPullRequests.closed(event.appSessionId);
+    if (event.type === 'event.appended') followOpened?.(event.event);
+    if (event.type === 'session.closed') newPullRequests?.closed(event.appSessionId);
     if (event.type === 'session.updated' && !event.session.streaming) {
-      prWatch.available(event.session.appSessionId);
-      void newPullRequests.turnEnded(event.session);
+      prWatch?.available(event.session.appSessionId);
+      void newPullRequests?.turnEnded(event.session);
     }
     whenProjectsOpen((runtime) => {
       runtime.observe(event);
@@ -329,74 +361,83 @@ manager = new SessionManager(
     server.broadcast(event);
   },
   {
-    loadProjects,
-    prWatch,
-    linkedPcs: link,
+    desktop: hasDesktop,
     initialFactoryApiKey: initialFactoryApiKey ?? undefined,
-    canvasTurns,
-    canvasWorkspace: () => loadCanvasWorkspace(),
-    canvasCapture: (canvasId, ref, signal, image) =>
-      loadCanvasSubsystem().then(({ bridge }) => bridge.capture(canvasId, ref, signal, image)),
-    kitPreviews,
-    importProjectImage: projectImages.importImage,
-    requestBrowser: createDesktopBrowserChannel(),
-    requestSimulator: process.connected ? createDesktopSimulatorChannel() : undefined,
-    tellSimulators: (news) => {
-      if (process.connected) process.send?.(news);
-    },
-    secretsChannel,
-    agentDesktop: agentDesktop
-      ? {
-          program: agentDesktop,
-          cursors: fileURLToPath(new URL(cursors, import.meta.url)),
-        }
-      : undefined,
     windowOpen: () => server.windowOpen(),
-    beforeFirstTurn: (session, clientRef, canvas, admission): Promise<void> =>
-      prepareSessionFirstTurn(
-        session,
-        { clientRef, canvas },
-        manager.chatLaunches,
-        loadCanvasWorkspace,
-        (event) => {
-          server.broadcast(event);
-        },
-        admission,
-      ),
-    library,
-    projectForSession: (id) => openProjects?.projectForSession(id),
-    onSessionAvailable: (appSessionId) => {
-      prWatch.available(appSessionId);
-      void automationManager?.observeSessionAvailability(appSessionId).catch((error: unknown) => {
-        console.error('Automation availability observer failed', error);
-      });
-    },
-    projectTools: {
-      serve: async (session) =>
-        (await loadProjectRuntime().catch(() => undefined))?.runtime.serve(session),
-      // A Project chat waits when Projects cannot open to say whether it may run.
-      mayContinue: async (appSessionId, projectTools) =>
-        (await loadProjectRuntime().catch(() => undefined))?.runtime.mayContinue(
-          appSessionId,
-          projectTools,
-        ) ?? false,
-      refusedTurn: (appSessionId, projectTools) =>
-        openProjectRuntime?.refusedTurn(appSessionId, projectTools),
-      heardUser: (appSessionId, text) => {
-        whenProjectsOpen((runtime) => {
-          runtime.heardUser(appSessionId, text);
-        });
-      },
-    },
-    onScheduledCapacityChanged: () => {
-      prWatch.available();
-      whenProjectsOpen((runtime) => {
-        runtime.capacityChanged();
-      });
-      void automationManager?.observeSchedulingCapacity().catch((error: unknown) => {
-        console.error('Automation scheduling capacity observer failed', error);
-      });
-    },
+    ...(hasDesktop
+      ? {
+          loadProjects,
+          prWatch,
+          linkedPcs: link,
+          canvasTurns,
+          canvasWorkspace: () => loadCanvasWorkspace(),
+          canvasCapture: (canvasId, ref, signal, image) =>
+            loadCanvasSubsystem().then(({ bridge }) =>
+              bridge.capture(canvasId, ref, signal, image),
+            ),
+          kitPreviews,
+          importProjectImage: projectImages?.importImage,
+          requestBrowser: createDesktopBrowserChannel(),
+          requestSimulator: createDesktopSimulatorChannel(),
+          tellSimulators: (news) => {
+            if (process.connected) process.send?.(news);
+          },
+          secretsChannel,
+          agentDesktop: agentDesktop
+            ? {
+                program: agentDesktop,
+                cursors: fileURLToPath(new URL(cursors, import.meta.url)),
+              }
+            : undefined,
+          beforeFirstTurn: (session, clientRef, canvas, admission): Promise<void> =>
+            prepareSessionFirstTurn(
+              session,
+              { clientRef, canvas },
+              manager.chatLaunches,
+              loadCanvasWorkspace,
+              (event) => {
+                server.broadcast(event);
+              },
+              admission,
+            ),
+          library,
+          projectForSession: (id) => openProjects?.projectForSession(id),
+          onSessionAvailable: (appSessionId) => {
+            prWatch?.available(appSessionId);
+            void automationManager
+              ?.observeSessionAvailability(appSessionId)
+              .catch((error: unknown) => {
+                console.error('Automation availability observer failed', error);
+              });
+          },
+          projectTools: {
+            serve: async (session) =>
+              (await loadProjectRuntime().catch(() => undefined))?.runtime.serve(session),
+            // A Project chat waits when Projects cannot open to say whether it may run.
+            mayContinue: async (appSessionId, projectTools) =>
+              (await loadProjectRuntime().catch(() => undefined))?.runtime.mayContinue(
+                appSessionId,
+                projectTools,
+              ) ?? false,
+            refusedTurn: (appSessionId, projectTools) =>
+              openProjectRuntime?.refusedTurn(appSessionId, projectTools),
+            heardUser: (appSessionId, text) => {
+              whenProjectsOpen((runtime) => {
+                runtime.heardUser(appSessionId, text);
+              });
+            },
+          },
+          onScheduledCapacityChanged: () => {
+            prWatch?.available();
+            whenProjectsOpen((runtime) => {
+              runtime.capacityChanged();
+            });
+            void automationManager?.observeSchedulingCapacity().catch((error: unknown) => {
+              console.error('Automation scheduling capacity observer failed', error);
+            });
+          },
+        }
+      : {}),
   },
 );
 
@@ -437,21 +478,24 @@ if (interruptedRemovals.size > 0) {
   reconciliationTimer.unref();
   void reconcileInterruptedRemovals();
 }
-answerWindow(link);
-registerTerminalAdmission((cwd) => manager.lifecycle.acquireTerminalAdmission(cwd), process);
-void loadProjectRuntime()
-  .then(({ runtime }) => runtime.reportStoppedWorkers())
-  .catch((error: unknown) => {
-    console.error('Projects did not open during startup:', error);
-  });
-void usageSessions.queue(manager.history.appSessionIds());
-// Indexing runs in the background from shortly after launch so the ledger
-// keeps up live, without slowing startup or waiting for Profile to open.
-const usageStartTimer = setTimeout(() => {
-  usage.start();
-  void usageSessions.queue([], true);
-}, USAGE_WORKER_START_DELAY_MS);
-usageStartTimer.unref();
+let usageStartTimer: ReturnType<typeof setTimeout> | undefined;
+if (hasDesktop && link && usage && usageSessions) {
+  answerWindow(link);
+  registerTerminalAdmission((cwd) => manager.lifecycle.acquireTerminalAdmission(cwd), process);
+  void loadProjectRuntime()
+    .then(({ runtime }) => runtime.reportStoppedWorkers())
+    .catch((error: unknown) => {
+      console.error('Projects did not open during startup:', error);
+    });
+  void usageSessions.queue(manager.history.appSessionIds());
+  // Indexing runs in the background from shortly after launch so the ledger
+  // keeps up live, without slowing startup or waiting for Profile to open.
+  usageStartTimer = setTimeout(() => {
+    usage.start();
+    void usageSessions.queue([], true);
+  }, USAGE_WORKER_START_DELAY_MS);
+  usageStartTimer.unref();
+}
 
 const handleProjectCommand = createProjectCommandHandler(loadProjectRuntime, (event) => {
   server.broadcast(event);
@@ -471,7 +515,7 @@ async function startTidySession(prompt: string, model: TidyModel): Promise<void>
   });
 }
 let libraryRefresh: NodeJS.Timeout | undefined;
-library.onChange((info) => {
+library?.onChange((info) => {
   // A backfill can discover hundreds of files. Each notification requests a full snapshot.
   libraryRefresh ??= setTimeout(() => {
     libraryRefresh = undefined;
@@ -491,10 +535,11 @@ function syncLibrary() {
 }
 
 function librarySyncStopped(): boolean {
-  return shuttingDown || library.closed;
+  return shuttingDown || !library || library.closed;
 }
 
 async function backfillLibrary() {
+  if (!library) return { artifactsAdded: 0, memoriesAdded: 0 };
   const [, projects] = await Promise.all([
     manager.whenSessionHistoryReady(),
     loadProjects().catch((error: unknown) => {
@@ -515,31 +560,33 @@ async function backfillLibrary() {
   return { ...outcome, artifactsAdded: outcome.artifactsAdded + historyCount };
 }
 
-const handleLibraryCommand = createLibraryCommandHandler({
-  library,
-  syncLibrary,
-  emit: (event) => {
-    server.broadcast(event);
-  },
-  startTidySession,
-  startImportAgentSession: async ({ sourcePaths, provider, modelId, cwd }) => {
-    const clientRef = `library-import:${Date.now().toString(36)}`;
-    const prompt = buildAgentImportPrompt(sourcePaths);
-    await manager.startChat({
-      type: 'session.create',
-      clientRef,
-      title: 'Import memory to Library',
-      goal: prompt,
-      cwd: cwd ?? '',
-      sessionPurpose: 'chat',
-      interactionMode: 'auto',
-      autonomy: 'off',
-      ...(provider ? { provider } : {}),
-      ...(modelId ? { modelId } : {}),
-    });
-    return undefined;
-  },
-});
+const handleLibraryCommand = library
+  ? createLibraryCommandHandler({
+      library,
+      syncLibrary,
+      emit: (event) => {
+        server.broadcast(event);
+      },
+      startTidySession,
+      startImportAgentSession: async ({ sourcePaths, provider, modelId, cwd }) => {
+        const clientRef = `library-import:${Date.now().toString(36)}`;
+        const prompt = buildAgentImportPrompt(sourcePaths);
+        await manager.startChat({
+          type: 'session.create',
+          clientRef,
+          title: 'Import memory to Library',
+          goal: prompt,
+          cwd: cwd ?? '',
+          sessionPurpose: 'chat',
+          interactionMode: 'auto',
+          autonomy: 'off',
+          ...(provider ? { provider } : {}),
+          ...(modelId ? { modelId } : {}),
+        });
+        return undefined;
+      },
+    })
+  : undefined;
 
 type CanvasBridge = ReturnType<typeof createCanvasCommandHandler>;
 
@@ -574,7 +621,7 @@ function loadCanvasSubsystem(): Promise<CanvasSubsystem> {
             for (const frame of event.change.frames) {
               if (frame.hidden || !frame.revisionId) continue;
               try {
-                library.captureFrame({
+                library?.captureFrame({
                   canvasId: event.change.canvasId,
                   frameId: frame.designId,
                   frameName: frame.name,
@@ -677,7 +724,7 @@ configureAutomationLookup({
     await (await loadedAutomations())?.removeForTeammate(teammateId);
   },
 });
-if (existsSync(join(droidexUserDataDir(), 'automations.json'))) {
+if (hasDesktop && existsSync(join(droidexUserDataDir(), 'automations.json'))) {
   void loadAutomationManager().catch(() => undefined);
 }
 
@@ -691,24 +738,29 @@ server.ready
     setImmediate(() => {
       if (shuttingDown) return;
       manager.sessionFiles.start();
-      void link.start();
       void manager.resumeReports().catch((error: unknown) => {
         console.error('Chat reports could not resume:', errMsg(error));
       });
-      void manager
-        .whenSessionsKnown()
-        .then(() => {
-          if (!shuttingDown) {
-            prWatch.reconcile();
-            prWatch.start();
-          }
-        })
-        .catch((error: unknown) => {
-          console.error('PR watches could not load chats:', errMsg(error));
+      if (!hasDesktop) return;
+      void link?.start();
+      if (prWatch) {
+        void manager
+          .whenSessionsKnown()
+          .then(() => {
+            if (!shuttingDown) {
+              prWatch.reconcile();
+              prWatch.start();
+            }
+          })
+          .catch((error: unknown) => {
+            console.error('PR watches could not load chats:', errMsg(error));
+          });
+      }
+      if (library) {
+        void syncLibrary().catch((error: unknown) => {
+          if (!shuttingDown) server.broadcast({ type: 'library.error', message: errMsg(error) });
         });
-      void syncLibrary().catch((error: unknown) => {
-        if (!shuttingDown) server.broadcast({ type: 'library.error', message: errMsg(error) });
-      });
+      }
     });
   })
   .catch((error: unknown) => {
@@ -719,13 +771,15 @@ server.ready
   });
 
 // Agents outside DROIDEX reach the secret and session tools here, once main says one is connected.
-const outsideSecrets = startOutsideEndpoint(
-  secretsChannel,
-  (event) => {
-    server.broadcast(event);
-  },
-  (caller) => manager.outsideSessionTools(caller),
-);
+const outsideSecrets = secretsChannel
+  ? startOutsideEndpoint(
+      secretsChannel,
+      (event) => {
+        server.broadcast(event);
+      },
+      (caller) => manager.outsideSessionTools(caller),
+    )
+  : undefined;
 
 // At boot Bot settles what the last run left in flight and keeps queued work
 // moving with Home closed; a failed start is tried again on the next `bot.*`
@@ -738,9 +792,11 @@ function loadBot(): Promise<OpenBot> {
   });
   return botReady;
 }
-void loadBot().catch((error: unknown) => {
-  console.error('Bot did not start:', error);
-});
+if (hasDesktop) {
+  void loadBot().catch((error: unknown) => {
+    console.error('Bot did not start:', error);
+  });
+}
 
 async function startBot(): Promise<OpenBot> {
   openBot ??= await createBot();
@@ -816,11 +872,11 @@ async function shutdown(): Promise<void> {
   // The usage worker's delayed start must never fire into a settling shutdown;
   // its own stage only runs after sessions drain, which is far too late.
   clearTimeout(usageStartTimer);
-  link.stop();
+  link?.stop();
   openBot?.runtime.stop();
-  const savedWatches = prWatch.close();
+  const savedWatches = prWatch?.close();
   stopReconciliationTimer();
-  void outsideSecrets.close();
+  void outsideSecrets?.close();
   whenProjectsOpen((runtime) => {
     runtime.close();
   });
@@ -837,7 +893,12 @@ async function shutdown(): Promise<void> {
         canvasAdmission.abort();
       },
       shutdownSessions: async () => {
-        await Promise.all([manager.shutdown(), savedWatches, settleBotCommands(), runHost.close()]);
+        await Promise.all([
+          manager.shutdown(),
+          savedWatches,
+          settleBotCommands(),
+          runHost?.close(),
+        ]);
         // Closing Home's session settles what was being handed to it.
         await Promise.race([openBot?.runtime.settled(), delay(2_000)]);
         await openBot?.service.idle();
@@ -862,15 +923,15 @@ async function shutdown(): Promise<void> {
       },
       shutdownUsage: async () => {
         try {
-          await usageSessions.flushIfStarted();
+          await usageSessions?.flushIfStarted();
           await turnsLogged();
         } finally {
           try {
-            library.close();
+            library?.close();
           } catch {
             // Ignore shutdown DB close errors.
           }
-          await usage.close();
+          await usage?.close();
         }
       },
       disableMetrics: () => {
@@ -884,6 +945,21 @@ async function shutdown(): Promise<void> {
   }
   clearTimeout(forceExit);
   process.exit();
+}
+
+function desktopOnlyMessage(commandType: ClientCommand['type']): string | undefined {
+  if (commandType.startsWith('bot.')) return 'Bot is only available in the DROIDEX desktop app.';
+  if (commandType.startsWith('library.'))
+    return 'Library is only available in the DROIDEX desktop app.';
+  if (commandType.startsWith('project.') || commandType.startsWith('projects.'))
+    return 'Projects are only available in the DROIDEX desktop app.';
+  if (commandType.startsWith('canvas.'))
+    return 'Canvas is only available in the DROIDEX desktop app.';
+  if (commandType.startsWith('automations.'))
+    return 'Automations are only available in the DROIDEX desktop app.';
+  if (commandType === 'computerUse.picture')
+    return 'Computer use is only available in the DROIDEX desktop app.';
+  return undefined;
 }
 
 function requiredSecret(name: 'BRIDGE_TOKEN' | 'CANVAS_ASSET_SECRET'): string {

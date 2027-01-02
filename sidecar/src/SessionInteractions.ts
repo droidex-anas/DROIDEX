@@ -886,6 +886,12 @@ export class SessionInteractions {
     return { approvals, questions, secrets };
   }
 
+  /** Approvals, questions, and secret cards waiting on an answer. */
+  waitingCount(): number {
+    const { approvals, questions, secrets } = this.waiting(() => true);
+    return approvals.length + questions.length + secrets.length;
+  }
+
   /** Any question still open, including one asked while working. */
   hasOpenQuestion(appSessionId: string): boolean {
     return (this.scopes.get(appSessionId)?.pendingQuestions.size ?? 0) > 0;

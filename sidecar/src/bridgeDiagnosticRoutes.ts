@@ -9,6 +9,7 @@ interface BridgeDiagnosticRouteOptions {
   port: number;
   transport: () => { generation: string; lastSeq: number };
   workingSessionCount: () => number;
+  waitingSessionCount: () => number;
   reportWakesDue: () => number;
   reminders: () => RemindersAhead | undefined;
 }
@@ -39,6 +40,7 @@ function serveHealth(
       lastSeq: transport.lastSeq,
       eventLoopDelayMs: hotPathMetrics.eventLoopMeanMs(),
       workingSessions: options.workingSessionCount(),
+      waitingSessions: options.waitingSessionCount(),
       reportWakesDue: options.reportWakesDue(),
       reminders: options.reminders(),
     }),
