@@ -1,24 +1,42 @@
 // What a hacked PC, here linux, must never manage against the other PCs of its user.
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { after, before, test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import type { LinkHello, PagePc, PcKind } from '@droidex/protocol/wire';
-import { randomNonce, signIdentity } from '../../../packages/remote/src/index.js';
-import { dialPc } from './dialPc.js';
+import type { Invitation, LinkHello, PagePc, PcKind } from '@droidex/protocol/wire';
+import {
+  encodeBase64,
+  fingerprint,
+  randomNonce,
+  signIdentity,
+} from '../../../packages/remote/src/index.js';
+import { claimHandle } from '../remote/relayConnection.js';
+import { Cpace } from './cpace.js';
+import { dialPc, IncomingLinks, openPipe, Unreachable } from './dialPc.js';
+import { addressKey, readCode, showCodes } from './linkCode.js';
 import { LinkStore, type LinkStorage } from './linkStore.js';
-import { MyPcs, readJoinLink } from './myPcs.js';
+import { MyPcs } from './myPcs.js';
+import { PipeClosed, type PcLink } from './pcLink.js';
 
-let relayUrl = '';
-const relay = fork(fileURLToPath(new URL('./dev/localRelay.ts', import.meta.url)), {
-  execArgv: ['--import', 'tsx'],
-});
+// The second one is in the hands of an attacker.
+const relays = [1, 2].map(() =>
+  fork(fileURLToPath(new URL('./dev/localRelay.ts', import.meta.url)), {
+    execArgv: ['--import', 'tsx'],
+  }),
+);
+let [relayUrl, evilUrl] = ['', ''];
 before(async () => {
-  const [{ port }] = (await once(relay, 'message')) as [{ port: number }];
-  relayUrl = `ws://127.0.0.1:${String(port)}`;
+  [relayUrl = '', evilUrl = ''] = await Promise.all(
+    relays.map(async (relay) => {
+      const [{ port }] = (await once(relay, 'message')) as [{ port: number }];
+      return `ws://127.0.0.1:${String(port)}`;
+    }),
+  );
 });
-after(() => relay.kill());
+after(() => {
+  for (const relay of relays) relay.kill();
+});
 
 function memory(): LinkStorage {
   const saved = new Map<string, string>();
@@ -31,24 +49,48 @@ function memory(): LinkStorage {
     saveList: save('list'),
   };
 }
-async function open(t: TestContext, name: string, storage = memory()): Promise<MyPcs> {
-  const pcs = await MyPcs.open({ relayUrl, name }, storage);
+async function open(
+  t: TestContext,
+  name: string,
+  storage = memory(),
+  url = relayUrl,
+): Promise<MyPcs> {
+  const pcs = await MyPcs.open({ relayUrl: url, name }, storage);
   t.after(() => {
     pcs.stop();
   });
   return pcs;
 }
-/** `by` lets a new PC in, and has told the others when this returns. */
-async function add(t: TestContext, by: MyPcs, name: string, kind: PcKind = 'computer') {
+/** Shows codes on a PC. `code` waits for the first, second or later one. */
+function showCode(pcs: MyPcs, kind: PcKind = 'computer') {
+  const codes: string[] = [];
+  const shown = new EventEmitter();
+  const joined = pcs.showCode({
+    kind,
+    onShow: (showing) => {
+      if (!showing?.code || codes.includes(showing.code)) return;
+      codes.push(showing.code);
+      shown.emit('code');
+    },
+  });
+  const code = async (index: number) => {
+    while (codes.length <= index) await once(shown, 'code');
+    return codes[index] ?? '';
+  };
+  return { joined, code };
+}
+/** The user types the code of a PC on `by`, and says yes. The others know it when this returns. */
+async function link(by: MyPcs, pcs: MyPcs, kind?: PcKind): Promise<string> {
+  const { joined, code } = showCode(pcs, kind);
+  await by.find(await code(0));
+  const { id } = await by.add();
+  await joined;
+  return id;
+}
+async function add(t: TestContext, by: MyPcs, name: string, kind?: PcKind) {
   const storage = memory();
   const pcs = await open(t, name, storage);
-  const { link } = await by.invite(kind);
-  let allowed: Promise<unknown> | undefined;
-  await pcs.join(link, () => {
-    allowed = by.allow(by.waiting[0]?.id ?? '');
-  });
-  await allowed;
-  return { pcs, storage, id: (await LinkStore.open(storage)).identity.id };
+  return { pcs, storage, id: await link(by, pcs, kind) };
 }
 /** Resolves when the list of `pcs` is as it should be. The time limit of the test ends the wait. */
 const until = (pcs: MyPcs, isRight: () => boolean) =>
@@ -94,19 +136,129 @@ async function dialAs(
   return { call };
 }
 
+/** What the other PC refuses `who` with. Dials until it is on the relay. */
+async function refusal(who: LinkStore, id: string): Promise<string> {
+  for (;;)
+    try {
+      await dialAs(who, id);
+      return 'let in';
+    } catch (error) {
+      if (!(error instanceof Unreachable)) return String(error);
+    }
+}
+
+/** Stands at the address of a code, as the relay could. `talk` is what it does with a caller. */
+async function standAt(t: TestContext, code: string, talk: (pipe: PcLink) => Promise<void>) {
+  const { address } = readCode(code);
+  const identity = await addressKey(address);
+  await claimHandle(evilUrl, address, identity);
+  const place = new IncomingLinks({
+    relayUrl: evilUrl,
+    address,
+    identity,
+    signal: t.signal,
+    prove: talk,
+    admit: () => Promise.resolve(),
+  });
+  t.after(() => {
+    place.relay.stop();
+  });
+  await place.goOnline();
+}
+/** Calls the PC that shows a code, as anyone could who knows its first half. */
+async function callAt(code: string): Promise<PcLink> {
+  const { address } = readCode(code);
+  const pin = await fingerprint((await addressKey(address)).publicKey);
+  const { pipe } = await openPipe({ relayUrl, address, pin, name: 'it', nobodyThere: 'Nobody' });
+  return pipe;
+}
+
+test('a guess uses the code up and links nothing', { timeout: 10_000 }, async (t) => {
+  const [mac, linux] = [await open(t, 'mac'), await open(t, 'linux')];
+  const { code } = showCode(linux);
+  const first = await code(0);
+  const wrong = first.slice(0, 8) + (first.endsWith('2') ? '3' : '2');
+  await assert.rejects(mac.find(wrong), /not right/);
+  await assert.rejects(mac.find(first), /No PC shows this code/);
+
+  const second = await code(1);
+  (await callAt(second)).close();
+  const [caller, late] = [await callAt(second), await callAt(second)];
+  const inputs = { password: '', channelId: '', sessionId: '', initiator: '', responder: '' };
+  const share = encodeBase64(new Cpace('initiator', inputs).share);
+  caller.send({ share });
+  assert.deepEqual(Object.keys(Object(await caller.next())), ['share']);
+  late.send({ share });
+  await assert.rejects(late.next(), PipeClosed, 'a code is good for one guess, not one for each');
+  caller.close();
+  // Who hangs up after the share has guessed too, and who only called has not.
+  await code(2);
+  assert.deepEqual([mac.list.pcs, linux.list.pcs], [[], []]);
+});
+
+test(
+  'a relay that stands between both PCs learns nothing and links nothing',
+  { timeout: 10_000 },
+  async (t) => {
+    const mac = await open(t, 'mac', memory(), evilUrl);
+    const linux = await open(t, 'linux');
+    const { code } = showCode(linux);
+    const heard: unknown[] = [];
+    const hear = async (pipe: PcLink) => {
+      const message = await pipe.next();
+      heard.push(message);
+      return message;
+    };
+
+    const first = await code(0);
+    await standAt(t, first, async (pipe) => {
+      const other = await callAt(first);
+      for (;;) {
+        other.send(await hear(pipe));
+        pipe.send(await hear(other));
+      }
+    });
+    await assert.rejects(mac.find(first), /not right/);
+
+    const second = await code(1);
+    await standAt(t, second, async (pipe) => {
+      pipe.send(await hear(pipe));
+      pipe.send({ ...Object(await hear(pipe)), name: 'linux', kind: 'computer' });
+      await hear(pipe);
+    });
+    await assert.rejects(mac.find(second), /not right/, 'its own proof sent back');
+
+    const keys = heard.map((message) => Object.keys(Object(message)).join());
+    assert.deepEqual(keys, ['share', 'share', 'proof', 'share', 'proof'], 'and no name');
+    assert.deepEqual([mac.list.pcs, linux.list.pcs], [[], []]);
+  },
+);
+
 test('nobody gets in or stays in without the user’s consent', async (t) => {
   const mac = await open(t, 'mac');
   const vm = await add(t, mac, 'vm', 'worker');
-  const { link } = await mac.invite('computer');
-  const { id: macId, secret } = readJoinLink(link);
-  const keys = memory();
-  const real = await open(t, 'linux', keys);
-  await real.join(link, () => {
-    assert.equal(mac.list.pcs.length, 1, 'linux has to wait for Allow');
-    void mac.allow(mac.waiting[0]?.id ?? '');
+  const [linux, stranger] = [await LinkStore.open(memory()), await LinkStore.open(memory())];
+  const invited = new Promise<Invitation>((resolve) => {
+    void showCodes({
+      relayUrl,
+      name: 'linux',
+      kind: 'computer',
+      signal: t.signal,
+      onShow: ({ code, by }) => {
+        if (!code || by) return;
+        void mac.find(code).then(() => {
+          assert.equal(mac.list.pcs.length, 1, 'linux has to wait until the user says yes');
+          return mac.add();
+        });
+      },
+      join: async (invitation) => {
+        await dialAs(linux, invitation.id, { join: invitation.secret });
+        resolve(invitation);
+        return { name: 'mac', kind: 'computer' };
+      },
+    });
   });
-  real.stop();
-  const [linux, stranger] = [await LinkStore.open(keys), await LinkStore.open(memory())];
+  const { id: macId, secret } = await invited;
 
   await assert.rejects(dialAs(stranger, macId), /not on the list/);
   await assert.rejects(dialAs(stranger, macId, { join: randomNonce() }), /already used/);
@@ -136,7 +288,7 @@ test(
     const linux = await LinkStore.open(real.storage);
     const [worker, x] = [await LinkStore.open(vm.storage), await LinkStore.open(memory())];
     const page = [entryOf(worker, 'vm', 'computer'), entryOf(x, 'x', 'computer')];
-    const macId = readJoinLink((await mac.invite('worker')).link).id;
+    const macId = vm.pcs.list.parent?.id ?? '';
 
     await (await dialAs(linux, macId, { page })).call('list.refresh');
     assert.equal(mac.list.mayControl(x.identity.id), true, 'linux has control, so x has it too');
@@ -176,9 +328,8 @@ test('linux, removed while third was off, does not get in there first', async (t
   linux.pcs.stop();
   off.pcs.stop();
   assert.deepEqual((await mac.remove(linux.id)).untold, ['third', 'linux']);
-  const third = await open(t, 'third', off.storage);
-  await third.invite('worker'); // It is on the relay when this returns.
-  await assert.rejects(dialAs(await LinkStore.open(linux.storage), off.id), /not on the list/);
+  await open(t, 'third', off.storage);
+  assert.match(await refusal(await LinkStore.open(linux.storage), off.id), /not on the list/);
 });
 
 // A removed PC that does not know it keeps the old page, and obeys linux for good.
@@ -202,13 +353,8 @@ test('a PC removed while it was off hears of it later', { timeout: 5000 }, async
   old.stop();
   await open(t, 'mac', keys);
   // Once mac turns a stranger away, it is on the relay.
-  const stranger = await LinkStore.open(memory());
   const { id } = (await LinkStore.open(keys)).identity;
-  let isOn = false;
-  while (!isOn && !t.signal.aborted)
-    await dialAs(stranger, id).catch((error: unknown) => {
-      isOn = /not on the list/.test(String(error));
-    });
+  assert.match(await refusal(await LinkStore.open(memory()), id), /not on the list/);
   const vm = await open(t, 'vm', off.storage);
   await until(vm, () => vm.isRemoved);
 });
@@ -216,9 +362,8 @@ test('a PC removed while it was off hears of it later', { timeout: 5000 }, async
 test('linux does not keep its control when the user adds it again as a worker', async (t) => {
   const mac = await open(t, 'mac');
   const linux = await add(t, mac, 'linux');
-  const { link } = await mac.invite('worker');
-  await linux.pcs.remove(readJoinLink(link).id);
-  const isIn = await linux.pcs.join(link).then(
+  await linux.pcs.remove(linux.pcs.list.parent?.id ?? '');
+  const isIn = await link(mac, linux.pcs, 'worker').then(
     () => true,
     () => false,
   );
@@ -234,12 +379,7 @@ test(
     const [linux, b] = [await add(t, firstMac, 'linux'), await add(t, firstMac, 'b')];
     const macId = b.pcs.list.pcs.find((pc) => pc.name === 'mac')?.id ?? '';
     await b.pcs.remove(macId);
-    const { link } = await linux.pcs.invite('computer');
-    let allowed: Promise<unknown> | undefined;
-    await b.pcs.join(link, () => {
-      allowed = linux.pcs.allow(linux.pcs.waiting[0]?.id ?? '');
-    });
-    await allowed;
+    await link(linux.pcs, b.pcs);
     await until(b.pcs, () => b.pcs.list.mayControl(macId));
     firstMac.stop();
     const mac = await open(t, 'mac', macKeys);

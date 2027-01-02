@@ -43,7 +43,8 @@ export class LinkHost implements LinkedPcs {
   private pcs: MyPcs | undefined;
   private opening: Promise<MyPcs> | undefined;
   private problem: string | null = null;
-  private joining: YourPcs['joining'] = null;
+  private showing: YourPcs['showing'] = null;
+  private isJoining = false;
   private readonly answered = new Map<string, boolean>();
   private stopped = false;
   private hadParent = false;
@@ -83,12 +84,19 @@ export class LinkHost implements LinkedPcs {
       case 'state':
         void this.askAgain();
         return this.state;
-      case 'invite':
-        return this.invite(request.kind);
-      case 'join':
-        return this.join(request.link);
-      case 'allow':
-        return { untold: await this.linked.allow(request.id) };
+      case 'showCode':
+        return this.showCode();
+      // Both come after what they end, also while the links still open for it.
+      case 'hideCode':
+        (await this.opening)?.hideCode();
+        return null;
+      case 'dropFound':
+        (await this.opening)?.dropFound();
+        return null;
+      case 'find':
+        return (await this.open()).find(request.code);
+      case 'add':
+        return this.linked.add();
       case 'remove':
         return this.linked.remove(request.id);
       case 'control':
@@ -180,8 +188,7 @@ export class LinkHost implements LinkedPcs {
         isOn: pcs?.hasLink(id) ? true : (this.answered.get(id) ?? null),
         canControl: pcs?.list.mayControl(id) ?? false,
       })),
-      waiting: pcs?.waiting ?? [],
-      joining: this.joining,
+      showing: this.showing,
       isRemoved: pcs?.isRemoved ?? false,
       problem: this.problem,
     };
@@ -217,7 +224,7 @@ export class LinkHost implements LinkedPcs {
 
   private userLinks(pcs: MyPcs): UserLinks {
     const linkedPcs = pcs.list.pcs.length;
-    if (this.joining) return { status: 'joining', linkedPcs };
+    if (this.isJoining) return { status: 'joining', linkedPcs };
     if (pcs.kind === 'worker' && linkedPcs > 0) return { status: 'worker', linkedPcs };
     if (pcs.list.pcs.some(({ kind }) => kind === 'computer')) {
       this.hadParent = pcs.list.parent !== null;
@@ -269,36 +276,32 @@ export class LinkHost implements LinkedPcs {
     return this.opening;
   }
 
-  private async invite(kind: PcKind): Promise<YourPcsAnswers['invite']> {
-    let pcs = await this.open();
-    // A worker that lost its computer is its own again.
-    if (pcs.kind === 'worker' && pcs.list.pcs.length === 0) {
-      await this.leave();
-      pcs = await this.open();
-    }
-    return pcs.invite(kind);
+  private async showCode(): Promise<YourPcsAnswers['showCode']> {
+    const pcs = await this.open();
+    const computer = await pcs.showCode({
+      kind: 'computer',
+      onShow: (showing) => {
+        this.showing = showing;
+        this.changed();
+      },
+      whileJoining: this.whileJoining.bind(this),
+    });
+    return computer && { name: computer.name };
   }
 
-  private async join(link: string): Promise<{ name: string; kind: PcKind }> {
-    if (this.joining) throw new Error('This PC is already using a link.');
-    const setJoining = (joining: YourPcs['joining']) => {
-      this.joining = joining;
-      this.changed();
-    };
-    setJoining('connecting');
+  private async whileJoining<T>(join: () => Promise<T>): Promise<T> {
+    this.isJoining = true;
     try {
-      const pcs = await this.open();
       // Saved before anything can arrive, so a crash never counts under the old user ID.
       await this.options.user.follow({ status: 'joining', linkedPcs: 0 });
-      return await pcs.join(link, () => {
-        setJoining('waiting');
-      });
+      return await join();
     } catch (error) {
       // The user ID counts as joining until another computer is asked again.
       this.synced.clear();
       throw error;
     } finally {
-      setJoining(null);
+      this.isJoining = false;
+      this.changed();
     }
   }
 

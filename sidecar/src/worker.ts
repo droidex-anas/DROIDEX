@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { nonEmptyEnv } from './droidexPaths.js';
 import { errMsg } from './errors.js';
+import type { Showing } from './link/linkCode.js';
 import { isDamagedList, linkFile } from './link/linkFile.js';
 import { MyPcs } from './link/myPcs.js';
 import { linkRelayUrl, thisPcName } from './link/thisPc.js';
@@ -21,15 +22,13 @@ const folder = join(
 );
 /** The user does not want it to start with this PC. */
 const declined = join(folder, 'no-autostart');
-const MAKE_LINK = 'On your computer, add a PC in DROIDEX as a worker and use the link it shows.';
-const HELP = `Lets your computers use this PC through DROIDEX. Say npx droidex and one of these:
+const LINK_AGAIN = 'To link it again: npx droidex';
+const HELP = `Lets your computers use this PC through DROIDEX.
 
-  serve <link>   link this PC with your computer and stay ready
-  serve          go on with the computers it is linked with
-  autostart on   start it with this PC from now on, or off
-  leave          forget them and delete this PC’s key and its copies of your projects
-
-${MAKE_LINK}`;
+  npx droidex                link this PC with your computer, if it isn’t yet, and stay ready
+  npx droidex autostart on   start it with this PC from now on, or off
+  npx droidex leave          forget your computers and delete this PC’s key and its copies of
+                             your projects`;
 
 /** What the user can fix. Shown as it is. */
 class Stop extends Error {}
@@ -70,13 +69,27 @@ async function lockFolder(waitMs = 0): Promise<() => void> {
 const openRunHost = () =>
   createRunHost({ copiesDir: join(folder, 'copies'), runsDir: join(folder, 'runs') });
 
-async function serve(link?: string, wantsService = false): Promise<void> {
+/** Says each thing once: a code when it is there, and who typed it. */
+function sayCode(showing: Showing | null): void {
+  if (showing?.by) say(`${showing.by} asks whether to add this PC. Say yes there.`);
+  else if (showing?.code)
+    say(`Type this code on your computer, in DROIDEX → Settings → Connections → Add a PC:
+
+    ┌─────────────┐
+    │  ${showing.code}  │
+    └─────────────┘
+
+It works once and for ten minutes. Then a new one comes here.
+`);
+}
+
+async function run(wantsService = false): Promise<void> {
   const unlock = await lockFolder();
   const name = thisPcName();
   const runHost = openRunHost();
   let isStopping = false;
-  // With a new link, it goes on when it was removed.
-  let isLinking = Boolean(link);
+  // Hearing that it was removed doesn't end it then: it shows a code instead.
+  let isLinking = !isService;
   const pcs = await MyPcs.open(
     {
       name,
@@ -90,7 +103,7 @@ async function serve(link?: string, wantsService = false): Promise<void> {
   ).catch((error: unknown) => {
     if (!isDamagedList(error)) throw error;
     throw new Stop(
-      `The list of your computers is damaged. Run npx droidex leave, then link again. ${MAKE_LINK}`,
+      'The list of your computers is damaged. Run npx droidex leave, then npx droidex.',
     );
   });
   const close = () => {
@@ -104,7 +117,7 @@ async function serve(link?: string, wantsService = false): Promise<void> {
   const endRemoved = async () => {
     isStopping = true;
     pcs.stop();
-    say(`${name} was removed on your computer. ${MAKE_LINK}`);
+    say(`${name} was removed on your computer. ${LINK_AGAIN}`);
     await runHost.deleteCopies().catch((error: unknown) => {
       say(`The copies of your projects could not be deleted: ${errMsg(error)}`);
     });
@@ -117,17 +130,15 @@ async function serve(link?: string, wantsService = false): Promise<void> {
     });
   const { parent } = pcs.list;
   // It may have been removed while it was off.
-  if (link && parent) await pcs.call(parent.id, 'list.page', null).catch(() => undefined);
+  if (isLinking && parent) await pcs.call(parent.id, 'list.page', null).catch(() => undefined);
   const isLinked = pcs.list.pcs.length > 0 && !pcs.isRemoved;
   if (!isLinked) {
     // The last process may have ended before it could do this.
     await runHost.deleteCopies();
-    if (!link) throw new Stop(`${name} is not linked yet. ${MAKE_LINK}`);
-    say('Linking…');
-    await pcs.join(link, () => {
-      throw new Stop('This link is for a computer. Make one for a worker and use that.');
-    });
-  } else if (link) say(`${name} is already linked, so this link was not used.`);
+    if (isService) throw new Stop(`${name} is not linked. ${LINK_AGAIN}`);
+    // Null when it is stopped meanwhile.
+    if (!(await pcs.showCode({ kind: 'worker', onShow: sayCode }))) return;
+  }
   isLinking = false;
   const computers = pcs.list.pcs.map((pc) => pc.name).join(', ');
   say(`${name} is ready for ${computers}. Keep this running. Ctrl+C stops it.`);
@@ -149,7 +160,7 @@ async function serve(link?: string, wantsService = false): Promise<void> {
   } catch (error) {
     await workerService.remove();
     throw new Stop(
-      `This PC can’t start it by itself. Run npx droidex serve and keep it open. ${errMsg(error)}`,
+      `This PC can’t start it by itself. Run npx droidex and keep it open. ${errMsg(error)}`,
     );
   }
   say(
@@ -190,13 +201,13 @@ async function setAutostart(value: string | undefined): Promise<void> {
   if (!workerService) throw new Stop('DROIDEX can only start with a Mac or a Linux PC.');
   if (value === 'on') {
     await rm(declined, { force: true });
-    return serve(undefined, true);
+    return run(true);
   }
   if (value !== 'off') throw new Stop('Say npx droidex autostart on, or off.');
   await workerService.remove();
   await mkdir(folder, { recursive: true, mode: 0o700 });
   await writeFile(declined, '');
-  say('It no longer starts with this PC. To run it: npx droidex serve');
+  say('It no longer starts with this PC. To run it: npx droidex');
 }
 
 async function leave(): Promise<void> {
@@ -215,15 +226,15 @@ async function leave(): Promise<void> {
   );
 }
 
-async function main([command, link]: string[]): Promise<void> {
-  if (command === 'serve') return serve(link);
-  if (command === 'autostart') return setAutostart(link);
+async function main([command, value]: string[]): Promise<void> {
+  if (!command) return run();
+  if (command === 'autostart') return setAutostart(value);
   if (command === 'leave') {
     await leave();
     process.exit();
   }
   say(HELP);
-  process.exitCode = command ? 1 : 0;
+  process.exitCode = 1;
 }
 
 main(process.argv.slice(2)).catch((error: unknown) => {
