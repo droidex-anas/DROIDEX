@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Laptop, Lock, ShieldCheck, type IconComponent } from '@droidex/icons';
 import { HANDLE_PATTERN } from '../../packages/remote/src';
 import type { RemoteProfile, RemoteState } from '../../packages/remote/src/desktop';
+import { capitalise } from '../features/projects/projectNames';
 import { remoteClientHost } from '../features/remote/remoteAddress';
 import {
   AuthenticatorPreview,
@@ -14,6 +15,7 @@ import { useRemoteSetup, type RemoteSetupStep } from '../features/remote/useRemo
 import { useViewportLayout } from '../hooks/useViewportLayout';
 import { useWidth } from '../hooks/useWidth';
 import { EASE_SMOOTH_OUT, TRANSITION } from '../lib/motion';
+import { thisComputer } from '../lib/thisComputer';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import { cn } from './ui/cn';
@@ -129,17 +131,17 @@ function IdentityFields({
   );
 }
 
-const FACTS: { icon: IconComponent; text: string }[] = [
+const goLiveFacts = (): { icon: IconComponent; text: string }[] => [
   { icon: Lock, text: 'End-to-end encrypted; the relay never sees your chats' },
-  { icon: ShieldCheck, text: 'New devices need this laptop’s approval' },
-  { icon: Laptop, text: 'Your laptop must stay on and awake' },
+  { icon: ShieldCheck, text: `New devices need your approval on ${thisComputer()}` },
+  { icon: Laptop, text: `${capitalise(thisComputer())} must stay on and awake` },
 ];
 
 function GoLiveFacts({ error }: { error: string }) {
   return (
     <div className="flex flex-col gap-1.5">
       <ul className="flex flex-col gap-3">
-        {FACTS.map((fact) => (
+        {goLiveFacts().map((fact) => (
           <li key={fact.text} className="flex items-start gap-3 text-body text-secondary">
             <fact.icon className="mt-px size-icon-md shrink-0 text-muted" aria-hidden="true" />
             {fact.text}

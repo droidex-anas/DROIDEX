@@ -1,19 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 import type { RemoteState, TrustDays } from '../../packages/remote/src/desktop';
-import { CheckSwap } from '../features/remote/CheckSwap';
 import type { RunRemote } from '../features/remote/useRemoteAccess';
-import { remoteApprovalView, reviewRemoteApproval } from '../lib/remoteApprovalUi';
-import { RemoteLink } from './RemotePairing';
-import { SettingRow } from './settingsKit';
+import { thisComputer } from '../lib/thisComputer';
+import { RelayRow } from './RemoteRelay';
+import { SettingFold, SettingRow } from './settingsKit';
 import { Switch } from './Switch';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import { Dialog, DialogActions, DialogTitle } from './ui/Dialog';
-import { SectionHeader } from './ui/SectionHeader';
 import { Select } from './ui/Select';
 import { StatusText } from './ui/StatusText';
 
-const DAY_MS = 86_400_000;
 const TRUST_OPTIONS: { value: TrustDays; label: string }[] = [
   { value: 0, label: 'Ask every time' },
   { value: 1, label: '1 day' },
@@ -32,51 +29,7 @@ function connectionDetail(state: RemoteState) {
   if (state.status === 'connected') return `@${state.profile.username} · end-to-end encrypted`;
   if (state.status === 'connecting') return 'Reaching the relay…';
   if (state.status === 'error') return state.error ?? 'Retrying the relay connection.';
-  return 'Paired devices can’t reach this laptop.';
-}
-
-function expiryLabel(expiresAt: number) {
-  const days = Math.ceil((expiresAt - Date.now()) / DAY_MS);
-  if (days <= 0) return 'Expired';
-  if (days === 1) return 'Expires tomorrow';
-  if (days <= 14) return `Expires in ${String(days)} days`;
-  return `Expires ${new Date(expiresAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
-}
-
-function lastSeenLabel(lastSeenAt: number) {
-  if (!lastSeenAt) return 'Not seen yet';
-  const seen = new Date(lastSeenAt);
-  const today = new Date();
-  const sameDay =
-    seen.getFullYear() === today.getFullYear() &&
-    seen.getMonth() === today.getMonth() &&
-    seen.getDate() === today.getDate();
-  if (sameDay) {
-    return `Seen ${seen.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
-  }
-  return `Seen ${seen.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
-}
-
-// A device row keeps its action on the row's line at every width: the name and
-// meta truncate instead of dropping the button below.
-function DeviceRow({
-  name,
-  description,
-  children,
-}: {
-  name: string;
-  description: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex items-center gap-3 px-4 py-3.5">
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-body text-primary">{name}</div>
-        <div className="mt-0.5 truncate text-caption text-muted">{description}</div>
-      </div>
-      {children}
-    </div>
-  );
+  return `Phones and browsers can’t reach ${thisComputer()}.`;
 }
 
 export function RemoteManagement({
@@ -85,131 +38,58 @@ export function RemoteManagement({
   error,
   run,
   setError,
-  arriving,
-  onArrived,
 }: {
   state: RemoteState;
   busy: boolean;
   error: string;
   run: RunRemote;
   setError: (message: string) => void;
-  /** Setup just switched Remote on: the status confirms once it is live. */
-  arriving: boolean;
-  onArrived: () => void;
 }) {
   const api = window.droidex;
   const status = STATUS[state.status];
-  const [landed, setLanded] = useState(false);
-  const landing = arriving && state.status === 'connected';
-  useEffect(() => {
-    if (!landing) return;
-    setLanded(true);
-    const timer = window.setTimeout(() => {
-      setLanded(false);
-      onArrived();
-    }, 1200);
-    return () => {
-      window.clearTimeout(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per arrival: onArrived ends it
-  }, [landing]);
+  const [showsAdvanced, setShowsAdvanced] = useState(false);
   if (!api) return null;
-  const pending = state.pending.filter((request) => request.expiresAt > Date.now());
+  const keepAwake = `Keep ${thisComputer()} awake`;
   return (
     <>
-      <section className="flex flex-col gap-3">
-        {error !== '' && (
-          <p role="alert" className="text-caption text-danger">
-            {error}
-          </p>
-        )}
-        <RemoteLink state={state} setError={setError} />
-        <Card>
-          <SettingRow switchControl label="Remote access" description={connectionDetail(state)}>
-            <CheckSwap swapped={landed} checkClassName="size-icon-md text-success">
-              <StatusText tone={status.tone}>{status.label}</StatusText>
-            </CheckSwap>
-            <Switch
-              label="Remote access"
-              checked={state.enabled}
-              disabled={busy}
-              onChange={(enabled) => {
-                void run(() => api.configureRemote({ enabled }));
-              }}
-            />
-          </SettingRow>
-        </Card>
-      </section>
-
-      <section className="flex flex-col gap-3">
-        <SectionHeader title="Devices" />
-        <Card>
-          {pending.map((request) => (
-            <DeviceRow
-              key={request.id}
-              name={remoteApprovalView(request).name}
-              description={<span className="text-warning">Waiting for you to allow it</span>}
-            >
-              <Button
-                onClick={() => {
-                  reviewRemoteApproval(request.id);
-                }}
-              >
-                Review
-              </Button>
-            </DeviceRow>
-          ))}
-          {state.devices.map((device) => (
-            <DeviceRow
-              key={device.id}
-              name={device.name}
-              description={
-                <span className="tabular-nums">
-                  {lastSeenLabel(device.lastSeenAt)} · {expiryLabel(device.expiresAt)}
-                </span>
-              }
-            >
-              <Button
-                variant="ghost"
-                disabled={busy}
-                aria-label={`Revoke ${device.name}`}
-                onClick={() => {
-                  void run(() => api.revokeRemoteDevice(device.id));
-                }}
-              >
-                Revoke
-              </Button>
-            </DeviceRow>
-          ))}
-          {state.temporaryDevices.map((device) => (
-            <DeviceRow
-              key={device.id}
-              name={device.name}
-              description="Asks for a code again once closed"
-            >
-              <Button
-                variant="ghost"
-                disabled={busy}
-                aria-label={`Disconnect ${device.name}`}
-                onClick={() => {
-                  void run(() => api.revokeRemoteDevice(device.id));
-                }}
-              >
-                Disconnect
-              </Button>
-            </DeviceRow>
-          ))}
-          {pending.length + state.devices.length + state.temporaryDevices.length === 0 && (
-            <p className="px-4 py-3.5 text-body text-muted">
-              No devices yet. Open your link on one to pair it.
-            </p>
-          )}
-        </Card>
-      </section>
-
-      <section className="flex flex-col gap-3">
-        <SectionHeader title="Security" />
-        <Card>
+      {error !== '' && (
+        <p role="alert" className="text-caption text-danger">
+          {error}
+        </p>
+      )}
+      <Card>
+        <SettingRow switchControl label="Remote access" description={connectionDetail(state)}>
+          <StatusText tone={status.tone}>{status.label}</StatusText>
+          <Switch
+            label="Remote access"
+            checked={state.enabled}
+            disabled={busy}
+            onChange={(enabled) => {
+              void run(() => api.configureRemote({ enabled }));
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          switchControl
+          label={keepAwake}
+          description="While Remote access is on. Closing the lid may still sleep it."
+        >
+          <Switch
+            label={keepAwake}
+            checked={state.keepAwake}
+            disabled={busy}
+            onChange={(keepAwake) => {
+              void run(() => api.configureRemote({ keepAwake }));
+            }}
+          />
+        </SettingRow>
+        <SettingFold
+          label="Advanced"
+          open={showsAdvanced}
+          onToggle={() => {
+            setShowsAdvanced(!showsAdvanced);
+          }}
+        >
           <SettingRow
             label="Trust devices for"
             description="Counts from the last visit. After that, a device needs a new code."
@@ -227,28 +107,15 @@ export function RemoteManagement({
               }}
             />
           </SettingRow>
-          <SettingRow
-            switchControl
-            label="Keep laptop awake"
-            description="While Remote is on. Closing the lid may still sleep it."
-          >
-            <Switch
-              label="Keep laptop awake"
-              checked={state.keepAwake}
-              disabled={busy}
-              onChange={(keepAwake) => {
-                void run(() => api.configureRemote({ keepAwake }));
-              }}
-            />
-          </SettingRow>
+          <RelayRow state={state} busy={busy} run={run} />
           <ResetPairing
             busy={busy}
             error={error}
             setError={setError}
             reset={() => run(() => api.resetRemotePairing())}
           />
-        </Card>
-      </section>
+        </SettingFold>
+      </Card>
     </>
   );
 }
@@ -273,7 +140,7 @@ function ResetPairing({
     <>
       <SettingRow
         label="Reset pairing"
-        description="Revokes every device and replaces the authenticator."
+        description="Removes every phone and browser and replaces the authenticator. Linked computers stay."
       >
         <Button
           variant="danger"
@@ -295,8 +162,8 @@ function ResetPairing({
         >
           <DialogTitle>Reset Remote pairing?</DialogTitle>
           <p id="remote-reset-description" className="mt-3 text-body text-secondary">
-            Remote turns off, every device is revoked and you link a new authenticator. Your
-            username and shared profile links keep working.
+            Remote turns off, every phone and browser is removed and you link a new authenticator.
+            Your username and shared profile links keep working.
           </p>
           {error && (
             <p role="alert" className="mt-3 text-label text-danger">
@@ -317,7 +184,7 @@ function ResetPairing({
                 });
               }}
             >
-              Reset all devices
+              Reset pairing
             </Button>
           </DialogActions>
         </Dialog>

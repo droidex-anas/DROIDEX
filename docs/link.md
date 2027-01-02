@@ -18,25 +18,25 @@ There is no port to open and no SSH to set up. The PCs meet at the relay that
 - A **worker** has no window and only does what it is asked. It needs Git and Node 22.13 or
   newer, and no sign-in to GitHub or an AI.
 
-This release has no page for it in the app yet. The window's calls are there
-(`window.droidex.yourPcs`), and developers can [try it](#try-it) with copies on one PC.
+Everything about it stands under **Settings → Connections**. **Control this Mac** lists what
+may control this one, together with your phones and browsers. **Control other devices** lists
+the PCs an agent here can run things on. Developers can [try it](#try-it) with copies on one PC.
 
 ## Link a PC
 
-One computer makes a link, which holds for ten minutes. The new PC opens it: a computer waits
-until you allow it, a worker is in at once. On the worker, run:
+The new PC shows a code such as `K7M4-QX9P`. You type it on a computer you already use.
 
-```bash
-npx -y droidex serve <link>
-```
+1. **On the new PC,** open **Settings → Connections** in DROIDEX and choose **Connect this PC**.
+   For a worker, run `npx droidex` in a terminal instead. On a Mac or Linux PC, it asks whether
+   to start with the PC from then on.
+2. **On your computer,** choose **Control other devices → Add a PC** and type the code.
+3. It shows the name of the new PC. Check it, choose **Link**, and both are linked at once.
 
-On a Mac or Linux PC, it asks whether to start with the PC from then on. `npx droidex` shows the
-other commands, such as `leave`, which forgets your computers and deletes its copies of your
-projects.
+A code works once and for ten minutes. When it has run out, or a wrong one was typed, the new PC
+shows the next one by itself. The arrows under the code do the same at once. Closing its window
+ends the code.
 
-A worker gets the link as part of its command, so someone else signed in to that same PC could
-read it there and use it first. Your new PC then says that the link was already used. If you
-didn't use it yourself, remove the PC that joined with it and make a new link.
+On a worker, `npx droidex leave` forgets your computers and deletes its copies of your projects.
 
 **Add all your PCs from the same computer.** Each PC tells only what you linked on it, and
 nobody passes that on. This has three consequences:
@@ -45,13 +45,14 @@ nobody passes that on. This has three consequences:
 - You remove a PC for everyone on the computer where you added it.
 - If you lose that computer, you link the others again.
 
-A removed PC can't come back without a new link. If a PC is off or has no internet at that moment,
+A removed PC can't come back without a new code. If a PC is off or has no internet at that moment,
 DROIDEX names it. It learns of the change within ten minutes of being back, once the computer
 you removed it on is on too, and keeps its old list until then.
 
-**Can control this computer** is about that one computer. Turning it off refuses new commands
-there, and one that already runs finishes. The other PC can still use the rest of yours, and
-those can use this computer. To cut a PC off everywhere, remove it, which also stops what it runs.
+The switch next to a PC under **Control this Mac** is about this one computer. Turning it off
+refuses new commands here, and one that already runs finishes. The other PC can still use the
+rest of yours, and those can use this computer. To cut a PC off everywhere, remove it, which also
+stops what it runs.
 
 A computer that may control a PC can run anything there as you. Link only PCs that are yours.
 

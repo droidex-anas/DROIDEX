@@ -46,6 +46,7 @@ Leave surfaces that already work without lines alone.
 | --- | --- | --- | --- | --- |
 | First-run welcome and closing titles (setup only) | `hero` | 48 / 52 | 400 | `text` |
 | First-run step titles (setup only) | `headline` | 30 / 36 | 500 | `text` |
+| The code to type on another PC, read across a desk | `headline` | 30 / 36 | 500 | `text` |
 | Page title, dialog and sheet title, markdown h1 | `heading` | 18 / 22 | 600 | `text` |
 | Card title, empty-state headline, markdown h2 | `prose` semibold | 15 / 24 | 600 | `text` |
 | Markdown h3 | `prose` semibold | 15 / 24 | 600 | `text-secondary` |

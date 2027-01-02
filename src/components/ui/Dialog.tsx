@@ -15,7 +15,7 @@ import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { wrapTabFocus } from '../../lib/focusTrap';
 import { useViewportLayout } from '../../hooks/useViewportLayout';
-import { EASE_SMOOTH_OUT, prefersReducedMotion } from '../../lib/motion';
+import { EASE_SMOOTH_OUT, prefersReducedMotion, TRANSITION } from '../../lib/motion';
 import { cn } from './cn';
 import { pushEscapeLayer } from './escapeStack';
 import { FloatingLayerRoot } from './floatingLayerRoot';
@@ -35,6 +35,7 @@ const SIZE: Record<DialogSize, string> = {
 // feel.md: dialogs enter in 180ms smooth-out and leave in 120ms ease-in.
 const ENTER = { duration: 0.18, ease: EASE_SMOOTH_OUT } as const;
 const EXIT_MS = 120;
+const GROW = { layout: TRANSITION.move } as const;
 
 const TitleIdContext = createContext<string | undefined>(undefined);
 
@@ -54,6 +55,8 @@ interface DialogProps extends Omit<
   initialFocusRef?: RefObject<HTMLElement | null>;
   /** Where it stands in the document, if not at its end. */
   container?: HTMLElement | null;
+  /** Names what it shows now, if it goes through steps: the panel grows into the next one. */
+  step?: string;
   children: ReactNode;
 }
 
@@ -61,10 +64,11 @@ interface DialogProps extends Omit<
 // Mounting it opens it: focus moves in, Tab stays inside, Escape closes
 // through the shared stack, and focus goes back to the opener on unmount,
 // unless it has moved on, while the dialog fades out. Name it with a <DialogTitle>.
-export function Dialog({ size = 'confirm', ...props }: DialogProps) {
+export function Dialog({ size = 'confirm', step, ...props }: DialogProps) {
   const { phone } = useViewportLayout();
-  // A sheet always spans the phone, so the centred panel's size does not apply.
-  return phone ? <DialogSheet {...props} /> : <CenteredDialog size={size} {...props} />;
+  // A sheet always spans the phone and stands on its bottom edge, so the centred
+  // panel's size and its growing do not apply.
+  return phone ? <DialogSheet {...props} /> : <CenteredDialog size={size} step={step} {...props} />;
 }
 
 function DialogSheet({
@@ -73,7 +77,7 @@ function DialogSheet({
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the sheet portals itself; kept off its DOM element
   container,
   ...rest
-}: Omit<DialogProps, 'size'>) {
+}: Omit<DialogProps, 'size' | 'step'>) {
   const titleId = useId();
   return (
     <LazySheet open labelledBy={titleId} {...rest} className={cn('px-6 pb-6', className)}>
@@ -89,6 +93,7 @@ function CenteredDialog({
   dismissible = true,
   initialFocusRef,
   container,
+  step,
   className,
   onKeyDown,
   children,
@@ -194,6 +199,9 @@ function CenteredDialog({
         tabIndex={-1}
         initial={{ opacity: 0, scale: 0.96, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0, transition: ENTER }}
+        layout={step !== undefined}
+        layoutDependency={step}
+        transition={GROW}
         {...rest}
         onKeyDown={handleKeyDown}
         className={cn(
@@ -203,7 +211,21 @@ function CenteredDialog({
         )}
       >
         <TitleIdContext.Provider value={titleId}>
-          <FloatingLayerRoot.Provider value={layerRoot}>{children}</FloatingLayerRoot.Provider>
+          <FloatingLayerRoot.Provider value={layerRoot}>
+            {step === undefined ? (
+              children
+            ) : (
+              // Its text moves with the panel, and never stretches with it.
+              <motion.div
+                layout="position"
+                layoutDependency={step}
+                transition={GROW}
+                className="flex min-h-0 flex-col"
+              >
+                {children}
+              </motion.div>
+            )}
+          </FloatingLayerRoot.Provider>
         </TitleIdContext.Provider>
       </motion.div>
     </motion.div>

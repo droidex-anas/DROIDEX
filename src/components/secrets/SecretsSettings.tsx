@@ -5,6 +5,7 @@ import { listed, secretVault } from '../../lib/secrets';
 import { SECRET_SERVICE_NAME, SECRET_STATUS } from './secretDetails';
 import { formatRelativeTime } from '../../lib/time';
 import { StatusText } from '../ui/StatusText';
+import { LoadingRows } from '../settingsKit';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { EmptyState } from '../ui/EmptyState';
@@ -83,19 +84,7 @@ export function SecretsSettings() {
 
   let content: ReactNode;
   if (secrets === null) {
-    content = (
-      <Card role="status" aria-label="Loading keys" className="skeleton-delayed">
-        {(['34%', '42%'] as const).map((width) => (
-          <div key={width} className="flex items-center gap-2.5 px-4 py-3.5">
-            <div className="skeleton-block size-4 shrink-0 rounded-md" aria-hidden />
-            <div className="min-w-0 flex-1 space-y-2">
-              <div className="skeleton-block h-3.5" style={{ width }} aria-hidden />
-              <div className="skeleton-block h-2.5 w-40" aria-hidden />
-            </div>
-          </div>
-        ))}
-      </Card>
-    );
+    content = <LoadingRows label="Loading keys" />;
   } else if (secrets.length === 0) {
     content = unavailable ? null : (
       <EmptyState

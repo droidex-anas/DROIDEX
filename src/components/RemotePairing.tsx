@@ -1,12 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Copy, ExternalLink } from '@droidex/icons';
-import type { RemoteState } from '../../packages/remote/src/desktop';
+import { Copy } from '@droidex/icons';
 import { CheckSwap } from '../features/remote/CheckSwap';
-import { remoteClientHost } from '../features/remote/remoteAddress';
-import { useRemoteQr } from '../features/remote/useRemoteQr';
-import { openExternal } from '../lib/onboarding';
 import { Button } from './ui/Button';
-import { Card } from './ui/Card';
 import { cn } from './ui/cn';
 
 // The QR sits on a white tile so it scans in either theme; the tile is the
@@ -87,63 +82,5 @@ export function CopyButton({
     >
       {showLabel ? label : null}
     </Button>
-  );
-}
-
-/**
- * The one link to this laptop, first thing on the Remote page: open it here,
- * copy it, or scan it with a phone. It carries the laptop's public key
- * fingerprint, so it pairs a new browser and reopens a paired one alike.
- */
-export function RemoteLink({
-  state,
-  setError,
-}: {
-  state: RemoteState;
-  setError: (message: string) => void;
-}) {
-  const url = state.pairingUrl ?? '';
-  const qr = useRemoteQr(state.enabled ? url : '', setError);
-  if (!url) return null;
-  return (
-    <Card className="flex items-center gap-6 p-4">
-      <div className="flex min-w-0 flex-1 flex-col items-start">
-        <h2 className="text-label text-muted">Your link</h2>
-        <button
-          type="button"
-          disabled={!state.enabled}
-          title={url}
-          className="mt-1 max-w-full truncate rounded-md text-heading text-primary underline-offset-4 enabled:hover:underline"
-          onClick={() => {
-            void openExternal(url);
-          }}
-        >
-          {remoteClientHost(state)}/{state.profile.username}
-        </button>
-        <p className="mt-2 text-pretty text-body text-muted">
-          {state.enabled
-            ? 'Open it in any browser, or scan the code with your phone. A new device needs your authenticator code and your approval here.'
-            : 'Turn Remote access on to open it.'}
-        </p>
-        <div className="mt-4 flex gap-2">
-          <Button
-            variant="primary"
-            icon={ExternalLink}
-            disabled={!state.enabled}
-            onClick={() => {
-              void openExternal(url);
-            }}
-          >
-            Open
-          </Button>
-          <CopyButton value={url} label="Copy link" showLabel onError={setError} />
-        </div>
-      </div>
-      {state.enabled && (
-        <div className="phone:hidden">
-          <QrTile image={qr} alt="QR code of your Remote link" compact />
-        </div>
-      )}
-    </Card>
   );
 }

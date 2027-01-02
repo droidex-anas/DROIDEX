@@ -120,7 +120,7 @@ async function openFromSidebar(page: Page, name: string) {
   await page.getByRole('button', { name, exact: true }).first().click();
 }
 
-const SETTINGS = ['General', 'Appearance', 'Remote', 'MCP servers', 'Archived chats'];
+const SETTINGS = ['General', 'Appearance', 'Connections', 'MCP servers', 'Archived chats'];
 
 for (const size of [
   { width: 390, height: 664 },

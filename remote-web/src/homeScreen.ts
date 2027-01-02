@@ -8,7 +8,7 @@ interface InstallPromptEvent extends Event {
 
 let installPrompt: InstallPromptEvent | null = null;
 
-/** Keeps Chrome's install prompt for Settings → Remote; it fires soon after load. */
+/** Keeps Chrome's install prompt for Settings → Connections; it fires soon after load. */
 export function captureInstallPrompt(): void {
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();

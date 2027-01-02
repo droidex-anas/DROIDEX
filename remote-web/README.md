@@ -56,9 +56,8 @@ code served by the web host has access to the decrypted browser view.
 
 ## Pair and use
 
-1. Open DROIDEX **Settings → Remote**, then enter your name and username. The official
-   client and relay are preconfigured; custom addresses live under **Advanced →
-   Self-host Remote**.
+1. Open DROIDEX **Settings → Connections**, then enter your name and username. The official
+   client and relay are preconfigured; **Change…** next to **Relay** takes your own.
 2. Set up the authenticator on the laptop and verify its current code to enable Remote.
    The laptop claims the username before displaying the authenticator QR.
 3. Scan the code under **Your link** with the phone camera, or open the link itself, enter a fresh authenticator code,
@@ -69,7 +68,7 @@ code served by the web host has access to the decrypted browser view.
    window. Keep the laptop awake with its DROIDEX window open.
 
 On iPhone, use Share → Add to Home Screen to enable Web Push. The Home Screen app has its
-own storage: paste the pairing link (Settings → Remote → **Copy pairing link** in Safari)
+own storage: paste the pairing link (Settings → Connections → **Copy pairing link** in Safari)
 into its welcome screen and approve it once. On a remembered device, turn on
 **Notifications**. They contain generic text; opening one reconnects to the laptop before
 showing anything, then opens the chat the laptop notified about. A remembered device can

@@ -741,7 +741,7 @@ const restoresNewChat =
 
 /** A Settings destination outside the normal navigation flow. */
 export type SettingsRequest =
-  | { tab: 'Remote'; start?: boolean }
+  | { tab: 'Connections'; start?: boolean }
   | { tab: 'Worktrees' }
   | { tab: 'MCP servers' }
   | { tab: 'Suggestions' }

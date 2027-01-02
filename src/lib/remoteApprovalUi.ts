@@ -44,7 +44,7 @@ interface RemoteApprovalView {
   facts: { label: string; value: string }[];
 }
 
-function deviceKind(name: string): RemoteApprovalDevice {
+export function deviceKind(name: string): RemoteApprovalDevice {
   if (name.includes('iPad')) return 'tablet';
   if (/iPhone|Android/.test(name)) return 'phone';
   return 'computer';

@@ -1,24 +1,18 @@
 import { Button } from '../../components/ui/Button';
-import { Card } from '../../components/ui/Card';
-import { RemoteFacts } from './RemoteFacts';
-import { RemoteFilm } from './RemoteFilm';
-import '../../components/ui/announcement.css';
+import { PictureCard } from '../connections/PictureCard';
+import { PhonePicture } from './PhonePicture';
 
-/** What Settings shows before Remote is set up: how it works, and the way in. */
+/** What Settings shows before Remote is set up, and the way in. */
 export function RemoteIntro({ onStart }: { onStart: () => void }) {
   return (
-    <Card>
-      <div className="announcement-sky relative overflow-hidden">
-        <div className="absolute inset-0">
-          <RemoteFilm />
-        </div>
-      </div>
-      <div className="flex flex-wrap items-end justify-between gap-6 p-6">
-        <RemoteFacts />
-        <Button variant="primary" data-primary className="phone:w-full" onClick={onStart}>
-          Set up Remote
-        </Button>
-      </div>
-    </Card>
+    <PictureCard
+      picture={<PhonePicture stage="linked" wide />}
+      title="Your chats, on your phone"
+      line="Open DROIDEX from any phone or browser."
+    >
+      <Button variant="primary" data-primary className="w-48" onClick={onStart}>
+        Set up Remote
+      </Button>
+    </PictureCard>
   );
 }

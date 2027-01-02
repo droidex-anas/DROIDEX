@@ -105,7 +105,7 @@ export function ProfileShareDialog({
   /** False in a paired browser: publishing signs with the laptop's key. */
   publishHere: boolean;
   publication: ReturnType<typeof useProfilePublication>;
-  /** Why the profile cannot be published now. `remote` is fixed in Remote settings. */
+  /** Why the profile cannot be published now. `remote` is fixed in Connections. */
   blocker: { text: string; remote: boolean } | null;
   onOpenRemote: () => void;
   onClose: () => void;

@@ -4,6 +4,7 @@ import { BrandMark } from '../../components/BrandMark';
 import { Switch } from '../../components/Switch';
 import { Button } from '../../components/ui/Button';
 import { SPRING, TRANSITION } from '../../lib/motion';
+import { thisComputer } from '../../lib/thisComputer';
 import { ScenePhone, SceneScale, SceneWindow } from '../scenes/Devices';
 import { Camera, PairCard } from './RemoteFilm';
 
@@ -130,8 +131,8 @@ function RemoteSettings() {
   return (
     <SceneWindow className="absolute" style={{ inset: 40 }}>
       <div className="flex flex-col gap-6 px-8 pt-4">
-        <p className="text-heading text-primary">Remote</p>
-        {['Remote access', 'Keep laptop awake'].map((label) => (
+        <p className="text-heading text-primary">Connections</p>
+        {['Remote access', `Keep ${thisComputer()} awake`].map((label) => (
           <div key={label} className="flex items-center justify-between text-body text-primary">
             {label}
             <Switch label={label} checked onChange={() => undefined} />

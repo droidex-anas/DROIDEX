@@ -744,7 +744,7 @@ export interface DroidexApi {
   /** The user's linked PCs. Absent in a paired browser: only this PC's own window decides on them. */
   yourPcs?: {
     [Type in YourPcsRequest['type']]: (
-      ...args: Type extends 'state' | 'leave'
+      ...args: Type extends 'state' | 'showCode' | 'hideCode' | 'add' | 'dropFound' | 'leave'
         ? []
         : [Omit<Extract<YourPcsRequest, { type: Type }>, 'type'>]
     ) => Promise<YourPcsReply<YourPcsAnswers[Type]>>;

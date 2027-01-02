@@ -1,0 +1,10 @@
+/* Read across a desk while it is typed on another PC, so it is larger than any text in the app. */
+.pc-code {
+  font-size: calc(var(--font-size-headline) * 1.2);
+  font-weight: 600;
+}
+
+/* Two lines, so an error that takes the place of the help moves nothing. */
+.pc-code-help {
+  min-height: 2lh;
+}

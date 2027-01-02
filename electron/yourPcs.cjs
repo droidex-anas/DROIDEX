@@ -3,14 +3,15 @@
 
 const { randomUUID } = require('node:crypto');
 
+const STOPPED = { ok: false, error: 'DROIDEX’s engine stopped. Try again in a moment.' };
+
 /** Bound to one run of the sidecar. A code is shown until the user types it on the other PC, so nothing times out. */
 function createYourPcsChannel(child, onChange) {
   const pending = new Map();
   let closed = false;
   const close = () => {
     closed = true;
-    for (const settle of pending.values())
-      settle({ ok: false, error: 'DROIDEX’s engine stopped. Try again in a moment.' });
+    for (const settle of pending.values()) settle(STOPPED);
     pending.clear();
   };
   child.on('disconnect', close);
@@ -35,7 +36,10 @@ function createYourPcsChannel(child, onChange) {
 function registerYourPcsIpc({ ipcMain, assertRenderer, ask }) {
   ipcMain.handle('your-pcs', (event, request) => {
     assertRenderer(event);
-    return ask(request);
+    return ask(request).catch((error) => {
+      console.error('The engine could not be asked about linked PCs:', error);
+      return STOPPED;
+    });
   });
 }
 

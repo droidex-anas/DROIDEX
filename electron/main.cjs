@@ -642,7 +642,7 @@ app.whenReady().then(async () => {
   void remoteAccess
     .resume()
     .catch(() =>
-      console.error('[remote] Could not resume. Open Remote settings to review configuration.'),
+      console.error('[remote] Could not resume. Open Connections in Settings to review it.'),
     );
   // The relay socket rarely survives sleep, and it can look open long after.
   powerMonitor.on('resume', () => remoteAccess.reconnect());
@@ -697,7 +697,7 @@ app.on('activate', () => {
   void remoteAccess
     .resume()
     .catch(() =>
-      console.error('[remote] Could not resume. Open Remote settings to review configuration.'),
+      console.error('[remote] Could not resume. Open Connections in Settings to review it.'),
     );
 });
 
