@@ -81,6 +81,16 @@ flowchart LR
 - `session.withdrawSteer` carries `appSessionId`, `steerId`, and a `requestId`; `session.steerWithdrawn` echoes those identities with `withdrawn` and, on success, the full prompt text and mentions. True means the model cannot see the prompt: app-owned queued prompts are removed immediately; Claude harness-held steers require `cancelAsyncMessage` confirmation or a matching cancelled lifecycle frame. That confirmation survives provider shutdown. Codex and Droid harness-held steers return false. Lifecycle retains the latest 64 withdrawn or delivered outcomes per live session so repeated requests replay the receipt. The renderer keeps a lost withdrawal marked and retries once per bridge reconnect; it never infers withdrawal from the pending list. Pending summary rows publish `canWithdraw`; only listed steers offer Send now or take-back. Send now retains harness ownership until settlement even while the prompt also waits in `pendingSends`. Confirmed withdrawal settles the original steer without delivery or fallback requeue.
 - Workspace sessions pass their selected folder to Factory unchanged. Folder-less sessions remain `workspaceKind: none` in navigation, while their Factory runtime uses the app-owned `chats/` directory under `DROIDEX_USER_DATA_DIR`, or [its teammate's own](session-tools.md#teammates); DROIDEX creates it before opening the session, resumes the session from it (Claude Code files sessions under the directory they ran from), and never uses the user's home directory as an implicit workspace.
 
+### A chat's harness
+
+A chat's transcript begins with the harness, native session and settings it was
+created with, and that line is never rewritten. For a chat that has changed its
+harness, the history database's settings hold one row under `session.harness:` with
+the harness it is on now and what resumes each one it left (`leftHarnesses`). It is
+written in the same transaction as the chat's summary row, and both win over the
+transcript's first line. A chat without the row reads its harness from that line.
+A session native import finds under a harness the chat left belongs to that chat.
+
 ### Chat preferences
 
 `fastMode` and `contextWindowTokens` are per-chat preferences, independent of

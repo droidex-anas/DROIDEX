@@ -217,8 +217,13 @@ export class SessionRegistry<TLive extends RegisteredSession> {
       if (!durablyOwned && !(includeUnclaimedExternal && summary.provider !== 'droid')) continue;
       const profile = summary.provider === 'droid' ? summary.droidProfile : undefined;
       add(summary.provider, summary.appSessionId, summary.appSessionId, profile);
-      add(summary.provider, summary.providerSessionId, summary.appSessionId, profile);
-      add(summary.provider, summary.resumeId, summary.appSessionId, profile);
+      for (const { provider, providerSessionId, resumeId } of [
+        summary,
+        ...(summary.leftHarnesses ?? []),
+      ]) {
+        add(provider, providerSessionId, summary.appSessionId, profile);
+        add(provider, resumeId, summary.appSessionId, profile);
+      }
       for (const oldId of summary.compactedFromProviderSessionIds ?? []) {
         add(summary.provider, oldId, summary.appSessionId, profile);
       }

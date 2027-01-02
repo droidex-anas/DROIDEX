@@ -239,6 +239,41 @@ test('profile bindings survive restart and provider replacement and cannot switc
   }
 });
 
+test('a chat that changed its harness restarts on the new one, and any other as it was', async () => {
+  const began = (id: string): SessionSummary => ({
+    ...summary(id, ''),
+    provider: 'codex',
+    resumeId: `thread-${id}`,
+    canvasTools: 'v2',
+    modelId: 'gpt-codex',
+    reasoningEffort: 'high',
+  });
+  const switched = began('switched');
+  const untouched = began('untouched');
+  for (const chat of [switched, untouched]) {
+    const file = new ProviderTranscriptFile(chat.appSessionId, () => chat);
+    await file.appendPrompt('Fix the auth test');
+    await file.flush();
+  }
+  persistTestSummaries([switched, untouched]);
+  const { provider, resumeId, canvasTools } = switched;
+  const leftHarnesses = [{ provider, providerSessionId: 'switched', resumeId, canvasTools }];
+  persistTestSummaries([{ ...summary('switched', ''), provider: 'claude', leftHarnesses }]);
+
+  const restored = new Map(
+    reconciledHistorySessions().map(({ summary: row }) => [row.appSessionId, row]),
+  );
+  const row = restored.get('switched');
+  assert.equal(row?.provider, 'claude');
+  assert.deepEqual(row.leftHarnesses, leftHarnesses);
+  // The transcript's first line still gives the harness it began on these.
+  for (const field of ['resumeId', 'canvasTools', 'modelId', 'reasoningEffort'] as const) {
+    assert.equal(row[field], undefined, field);
+    assert.equal(restored.get('untouched')?.[field], untouched[field], field);
+  }
+  assert.equal(restored.get('untouched')?.provider, 'codex');
+});
+
 test('a Project tool set survives restart for a chat with no app transcript', () => {
   const stored: SessionSummary = {
     ...summary('droid-worker', join(home, 'workspace-worker')),
