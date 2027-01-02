@@ -15,6 +15,7 @@ import { useScrolling } from './ui/useScrolling';
 import { useViewportLayout } from '../hooks/useViewportLayout';
 import { UnreadFilterButton } from './UnreadFilterButton';
 import { buildWorkspaceSections, resolveNewChatCwd, type WorkspaceScope } from '../lib/workspaces';
+import { defaultExecutionModeForCwd } from '../lib/worktreeStartPreference';
 import { SidebarCustomize } from './SidebarCustomize';
 import { useSidebarActivity } from '../hooks/useSidebarActivity';
 import { compareSidebarSessions } from '../lib/sidebarActivity';
@@ -186,7 +187,7 @@ export default function Sidebar({
   }, [dispatch]);
 
   const startChat = (cwd: string) => {
-    dispatch({ type: 'START_CHAT', cwd, executionMode: cwd ? 'worktree' : 'local' });
+    dispatch({ type: 'START_CHAT', cwd, executionMode: defaultExecutionModeForCwd(cwd) });
     onNavigate?.();
   };
 

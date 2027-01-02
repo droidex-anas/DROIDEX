@@ -17,6 +17,14 @@ test('settings search ranks controls under their shipped tabs and jumps to the r
   assert.equal(searchSettings('default autonomy')[0]?.tab, 'Configuration');
   assert.equal(searchSettings('crash reports')[0]?.tab, 'Privacy & diagnostics');
   assert.equal(searchSettings('remove worktree')[0]?.tab, 'Worktrees');
+  assert.deepEqual(searchSettings('default worktree')[0]?.best, {
+    tab: 'Worktrees',
+    label: 'Default for new chats',
+  });
+  assert.deepEqual(searchSettings('work locally')[0]?.best, {
+    tab: 'Worktrees',
+    label: 'Default for new chats',
+  });
 
   assert.equal(bestTabForQuery('play sound'), 'Notifications');
   assert.equal(bestTabForQuery('translucent'), 'Appearance');
