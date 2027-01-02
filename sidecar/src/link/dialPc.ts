@@ -25,7 +25,6 @@ const noAnswer = (name: string) =>
 interface Dial {
   relayUrl: string;
   to: { id: string; name: string };
-  budget: remote.SendBudget;
   signal: AbortSignal;
   hello: (proof: string) => Promise<wire.LinkHello>;
   onWaiting?: () => void;
@@ -63,13 +62,14 @@ export async function dialPc(dial: Dial) {
   }
 }
 
-function openPipe({ relayUrl, to, budget }: Dial) {
+function openPipe({ relayUrl, to }: Dial) {
   return new Promise<{ pipe: PcLink; key: wire.PcKey }>((resolve, reject) => {
     const address = pcAddress(to.id);
     const url = new URL(relayUrl);
     url.pathname = `/v1/handles/${address}/socket`;
     const socket = new WebSocket(url, { maxPayload: remote.MAX_RELAY_FRAME_BYTES });
     let pipe: PcLink | undefined;
+    let limits: unknown;
     let greeted = false;
     let problem: Error = noRelay();
     const giveUp = (error = problem) => {
@@ -89,14 +89,18 @@ function openPipe({ relayUrl, to, budget }: Dial) {
       else sendRaw('ping');
       silent = true;
     }, ANSWER_MS).unref();
-    const accept = async (payload: unknown) => {
+    const accept = async (payload: unknown, relayCountsFrames: boolean) => {
       const { channel, clientHello } = await remote.acceptHostHello(address, to.id, payload);
       const parsed = wire.pcKeySchema.safeParse(
         remote.isRecord(payload) ? payload.publicKey : null,
       );
       if (!parsed.success) throw new Error('Invalid key');
       write(clientHello);
-      pipe = new PcLink(channel, { write, close: socket.close.bind(socket) }, budget);
+      pipe = new PcLink(
+        channel,
+        { write, close: socket.close.bind(socket) },
+        { budget: new remote.SendBudget(remote.browserSendLimits(limits)), relayCountsFrames },
+      );
       clearTimeout(deadline);
       resolve({ pipe, key: parsed.data });
     };
@@ -107,7 +111,11 @@ function openPipe({ relayUrl, to, budget }: Dial) {
       try {
         const msg: unknown = JSON.parse(text);
         if (!remote.isRecord(msg)) return;
+        // Relays from before 1.8.1 cut a line whose frames nobody confirms.
+        const isCounted = typeof msg.deliveryId === 'number';
+        if (isCounted) sendRaw(JSON.stringify({ type: 'received', deliveryId: msg.deliveryId }));
         if (msg.type === 'relay-ready') {
+          limits = msg.limits;
           problem = noAnswer(to.name);
           if (msg.laptopOnline !== true) {
             const m = `${to.name} is off or has no internet. Start DROIDEX there and try again.`;
@@ -117,7 +125,7 @@ function openPipe({ relayUrl, to, budget }: Dial) {
         else if (msg.type === 'forward' && !greeted) {
           greeted = true;
           const wrong = `Something else answered in place of ${to.name}, so nothing was sent to it.`;
-          accept(msg.payload).catch(() => {
+          accept(msg.payload, isCounted).catch(() => {
             giveUp(new Error(wrong));
           });
         }
@@ -243,7 +251,11 @@ export class IncomingLinks {
     const write = (payload: unknown) => {
       if (this.callers.has(peerId)) this.relay.send({ type: 'forward', peerId, payload });
     };
-    return new PcLink(channel, { write, close: this.cut.bind(this, peerId) }, this.opts.budget);
+    return new PcLink(
+      channel,
+      { write, close: this.cut.bind(this, peerId) },
+      { budget: this.opts.budget, relayCountsFrames: this.relay.countsFrames },
+    );
   }
   private async prove(peerId: string, caller: Caller, pipe: PcLink): Promise<void> {
     const parsed = wire.linkHelloSchema.safeParse(await pipe.next());

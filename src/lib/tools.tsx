@@ -433,7 +433,7 @@ const DROIDEX_TOOLS = [
     family: 'chat',
     server: 'droidex-sessions',
     pattern:
-      /^(session_(?:list|read|send|stop)|run_on|check_limits|secret_(?:request|run|connect|list)|pr_watch_(?:set|status)|task_(?:suggest|withdraw)|teammate_save)$/,
+      /^(session_(?:list|read|send|stop)|run_(?:on|stop)|check_limits|secret_(?:request|run|connect|list)|pr_watch_(?:set|status)|task_(?:suggest|withdraw)|teammate_save)$/,
   },
   {
     family: 'project',
@@ -769,6 +769,13 @@ function chatToolLabel(
     }
     case 'run_on':
       return runLabel(args, toolResult(output), failed);
+    case 'run_stop':
+      return phrase(
+        failed,
+        ['Stopped', 'Stopping', 'stop'],
+        'a run on',
+        cutTitle(toolResult(output).pc) || 'another PC',
+      );
     case 'secret_connect':
       return phrase(
         failed,

@@ -23,6 +23,7 @@ const TOOL_TITLES = new Map([
   ['task_suggest', 'Suggest a task'],
   ['task_withdraw', 'Take back a suggested task'],
   ['run_on', 'Run a command on another PC'],
+  ['run_stop', 'Stop a command on another PC'],
   ['pc_list', 'List linked PCs'],
 ]);
 
@@ -40,7 +41,8 @@ const PR_WATCH_TITLES = new Map([
 // unless this chat runs at High. secret_run, secret_connect and
 // secret_request raise DROIDEX's own card when they need the user, which no
 // autonomy level skips, so a second prompt in front of it adds nothing;
-// secret_list returns names, never values.
+// secret_list returns names, never values. run_stop ends only what this chat
+// started.
 const ALWAYS_ALLOWED = new Set([
   'check_limits',
   'session_list',
@@ -51,6 +53,7 @@ const ALWAYS_ALLOWED = new Set([
   'secret_list',
   'task_suggest',
   'task_withdraw',
+  'run_stop',
   'pc_list',
 ]);
 

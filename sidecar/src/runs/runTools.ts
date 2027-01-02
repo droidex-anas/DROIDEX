@@ -81,7 +81,7 @@ export function createRemoteRuns(
         ask: `${RUN_ASK_ID}${report.runId}`,
         outcome: report.status,
         text: resultText(report),
-        // The user has just stopped the chat, so this starts no new turn.
+        // Whoever stopped it knows already, so this starts no new turn.
         quiet: report.status === 'stopped',
       }),
   });
@@ -90,6 +90,12 @@ export function createRemoteRuns(
 export const runTools = (appSessionId: () => string, runs: RemoteRuns) => [
   sessionTool('run_on', RUN_ON_DESCRIPTION, runOnInput, (input, signal) =>
     runs.start(appSessionId(), input, signal),
+  ),
+  sessionTool(
+    'run_stop',
+    'Stop a command that run_on left running on another PC, with everything it started there. Only for runs this chat started.',
+    z.object({ runId: z.string().min(1).describe('The runId that run_on returned.') }),
+    ({ runId }) => runs.stopRun(appSessionId(), runId),
   ),
   sessionTool('pc_list', PC_LIST_DESCRIPTION, z.object({}), async () => ({
     pcs: await runs.pcs.list(),

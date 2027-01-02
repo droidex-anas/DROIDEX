@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { pcKeySchema } from '@droidex/protocol/wire';
-import { createIdentity, fingerprint } from '../../../packages/remote/src/index.js';
+import {
+  createIdentity,
+  fingerprint,
+  type SecureChannel,
+} from '../../../packages/remote/src/index.js';
 import { REMOTE_DESKTOP_METHODS } from '../../../packages/remote/src/application.js';
 import type { RunHandlers } from '../runs/runLink.js';
 import { CallDesk, LINK_CALLS } from './linkCalls.js';
 import { LinkStore } from './linkStore.js';
+import { linkBudget, PcLink, PipeClosed } from './pcLink.js';
 import { PcList } from './pcList.js';
 
 const USER = { userId: null, idRound: 0, isCounting: true, switchRound: 0 };
@@ -96,4 +101,16 @@ test('call permissions match own entries, pages, kinds, and nothing outside the 
   for (const method of [...REMOTE_DESKTOP_METHODS, 'constructor', '__proto__'])
     for (const from of [ownComputer.id, worker.id, fromPage.id, removed.id])
       assert.equal(await ask(from, method, null), false, `${method} is not a call between PCs`);
+});
+
+test('a call ends when the line dies without a close', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const channel = { encrypt: async (frame: unknown) => frame } as unknown as SecureChannel;
+  const nowhere = { write: () => undefined, close: () => undefined };
+  const link = new PcLink(channel, nowhere, { budget: linkBudget(), relayCountsFrames: false });
+  const call = link.call({ id: '1', method: 'ping', input: null, startId: '1', age: 0 });
+  const ended = assert.rejects(call, PipeClosed);
+  t.mock.timers.tick(10_000);
+  t.mock.timers.tick(10_000);
+  await ended;
 });
