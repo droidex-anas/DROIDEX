@@ -25,6 +25,8 @@ export function ConnectPcDialog({
   const [linkedWith, setLinkedWith] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  /** From asking for a code until it is there. Not while the engine waits after wrong ones. */
+  const [isAskedFor, setIsAskedFor] = useState(true);
   /** It opens here and not on Close, where a stray Enter would end the code. */
   const words = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -53,8 +55,12 @@ export function ConnectPcDialog({
   const renew = () => {
     setError('');
     setAttempt(attempt + 1);
+    setIsAskedFor(true);
     focusWords();
   };
+  useEffect(() => {
+    if (code !== null) setIsAskedFor(false);
+  }, [code]);
   useEffect(() => {
     if (by !== null) focusWords();
   }, [by]);
@@ -106,7 +112,7 @@ export function ConnectPcDialog({
               size="sm"
               icon={RefreshCw}
               aria-label="New code"
-              busy={code === null}
+              busy={isAskedFor}
               onClick={renew}
             />
           </Tooltip>
