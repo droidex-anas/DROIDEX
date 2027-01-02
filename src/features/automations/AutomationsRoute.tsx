@@ -1,5 +1,6 @@
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { resolveNewChatCwd, type WorkspaceScope } from '../../lib/workspaces';
+import { defaultExecutionModeForCwd } from '../../lib/worktreeStartPreference';
 import { AutomationsView } from './AutomationsView';
 import { AUTOMATION_SETUP_PROMPT } from './schedule';
 
@@ -52,7 +53,7 @@ export function AutomationsRoute({
         dispatch({
           type: 'START_CHAT',
           cwd: newChatCwd,
-          executionMode: newChatCwd ? 'worktree' : 'local',
+          executionMode: defaultExecutionModeForCwd(newChatCwd),
         });
         dispatch({ type: 'SEED_COMPOSER', text: AUTOMATION_SETUP_PROMPT });
       }}

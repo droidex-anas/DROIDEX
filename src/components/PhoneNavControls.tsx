@@ -2,6 +2,7 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 import { PanelLeft, Plus } from '@droidex/icons';
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { resolveNewChatCwd } from '../lib/workspaces';
+import { defaultExecutionModeForCwd } from '../lib/worktreeStartPreference';
 import { Button } from './ui/Button';
 
 interface PhoneNav {
@@ -72,7 +73,7 @@ export function PhoneNavControls() {
         icon={Plus}
         aria-label="New chat"
         onClick={() => {
-          dispatch({ type: 'START_CHAT', cwd, executionMode: cwd ? 'worktree' : 'local' });
+          dispatch({ type: 'START_CHAT', cwd, executionMode: defaultExecutionModeForCwd(cwd) });
         }}
         className="touch-target"
       />

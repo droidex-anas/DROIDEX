@@ -5,6 +5,7 @@ import type { MenuBarChat } from '../lib/desktopContract';
 import { isListedChat } from '../lib/listedChats';
 import { menuBarApi } from '../lib/menuBar';
 import { resolveNewChatCwd, sessionWorkspaceContext, type WorkspaceScope } from '../lib/workspaces';
+import { defaultExecutionModeForCwd } from '../lib/worktreeStartPreference';
 import { closeBotChat } from './bots/botChatOpen';
 
 const MAX_CHATS = 8;
@@ -60,7 +61,7 @@ export default function MenuBarChats({
         // Its chat and Settings would cover the new one.
         closeBotChat();
         if (settingsOpen) dispatch({ type: 'TOGGLE_SETTINGS' });
-        dispatch({ type: 'START_CHAT', cwd, executionMode: cwd ? 'worktree' : 'local' });
+        dispatch({ type: 'START_CHAT', cwd, executionMode: defaultExecutionModeForCwd(cwd) });
       });
     };
     collect();
