@@ -95,7 +95,7 @@ function chatScope(chat: string, host: SecretToolsHost): SecretScope {
     runFolder: () => {
       const session = host.session(chat);
       if (!session) throw new Error('This DROIDEX chat is no longer open.');
-      return session.cwd.trim() || chatFolder(session.teammate);
+      return session.cwd.trim() ? session.cwd : chatFolder(session.teammate);
     },
     showRequest: (request) => {
       host.interactions.showSecretCard(chat, request.requestId, {

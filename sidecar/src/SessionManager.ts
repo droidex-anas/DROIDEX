@@ -970,9 +970,9 @@ export class SessionManager {
       recordOutcome: (appSessionId, toolUseId, outcome) => {
         this.timeline.appendQuestionOutcome(appSessionId, toolUseId, outcome);
       },
-      sendAnswer: (appSessionId, message, fromUser, onUnsent) => {
-        this.lifecycle
-          .sendAnswer(appSessionId, message, fromUser, onUnsent)
+      sendAnswer: (appSessionId, ...answer) => {
+        this.runtimeRetirement
+          .holding(appSessionId, () => this.lifecycle.sendAnswer(appSessionId, ...answer))
           .catch((error: unknown) => {
             emitError({ appSessionId, message: errMsg(error) });
           });
