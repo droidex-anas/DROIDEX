@@ -16,6 +16,8 @@ interface DeliveryContext {
   /** Releases an idle runtime that is safe to release; false when none is. */
   makeRoom: (appSessionId: string) => Promise<boolean>;
   resume: (appSessionId: string) => Promise<LiveSession | undefined>;
+  /** Why the last resume failed, when it failed rather than being cancelled or refused. */
+  resumeError?: (appSessionId: string) => string | undefined;
   release?: (appSessionId: string) => Promise<void>;
   prepare?: ScheduledTurnOptions['prepare'];
   stopCount?: (appSessionId: string) => number;
@@ -134,7 +136,8 @@ export async function deliverScheduledMessage(
     }
     if (!(await context.resume(appSessionId))) {
       if (available() && !context.canResume()) return { status: 'busy', retryOn: 'capacity' };
-      return refusal();
+      const error = context.resumeError?.(appSessionId);
+      return error && isCurrent() ? { status: 'unavailable', error } : refusal();
     }
     if (!available()) return refusal();
     live = d.registry.getLive(appSessionId);

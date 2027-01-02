@@ -2119,6 +2119,34 @@ test('a resume that fails hands its scheduled runtime slot back without a sessio
   await harness.lifecycle.closeAll();
 });
 
+test('a scheduled delivery reports why its resume failed, and never an earlier failure', async () => {
+  const harness = createHarness([summary('broken')]);
+  harness.runtime.loadQueue.set('broken', [new Error('mcp.json is not allowed here')]);
+  assert.deepEqual(await harness.lifecycle.deliverScheduled('broken', 'first', () => true), {
+    status: 'unavailable',
+    error: 'mcp.json is not allowed here',
+  });
+
+  queueLoad(harness, 'broken');
+  const load = harness.runtime.deferNextLoad();
+  const delivery = harness.lifecycle.deliverScheduled('broken', 'second', () => true);
+  await harness.runtime.waitForLoad('broken');
+  const closing = harness.lifecycle.close('broken');
+  load.resolve();
+  assert.deepEqual(await delivery, {
+    status: 'unavailable',
+    error: 'The scheduled target session is unavailable.',
+  });
+  await closing;
+
+  queueLoad(harness, 'broken');
+  assert.equal(
+    (await harness.lifecycle.deliverScheduled('broken', 'third', () => true)).status,
+    'accepted',
+  );
+  await harness.lifecycle.closeAll();
+});
+
 test('closing a scheduled target during cold resume invalidates its provisional runtime', async () => {
   const harness = createHarness([summary('cold-close')]);
   const provider = queueLoad(harness, 'cold-close');

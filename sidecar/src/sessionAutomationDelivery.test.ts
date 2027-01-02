@@ -594,3 +594,40 @@ test('reconcileDelivery returns unknown when the transcript file is missing (ENO
   const missingPath = join(tmpdir(), 'droidex-missing-transcript-never-exists', 'missing.jsonl');
   assert.equal(await reconcileDelivery(missingPath, 'del-missing-file'), 'unknown');
 });
+
+test('a failed resume reports its error, unless there is none or the delivery was withdrawn', async () => {
+  const summary = sessionSummary({ appSessionId: 'app-resume-failed', provider: 'droid' });
+  const dependencies = {
+    isShutdownStarted: () => false,
+    registry: { getCanonicalSummary: () => summary, getLive: () => undefined },
+  } as unknown as SessionLifecycleDependencies;
+  const deliver = (resumeError: string | undefined, withdrawn = false) => {
+    let current = true;
+    return deliverScheduledMessage(
+      {
+        dependencies,
+        canResume: () => true,
+        makeRoom: () => Promise.resolve(false),
+        resume: () => {
+          current = !withdrawn;
+          return Promise.resolve(undefined);
+        },
+        resumeError: () => resumeError,
+        start: () => Promise.reject(new Error('must not start')),
+      },
+      summary.appSessionId,
+      'hello',
+      () => current,
+    );
+  };
+
+  assert.deepEqual(await deliver('missing transcript'), {
+    status: 'unavailable',
+    error: 'missing transcript',
+  });
+  assert.deepEqual(await deliver(undefined), {
+    status: 'unavailable',
+    error: 'The scheduled target session is unavailable.',
+  });
+  assert.deepEqual(await deliver('missing transcript', true), { status: 'cancelled' });
+});
