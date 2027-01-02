@@ -33,6 +33,8 @@ export function useComposerSlashCommands({
   activeSessionId,
   composerProvider,
   isSpecMode,
+  startsElsewhere,
+  hasModelPicker,
   selectVisualize,
   openFeedbackReport,
   openModels,
@@ -42,6 +44,10 @@ export function useComposerSlashCommands({
   activeSessionId: string | null;
   composerProvider: ProviderKind;
   isSpecMode: boolean;
+  /** It drafts a chat outside the tabs, which the new chat's Spec and fast mode do not reach. */
+  startsElsewhere: boolean;
+  /** False where another control picks the model. */
+  hasModelPicker: boolean;
   selectVisualize: () => void;
   openFeedbackReport: (category: FeedbackCategory) => void;
   openModels: () => void;
@@ -189,8 +195,10 @@ export function useComposerSlashCommands({
       },
     },
   ].filter((command) => {
-    if (command.cmd === '/spec') return specComposer;
-    if (command.cmd.startsWith('/fast')) return offersFastMode(composerProvider);
+    if (command.cmd === '/spec') return specComposer && !startsElsewhere;
+    if (command.cmd.startsWith('/fast'))
+      return offersFastMode(composerProvider) && !startsElsewhere;
+    if (command.cmd === '/model') return hasModelPicker;
     return droidComposer || !DROID_ONLY_COMMANDS.has(command.cmd);
   });
   const slashCommands: ProviderAppCommands = { provider: composerProvider, commands };

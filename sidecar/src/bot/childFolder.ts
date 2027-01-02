@@ -1,6 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isToBot } from '@droidex/protocol';
 import { droidexHistoryDir, droidexUserDataDir } from '../droidexPaths.js';
 import { canonicalPath, pathWithin } from '../filesystemPaths.js';
 import { repositoryRoot } from '../gitWorktrees.js';
@@ -34,7 +35,7 @@ export function isNamedByUser({ conversation }: Readonly<BotRecord>, folder: str
   const isWhole = (rest: string) => !/^(?:[\w-]|[./]+[\w-])/.test(rest);
   return conversation.some(
     (message) =>
-      message.kind === 'user' &&
+      isToBot(message) &&
       message.delivery !== 'cancelled' &&
       paths.some((path) => message.text.split(path).slice(1).some(isWhole)),
   );

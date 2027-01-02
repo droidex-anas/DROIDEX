@@ -20,7 +20,7 @@ import {
 import { shouldAutoApproveLoadTools } from './deferredTools.js';
 import { SIMULATOR_CONFIRMATION, shouldAutoApproveSimulator } from './simulator/simulatorPolicy.js';
 import { shouldAutoApproveLibraryTool } from './library/libraryMcpPolicy.js';
-import { shouldAutoApproveSessionsTool } from './sessionsMcpPolicy.js';
+import { shouldAutoApproveSessionsTool, type TeammateAccess } from './sessionsMcpPolicy.js';
 import { shouldAutoApproveProjectTool } from './projects/projectMcpPolicy.js';
 import { projectToolRole } from './projects/projectSessionTools.js';
 import {
@@ -141,6 +141,7 @@ export interface SessionInteractionsDependencies {
     /** Stop took the answer back before the agent read it. */
     onUnsent: () => void,
   ) => void;
+  teammates?: TeammateAccess;
 }
 
 function sessionQuestion(
@@ -450,6 +451,8 @@ export class SessionInteractions {
               unattended,
               tool.input,
               sessionId,
+              // What wakes Auto-fix is written by others, so it gets no way past this chat's level.
+              liveSession.turn?.typedTurn?.autoFix ? undefined : this.dependencies.teammates,
             ) ||
             shouldAutoApproveCanvasTool(tool.serverName, tool.toolName) ||
             (liveSession.summary.interactionMode !== 'spec' &&
@@ -467,7 +470,8 @@ export class SessionInteractions {
     if (
       safeForUnattended ||
       (safeForInteractive &&
-        !(await isUnattendedAutomationSession(liveSession.summary.appSessionId)) &&
+        (liveSession.summary.teammate !== undefined ||
+          !(await isUnattendedAutomationSession(liveSession.summary.appSessionId))) &&
         autoApproved(false))
     ) {
       return 'proceed_once';

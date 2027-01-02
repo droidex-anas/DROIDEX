@@ -32,6 +32,7 @@ import type {
   SimulatorBody,
   SimulatorBox,
   SimulatorChoices,
+  ListedSimulator,
   SimulatorDevice,
   SimulatorElement,
   SimulatorInput,
@@ -279,7 +280,7 @@ export interface SimulatorApi {
   support: () => Promise<SimulatorSupport>;
   /** Whether the folder holds an Xcode project, a few levels down at most. */
   hasProject: (folder: string) => Promise<boolean>;
-  devices: () => Promise<(SimulatorDevice & { usedBy?: string })[]>;
+  devices: () => Promise<ListedSimulator[]>;
   /** What the device looks like, one for each screen it has. */
   bodies: (udid: string) => Promise<SimulatorBody[]>;
   choices: () => Promise<SimulatorChoices>;
@@ -464,12 +465,16 @@ export interface MenuBarIconImage {
 }
 /** Black template PNGs when unmarked, or light and dark PNGs when marked with a coloured dot. */
 export type MenuBarBotIcon = MenuBarIconImage | { light: MenuBarIconImage; dark: MenuBarIconImage };
-/** The bot's item as the panel last drew it. */
+/** The bot's item as last drawn. */
 export interface MenuBarBot {
   name: string;
   /** What VoiceOver and the tooltip say after the name, such as "Working, 2 new messages". */
   status: string;
   icon: MenuBarBotIcon;
+}
+export interface BotNewsCursor {
+  message: string | undefined;
+  decisions: string[];
 }
 /** A peek came down by itself for a new message and has not been used yet. */
 export type MenuBarPanelView = 'hidden' | 'peek' | 'open';
@@ -484,9 +489,13 @@ export interface MenuBarApi {
   onNewChat: (handler: () => void) => () => void;
   /** True once for each New chat, including one picked before this window had loaded. */
   takeNewChat: () => Promise<boolean>;
+  setBot: (bot: MenuBarBot) => Promise<void>;
+  /** The last news heard, null on first load, false while the other window tells it. */
+  followBot: (news: BotNewsCursor & { at?: number }) => Promise<BotNewsCursor | null | false>;
+  onBotHandover: (handler: () => void) => () => void;
   /** Only the panel's own window can call these. */
   panel: {
-    setBot: (bot: MenuBarBot) => Promise<void>;
+    ready: () => Promise<void>;
     view: () => Promise<MenuBarPanelView>;
     onView: (handler: (view: MenuBarPanelView) => void) => () => void;
     /** Follows the grab handle, in points from the top of the panel. */

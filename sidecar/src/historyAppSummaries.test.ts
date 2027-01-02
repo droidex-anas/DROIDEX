@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { SessionSummary } from '@droidex/protocol';
+import { lookFromId, REPORT_WAKE_LIMIT, type SessionSummary } from '@droidex/protocol';
 import { isServerEvent } from '@droidex/protocol/wire';
 import { persistTestSummaries, readTestSetting } from './testing/historyPersistenceFixture.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
@@ -90,7 +90,7 @@ test('a Claude chat saved on the old ultra level reads as xhigh with Ultracode',
   }
 });
 
-test('a resumed Droid starter holds only pending reports after ten wakes until a user sends', async (t) => {
+test('a resumed Droid starter holds only pending reports after reaching the wake limit until a user sends', async (t) => {
   const h = createSessionManagerTestContext();
   let index = new HistoryIndex();
   t.after(async () => {
@@ -118,16 +118,16 @@ test('a resumed Droid starter holds only pending reports after ten wakes until a
     t.mock.timers.tick(3000);
     await h.waitForIdle();
   };
-  for (let i = 0; i < 10; i++) await report();
-  assert.equal(h.provider.session('starter').prompts.length, 10);
+  for (let i = 0; i < REPORT_WAKE_LIMIT; i++) await report();
+  assert.equal(h.provider.session('starter').prompts.length, REPORT_WAKE_LIMIT);
   await h.handle({ type: 'session.close', appSessionId: 'starter' });
   index.close();
   index = new HistoryIndex();
   const stored = () => index.summaryPatchesAndHidden().patches.get('starter');
-  assert.equal(stored()?.reportWakes, 10);
+  assert.equal(stored()?.reportWakes, REPORT_WAKE_LIMIT);
   await resume();
   const latest = () => sessionUpdates(h.events, 'starter').at(-1);
-  assert.equal(latest()?.reportWakes, 10);
+  assert.equal(latest()?.reportWakes, REPORT_WAKE_LIMIT);
   assert.equal(stored()?.reportsHeld, undefined);
   assert.equal(latest()?.reportsHeld, undefined);
   await report();
@@ -257,5 +257,27 @@ test('a Project tool set survives restart for a chat with no app transcript', ()
     assert.equal(patches.get('droid-plain')?.projectTools, undefined);
   } finally {
     reopened.close();
+  }
+});
+
+test('a chat with a teammate survives canonical history writes and passes the wire schema', () => {
+  const teammate = { id: 'reviewer', name: 'Reviewer', look: lookFromId('reviewer') };
+  const stored: SessionSummary = {
+    ...summary('teammate-chat', join(home, 'workspace-teammate')),
+    teammate,
+  };
+  const index = new HistoryIndex();
+  try {
+    persistTestSummaries([stored]);
+    const patch = index.summaryPatchesAndHidden().patches.get('teammate-chat');
+    assert.deepEqual(patch?.teammate, teammate);
+    const merged = applyCachedSummary(
+      summary('teammate-chat', stored.cwd),
+      index.summaryPatchesAndHidden().patches,
+    );
+    assert.deepEqual(merged.teammate, teammate);
+    assert.equal(isServerEvent({ type: 'sessions.list', sessions: [merged] }), true);
+  } finally {
+    index.close();
   }
 });

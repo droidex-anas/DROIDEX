@@ -1,11 +1,12 @@
 import { automationExecutionPrompt } from './automationAttachments.js';
 import { randomUUID } from 'node:crypto';
-import type {
-  ClientCommand,
-  Automation,
-  AutomationRun,
-  AutomationRunStatus,
-  AutomationTrigger,
+import {
+  automationTeammateId,
+  type Automation,
+  type AutomationRun,
+  type AutomationRunStatus,
+  type AutomationTrigger,
+  type ClientCommand,
 } from '@droidex/protocol';
 import { assertModelSelection, isReasoningEffort } from './automationInput.js';
 import { isActiveRunStatus, isSettledRunStatus } from './automationStore.js';
@@ -71,20 +72,22 @@ export function newQueuedRun(
  * through its instructions without waiting for a person to approve each step.
  */
 export function sessionCommandForRun(run: AutomationRun): SessionCreateCommand {
-  if (!run.clientRef) throw new Error('Automation run is missing its session reference.');
-  assertModelSelection(run.automation);
-  return {
+  const { automation, clientRef } = run;
+  if (!clientRef) throw new Error('Automation run is missing its session reference.');
+  const command: SessionCreateCommand = {
     type: 'session.create',
-    clientRef: run.clientRef,
+    clientRef,
     ...(run.resolvedCwd ? { cwd: run.resolvedCwd } : {}),
-    title: run.automation.title,
-    goal: automationExecutionPrompt(run.automation.prompt, run.automation.files),
+    title: automation.title,
+    goal: automationExecutionPrompt(automation.prompt, automation.files),
     sessionPurpose: 'chat',
     interactionMode: 'auto',
-    modelId: run.automation.modelId,
-    reasoningEffort: run.automation.reasoningEffort,
-    autonomy: run.automation.autonomy,
+    autonomy: automation.autonomy,
   };
+  // A teammate brings its own model and level.
+  if (automationTeammateId(automation.target)) return command;
+  assertModelSelection(automation);
+  return { ...command, modelId: automation.modelId, reasoningEffort: automation.reasoningEffort };
 }
 
 /**
@@ -102,6 +105,7 @@ export function auditRunSelection(
   if (isReasoningEffort(session.reasoningEffort) && session.reasoningEffort !== null) {
     run.effectiveReasoningEffort = session.reasoningEffort;
   }
+  if (automationTeammateId(run.automation.target)) return null;
   if (!run.effectiveModelId || !run.effectiveReasoningEffort) return null;
   run.selectionVerified =
     run.effectiveModelId === run.automation.modelId &&

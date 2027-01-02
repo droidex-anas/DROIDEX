@@ -12,6 +12,8 @@ export const DOING_LABEL: Record<Doing, string> = {
   typing: 'Typing',
 };
 
+export const DOING_PX = 32;
+
 const MARK: Record<Doing, ReactNode> = {
   thinking: <Question />,
   searching: <Search className="bot-doing-search size-icon-md" aria-hidden="true" />,

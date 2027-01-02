@@ -1,5 +1,6 @@
 import { BotChats } from './BotChats.js';
 import { botRefusal, commandTarget, isUserControl, MANAGED_BY_BOT } from './ownedSession.js';
+import type { AutomationSessionContext } from './automations/sessionContexts.js';
 import type { ServeBotSession } from './bot/botMcpServer.js';
 import type { PrWatchService } from './pullRequests/PrWatchService.js';
 import { TemporaryWorktreeCleanup, type RemovableWorktree } from './TemporaryWorktreeCleanup.js';
@@ -19,7 +20,7 @@ import type { DroidTool } from '@factory/droid-sdk/node';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { catalogModel, chatStarter, isRecord } from '@droidex/protocol';
+import { catalogModel, chatStarter, isRecord, ownTeammateId } from '@droidex/protocol';
 import type {
   AutomationBridgeCommand,
   BotCommand,
@@ -34,11 +35,10 @@ import type {
   DroidProfile,
   FactoryDefaultSettings,
   InstallChannel,
-  HistorySearchReply,
   PermissionOutcome,
-  PersistenceRecovery,
   ProviderStatus,
   SessionSummary,
+  SimulatorNews,
   ModelInfo,
   ModelSwitch,
   ReasoningEffort,
@@ -55,18 +55,12 @@ import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import { reasoningValue } from './modelCatalog.js';
 import { defaultsModeForSummary, modelDefaultForMode } from './modeDefaults.js';
 import { normalizeAutonomy } from './values.js';
-import {
-  DroidRuntime,
-  type FactoryRuntime,
-  type FactorySession,
-  type SessionInitResult,
-} from './DroidRuntime.js';
+import type { FactoryRuntime, FactorySession, SessionInitResult } from './DroidRuntime.js';
 import { detectEnvironment } from './Environment.js';
 import { droidHome } from './droidProfiles.js';
 import { hasDroidLogin } from './providers/droid/droidLogin.js';
 import { buildInstallCommand, buildUpdateCommand, runStreaming } from './CliInstaller.js';
-import { type HistoryIndex, type PersistedChildSession, readFactoryDefaults } from './history.js';
-import { HistoryPersistence } from './HistoryPersistence.js';
+import { readFactoryDefaults } from './history.js';
 import { serverEventForHistoryStatus } from './historyStatusEvents.js';
 import { LiveRuntimeJournal, liveRuntimeJournalPath } from './liveRuntimeJournal.js';
 import type { AgentProcessMonitor } from './processes/AgentProcessMonitor.js';
@@ -77,7 +71,6 @@ import {
 import { SessionAdoption } from './sessionAdoption.js';
 import { buildRuntimeSnapshot } from './runtimeSnapshot.js';
 import { droidexUserDataDir } from './droidexPaths.js';
-import type { SessionFileChange } from './sessionFileCache.js';
 import { SessionBrowser, type SessionBrowsers } from './SessionBrowser.js';
 import { SessionComputerUse } from './SessionComputerUse.js';
 import { SessionSimulator } from './SessionSimulator.js';
@@ -90,14 +83,18 @@ import type { SecretsChannel } from './secrets/secretsChannel.js';
 import type { SecretToolsHost } from './secrets/secretTools.js';
 import { ChatOrganizationStore, isHidden } from './sidebar/chatOrganization.js';
 import { SidebarSessions } from './sidebar/SidebarSessions.js';
-import type { OutsideCaller } from './sidebar/sessionCaller.js';
+import { isOwnTeammate, type OutsideCaller } from './sidebar/sessionCaller.js';
 import { SpawnedChats } from './sidebar/spawnedChats.js';
+import { TeammateChats } from './teammates/TeammateChats.js';
+import { TeammateStore } from './teammates/TeammateStore.js';
 import { ProjectSessions } from './projects/sessions.js';
 import { projectToolRole, type ProjectSessionTools } from './projects/projectSessionTools.js';
 import type { ProjectService } from './projects/ProjectService.js';
 import type { LibraryService } from './library/LibraryService.js';
 import { captureTurnFiles, SessionFiles } from './library/libraryCapture.js';
 import { resolveTurnAttachments } from './library/libraryTurnAttachments.js';
+import { promptWithoutWaitingReports } from './sidebar/reportBack.js';
+import { stripLeadingTeammateTags } from './teammates/teammateTags.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 import {
   claimImportedOrganizedChats,
@@ -105,26 +102,26 @@ import {
   indexUnseenChildFile,
   OutsideDroidNoticeTracker,
 } from './ownedDroidUpgrade.js';
-import {
-  startSessionFileWatcher,
-  type SessionFileWatcher,
-  type SessionFileWatcherOptions,
-} from './sessionFileWatcher.js';
+import type { SessionFileWatcher, SessionFileWatcherOptions } from './sessionFileWatcher.js';
 import { SessionFileServing } from './SessionFileServing.js';
 import { SessionForks } from './SessionForks.js';
 import { SessionLineageStore, sessionLineagePath } from './sessionLineage.js';
 import { DroidModelCatalog } from './DroidModelCatalog.js';
-import {
+import type {
   startFactorySettingsWatcher,
-  type FactorySettingsWatcher,
+  FactorySettingsWatcher,
 } from './FactorySettingsWatch.js';
-import { DesignReferences } from './design/designReferences.js';
-import { BrowserSessionManager } from './browser/BrowserSessionManager.js';
+import type { DesignReferences } from './design/designReferences.js';
 import {
   isUnattendedAutomationSession,
   knownAutomations,
+  removeTeammateAutomations,
 } from './automations/automationSessionLookup.js';
-import { canOpenSessionInBackground, SessionRegistry } from './SessionRegistry.js';
+import {
+  canOpenSessionInBackground,
+  SessionRegistry,
+  type SessionSummaryPatch,
+} from './SessionRegistry.js';
 import { mergeModelCatalog } from './modelCatalog.js';
 import { SessionEventFlow, type NormalizedSideEffects } from './SessionEventFlow.js';
 import { SessionInteractions, type OwnerInteractions } from './SessionInteractions.js';
@@ -158,10 +155,10 @@ import {
   validReasoning,
 } from './factoryDefaults.js';
 import type { HotPathResourceCounts } from './telemetry/hotPathMetrics.js';
-import { DroidMcpConfiguration, type McpConfiguration } from './DroidMcpConfiguration.js';
+import type { McpConfiguration } from './DroidMcpConfiguration.js';
 import { openChats } from './chatMcpServers.js';
 import { McpSettings } from './McpSettings.js';
-import { loadFactoryMcpServers } from './FactoryMcpConfig.js';
+import { resolveDependencies, type SessionHistory } from './sessionManagerDependencies.js';
 import { assertValidResponseFormat, formatAppPrompt, formatAppRepairPrompt } from './appPrompt.js';
 import { formatSideChatPrompt } from './sideChatPrompt.js';
 import { harnessCommand } from './providers/codex/codexTurn.js';
@@ -199,39 +196,6 @@ function formatResponsePrompt(text: string, responseFormat?: ResponseFormat): st
   if (!responseFormat) return text;
   return formatAppPrompt(text);
 }
-
-type SessionHistoryBase = Pick<
-  HistoryIndex,
-  | 'summaryPatchesAndHidden'
-  | 'listHistoricalSessions'
-  | 'appSessionIds'
-  | 'sessionLaunchSettings'
-  | 'childSessions'
-  | 'childSession'
-> & {
-  close(): void | Promise<void>;
-  onDurable?: (() => void) | undefined;
-  syncSummaries(summaries: SessionSummary[]): boolean | undefined;
-  upsertChildSession(child: PersistedChildSession): boolean | undefined;
-  recordEvent(event: TranscriptEvent): void;
-  flush?: () => Promise<void>;
-  sessionNativeBindings?: () => ReturnType<HistoryIndex['sessionNativeBindings']>;
-  persistenceRecovery?(): PersistenceRecovery;
-};
-
-type SessionHistory = SessionHistoryBase & {
-  searchSessions(
-    query: string,
-    isStale?: () => boolean,
-    minTs?: number,
-    hidden?: readonly string[],
-  ): Promise<HistorySearchReply>;
-  setIndexingIdle(isIdle: boolean): Promise<void>;
-  reconcileSessionFiles(): Promise<number>;
-  reconcileSessionFilePaths(changes: SessionFileChange[]): Promise<number>;
-  consumePrunedOutsideDroidCount?(): number;
-  ownsChildProviderSession?(providerSessionId: string): boolean;
-} & Partial<Pick<HistoryPersistence, 'revision' | 'openTasks' | 'forgetTasks' | 'typedMessages'>>;
 
 export interface SessionManagerDependencies {
   runtime: FactoryRuntime;
@@ -281,6 +245,7 @@ export interface SessionManagerOptions extends CanvasHostOptions {
   requestBrowser?: RequestBrowser;
   /** The desktop app's simulator channel; without one no chat gets its tools. */
   requestSimulator?: RequestSimulator | undefined;
+  tellSimulators?: (news: SimulatorNews) => void;
   /** The desktop app's secrets channel; without one, secret tools fail. */
   secretsChannel?: SecretsChannel;
   agentDesktop?: AgentDesktopFiles | undefined;
@@ -297,8 +262,6 @@ const STARTUP_BACKGROUND_WORK_DELAY_MS = 4_000;
 const CATALOG_REFRESH_SHUTDOWN_DRAIN_MS = 500;
 /** How long an Alt login may take to list its models, well within the app's wait for an answer. */
 const ALT_READ_MS = 10_000;
-
-const nextChildSessionId = () => `child-${randomUUID()}`;
 
 // MCP settings commands run in a throwaway session; without a workspace they
 // still need a directory to read user-level configuration from. A blank cwd on
@@ -446,6 +409,14 @@ export class SessionManager {
     return this.isProjectSession(id) || this.isBotSession(id);
   }
 
+  /** Changes a chat, open or not, without moving it up the sidebar. */
+  private patchQuietly(id: string, patch: SessionSummaryPatch): void {
+    if (!this.registry.updateSummary(id, patch, { touchActivity: false }))
+      void this.registry.updateStoredSummary(id, patch).catch((error: unknown) => {
+        this.emitError({ appSessionId: id, message: errMsg(error) });
+      });
+  }
+
   /**
    * What Droid lists for the account now, without an open chat. It takes seconds
    * the first time, and rejects when it takes too long. The account's own
@@ -472,7 +443,44 @@ export class SessionManager {
     return mergeModelCatalog(live?.droid?.initResult.availableModels ?? []);
   }
 
-  private readonly spawnedChats = new SpawnedChats({
+  readonly teammates = new TeammateStore();
+  readonly teammateChats = new TeammateChats(this.teammates, {
+    whenChatsKnown: () => this.sessionFiles.whenBootReconciled(),
+    listChats: () => this.registry.listSummaries().sessions,
+    chat: (id) => (this.isOwnedSession(id) ? undefined : this.sessionSummary(id)),
+    organization: (id) => this.chatOrganization.get(id),
+    catalog: () => this.chatProviderCatalog(),
+    altCatalog: (profile) => this.readAltCatalog(profile),
+    limits: () => this.harnessLimits,
+    isAutoFixTurn: (id) => this.isAutoFixTurn(id),
+    transcriptPage: (id, options) => this.timeline.page(id, options),
+    startChat: (command) => this.startChat(command),
+    openIdle: (chat, id) => this.chatLaunches.openIdle(chat, id),
+    liveChat: (id) => this.registry.getLive(id),
+    memory: () => this.library?.memory,
+    setAutonomy: async (id, autonomy) => {
+      if (this.registry.getLive(id)) await this.setAutonomy(id, autonomy);
+      else await this.registry.updateStoredSummary(id, { autonomy });
+    },
+    updateModel: (id, settings) => this.modelSettings.update(id, settings),
+    patchChat: (id, patch) => {
+      this.patchQuietly(id, patch);
+    },
+    deleteChat: async (id) => {
+      this.chatOrganization.organize(id, { kind: 'delete' });
+      this.prWatch?.remove(id);
+      await this.retireSession(id).catch(() => undefined);
+    },
+    removeAutomations: removeTeammateAutomations,
+    teammateRemoved: (id) => this.sidebarSessions.teammateRemoved(id),
+    emit: (event) => {
+      this.emit(event);
+    },
+    emitError: (error) => {
+      this.emitError(error);
+    },
+  });
+  readonly spawnedChats = new SpawnedChats({
     get: (id) => (this.isOwnedSession(id) ? undefined : this.sessionSummary(id)),
     live: () => this.registry.liveSessionsSnapshot().map((live) => live.summary),
     altCatalog: (profile) => this.readAltCatalog(profile),
@@ -482,6 +490,9 @@ export class SessionManager {
     failed: (appSessionId, message) => {
       this.emitError({ appSessionId, message });
     },
+    asks: () => this.teammateAsks,
+    limits: () => this.harnessLimits,
+    teammates: this.teammates,
   });
   readonly suggestions = new Suggestions({
     emit: (event) => {
@@ -521,7 +532,7 @@ export class SessionManager {
 
   // Its host reaches the collaborators the constructor builds, and only once
   // a session tool is called.
-  private readonly sidebarSessions = new SidebarSessions({
+  readonly sidebarSessions = new SidebarSessions({
     listChats: () =>
       this.registry.listSummaries().sessions.filter((chat) => this.registry.isAppOwned(chat)),
     workspaces: () => this.chatOrganization.workspaces(),
@@ -531,6 +542,8 @@ export class SessionManager {
     pendingApproval: (appSessionId) => this.interactions.pendingApproval(appSessionId),
     pendingQuestion: (appSessionId) => this.interactions.pendingQuestion(appSessionId),
     awaitingAnswer: (appSessionId) => this.interactions.isAwaitingAnswer(appSessionId),
+    starts: this.spawnedChats,
+    conversations: this.teammateChats,
     summary: (appSessionId) => this.registry.resolveSummary(appSessionId),
     canOpenInBackground: (summary) =>
       canOpenSessionInBackground(summary, this.registry, this.lineage),
@@ -546,25 +559,18 @@ export class SessionManager {
         binding.coPiloted
       )
         return;
-      const patch = { startedBy: { ...binding, coPiloted: true as const } };
-      if (!this.registry.updateSummary(id, patch, { touchActivity: false }))
-        void this.registry.updateStoredSummary(id, patch).catch((error: unknown) => {
-          this.emitError({ appSessionId: id, message: errMsg(error) });
-        });
+      this.patchQuietly(id, { startedBy: { ...binding, coPiloted: true } });
     },
     reportsChanged: (id) => {
       const session = this.sessionSummary(id);
       if (session) this.emit({ type: 'session.updated', session });
     },
     setReportWakes: (id, wakes) => {
-      const patch = { reportWakes: wakes };
-      if (!this.registry.updateSummary(id, patch, { touchActivity: false }))
-        void this.registry.updateStoredSummary(id, patch).catch((error: unknown) => {
-          this.emitError({ appSessionId: id, message: errMsg(error) });
-        });
+      this.patchQuietly(id, { reportWakes: wakes });
     },
     isAutomationRun: (appSessionId) => isUnattendedAutomationSession(appSessionId),
     isBlocked: (appSessionId) => this.interactions.hasPending(appSessionId),
+    turnPrompt: (appSessionId) => this.registry.getLive(appSessionId)?.turn.typedTurn?.prompt ?? '',
     transcriptPage: (appSessionId, options) => this.timeline.page(appSessionId, options),
     searchChats: (query, shown) =>
       this.history.searchSessions(query, undefined, undefined, [
@@ -582,8 +588,13 @@ export class SessionManager {
     note: (appSessionId, text) => {
       this.timeline.appendStatus(appSessionId, text);
     },
+    showReport: (appSessionId, text, touchActivity) => {
+      this.timeline.appendReport(appSessionId, text);
+      if (touchActivity) this.registry.touchActivity(appSessionId);
+    },
     // Not the user's Stop, so it never holds a project the way theirs does.
     interrupt: (appSessionId) => this.handle({ type: 'session.interrupt', appSessionId }),
+    interruptTurn: (appSessionId) => this.lifecycle.interrupt(appSessionId),
     respondToApproval: (appSessionId, requestId, decision) => {
       const request = this.interactions.pendingApproval(appSessionId, requestId);
       let approve: PermissionOutcome = 'proceed_once';
@@ -600,7 +611,9 @@ export class SessionManager {
     needsYouChanged: (items) => {
       this.emitStored(() => ({ type: 'needsYou.items', items }));
     },
+    teammates: () => this.teammates.list(),
   });
+  readonly teammateAsks = this.sidebarSessions.asks;
   private readonly sessionVoice: SessionVoice;
   private readonly outsideSyncs = new Map<string, Promise<void>>();
   private readonly historyQueries: SessionHistoryQueries;
@@ -722,6 +735,7 @@ export class SessionManager {
     this.emit = (event) => {
       publish(event);
       this.suggestions.observe(event);
+      this.simulator.observe(event);
       switch (event.type) {
         case 'session.updated':
           if (!event.session.streaming) {
@@ -772,7 +786,7 @@ export class SessionManager {
     );
     this.onSessionAvailable = (id) => {
       options.onSessionAvailable?.(id);
-      this.sidebarSessions.reports.available(id);
+      this.sidebarSessions.available(id);
     };
     this.library = options.library;
     this.projectForSession = options.projectForSession;
@@ -859,7 +873,7 @@ export class SessionManager {
         ),
       onSummaryUpdated: (summary) => {
         this.emit({ type: 'session.updated', session: summary });
-        if (!summary.streaming) this.sidebarSessions.reports.available(summary.appSessionId);
+        if (!summary.streaming) this.sidebarSessions.available(summary.appSessionId);
         this.adoption.observeSummary(summary);
         if (summary.streaming) this.agentProcesses.noteActivity();
         this.runtimeRetirement.arm();
@@ -896,8 +910,8 @@ export class SessionManager {
         summary.provider === 'droid'
           ? this.maxContextTokensForModel(summary.modelId)
           : summary.maxContextTokens,
-      noteContextWindow: (modelId, contextWindowTokens) => {
-        this.noteModelContextWindow(modelId, contextWindowTokens);
+      noteContextWindow: (id, tokens) => {
+        this.noteModelContextWindow(id, tokens);
       },
     });
     this.timeline = new SessionTimeline({
@@ -946,6 +960,7 @@ export class SessionManager {
       },
       requestClosed: (appSessionId, requestId) => {
         this.sidebarSessions.needsYou.settled(appSessionId, requestId);
+        this.simulator.agentsChanged();
         // An open question holds its chat's runtime; the last one settling can free it.
         this.runtimeRetirement.arm();
       },
@@ -962,6 +977,11 @@ export class SessionManager {
             emitError({ appSessionId, message: errMsg(error) });
           });
       },
+      teammates: {
+        isSaved: this.teammates.has,
+        isConversation: (id) => !!this.teammates.byId(ownTeammateId(this.sessionSummary(id))),
+        isOwn: (id, caller) => isOwnTeammate(this.sessionSummary(id), caller),
+      },
     });
     this.compaction = new SessionCompaction({
       registry: this.registry,
@@ -971,11 +991,11 @@ export class SessionManager {
       canvasTurns: this.canvasTurns,
       interactionsFor: (ref) => this.interactions.interactionsFor(ref),
       emitError,
-      observeProviderClosure: (liveSession) => {
-        this.lifecycle.observeProviderClosure(liveSession);
+      observeProviderClosure: (live) => {
+        this.lifecycle.observeProviderClosure(live);
       },
-      rebindProviderProcesses: (liveSession, previous) => {
-        this.lifecycle.rebindProviderProcesses(liveSession, previous);
+      rebindProviderProcesses: (live, prev) => {
+        this.lifecycle.rebindProviderProcesses(live, prev);
       },
       isShutdownStarted,
       getFactoryDefaults,
@@ -1181,7 +1201,9 @@ export class SessionManager {
     });
     this.lifecycle = new SessionLifecycle({
       whenSessionHistoryReady: whenBootReconciled,
+      isTeammate: this.teammates.has,
       onUserPrompt: userPrompted,
+      teammateGuidance: (chat, cwd) => this.teammateChats.guidance(chat, cwd),
       refusedTurn: (requestedAppSessionId) => {
         const summary = this.registry.resolveSummary(requestedAppSessionId);
         return summary?.projectTools
@@ -1195,7 +1217,8 @@ export class SessionManager {
         const failure =
           error ??
           (summary.phase === 'failed' ? (turn?.reportError ?? 'The turn failed.') : undefined);
-        this.sidebarSessions.reports.turnEnded(summary, reply, failure);
+        this.sidebarSessions.turnEnded(summary, reply, failure);
+        this.teammateChats.turnEnded(summary, reply, failure);
         if (summary.botTools) this.botTurnEnded?.(summary.appSessionId, reply, failure);
         else this.suggestions.turnEnded(liveSession, !failure, turn);
       },
@@ -1398,11 +1421,11 @@ export class SessionManager {
         this.timeline.readTranscript(appSessionId) ?? readProviderTranscript(appSessionId),
       updateModel: (appSessionId, settings) => this.modelSettings.update(appSessionId, settings),
       admitForkOpen: (cwd) => this.lifecycle.admitForkOpen(cwd),
-      beginForkOpen: (appSessionId) => {
-        this.lifecycle.beginForkOpen(appSessionId);
+      beginForkOpen: (id) => {
+        this.lifecycle.beginForkOpen(id);
       },
-      endForkOpen: (appSessionId) => {
-        this.lifecycle.endForkOpen(appSessionId);
+      endForkOpen: (id) => {
+        this.lifecycle.endForkOpen(id);
       },
       isCloseRequested: (appSessionId) => this.lifecycle.isCloseRequested(appSessionId),
       isShutdownStarted,
@@ -1466,11 +1489,21 @@ export class SessionManager {
         const mode = live.summary.interactionMode;
         return { folder: this.projectFolder(id), autonomy, mode };
       },
-      workingChats: () =>
-        this.registry
-          .liveSessionsSnapshot()
-          .map(({ summary }) => summary.appSessionId)
-          .filter((id) => this.isChatWorking(id)),
+      agents: () =>
+        Object.fromEntries(
+          this.registry
+            .liveSessionsSnapshot()
+            .map(({ summary }) => summary.appSessionId)
+            .filter((id) => this.isChatWorking(id))
+            .map((id) => {
+              // A request does not say which agent made it, so the others may go on working.
+              const isWaiting =
+                this.interactions.isAwaitingAnswer(id) &&
+                !this.childSessions.hasUnsettledChildren(id);
+              return [id, isWaiting ? 'waiting' : 'working'];
+            }),
+        ),
+      tell: (news) => options.tellSimulators?.(news),
     });
     this.toolServers = new SessionToolServers({
       emit,
@@ -1479,6 +1512,8 @@ export class SessionManager {
       computerUse: this.computerUse.tool,
       simulatorFor: (id) => this.simulator.toolsFor(id),
       library: this.library,
+      teammates: this.teammates,
+      teammateChats: this.teammateChats,
       projectTools: this.projectTools,
       prWatch: this.prWatch,
       secretTools: this.secretTools,
@@ -1574,7 +1609,9 @@ export class SessionManager {
     this.emit({ type: 'runtime.updated', status: this.runtime.status() });
     void this.emitProviderStatus();
     this.providerProbes.scheduleStartup(STARTUP_BACKGROUND_WORK_DELAY_MS);
-    this.startupCatalogDeferral.schedule(STARTUP_BACKGROUND_WORK_DELAY_MS);
+    // Another window connecting must not discard the first one's pending catalog request.
+    if (!this.startupCatalogDeferral.pending)
+      this.startupCatalogDeferral.schedule(STARTUP_BACKGROUND_WORK_DELAY_MS);
     const recovery = this.history.persistenceRecovery?.();
     if (recovery?.unavailableReason !== undefined) {
       this.emit(
@@ -1837,6 +1874,8 @@ export class SessionManager {
       this.sessionBrowser.handle(cmd);
     const computerUse = (cmd: Parameters<SessionComputerUse['handle']>[0]) =>
       this.computerUse.handle(cmd);
+    const teammate = (cmd: Parameters<TeammateChats['handle']>[0]) =>
+      this.teammateChats.handle(cmd);
     return {
       'harness.cli.check': harness,
       'harness.cli.install': harness,
@@ -1900,14 +1939,17 @@ export class SessionManager {
           });
           return;
         }
-        return this.startChat({
+        const command: SessionCreateCommand = {
           ...cmd,
           attachments: resolved.attachments,
           onUserDelivery: (appSessionId) => {
             this.computerUse.followUser(appSessionId, cmd.goal);
             this.suggestions.opened(appSessionId, cmd.goal, cmd.typed);
           },
-        });
+        };
+        return cmd.teammateId
+          ? this.teammateChats.create(command, cmd.teammateId)
+          : this.startChat(command);
       },
       'session.send': (cmd) => {
         this.suggestions.sent(cmd.appSessionId, cmd.typed ? cmd.text : undefined);
@@ -1956,13 +1998,17 @@ export class SessionManager {
           steerId: cmd.steerId,
           requestId: cmd.requestId,
           withdrawn: prompt !== undefined,
-          ...(prompt ? { text: prompt.text } : {}),
-          ...(prompt?.mentions ? { mentions: prompt.mentions } : {}),
+          text: prompt && promptWithoutWaitingReports(prompt.text),
+          mentions: prompt?.mentions,
         });
       },
       'session.interrupt': async (cmd) => {
-        this.spawnedChats.userStopped(cmd.appSessionId);
+        if (cmd.askedBy !== undefined) {
+          await this.sidebarSessions.stopAsked(cmd.appSessionId, cmd.askedBy);
+          return;
+        }
         await Promise.all([
+          this.sidebarSessions.stopped(cmd.appSessionId),
           this.chatLaunches.onWorkerStop?.(cmd.appSessionId),
           this.lifecycle.interrupt(cmd.appSessionId),
         ]);
@@ -2123,6 +2169,14 @@ export class SessionManager {
       'computerUse.dismiss': computerUse,
       'simulator.folders.list': (cmd) => this.simulator.handle(cmd),
       'simulator.folders.remove': (cmd) => this.simulator.handle(cmd),
+      'teammates.list': teammate,
+      'teammates.readReply': teammate,
+      'teammates.choose': teammate,
+      'teammates.readMemory': teammate,
+      'teammates.editMemory': teammate,
+      'teammates.save': teammate,
+      'teammates.remove': teammate,
+      'teammates.reset': teammate,
       'suggestions.configure': (cmd) => this.suggestions.handle(cmd),
       'suggestions.leaveOut': (cmd) => this.suggestions.handle(cmd),
       'suggestions.drafting': (cmd) => this.suggestions.handle(cmd),
@@ -2249,12 +2303,7 @@ export class SessionManager {
       });
   }
 
-  async automationSessionContext(appSessionId: string): Promise<{
-    cwd: string | null;
-    modelId: string | null;
-    reasoningEffort: ReasoningEffort | null;
-    autonomy: Autonomy;
-  } | null> {
+  async automationSessionContext(appSessionId: string): Promise<AutomationSessionContext | null> {
     const summary =
       this.registry.getLive(appSessionId)?.summary ?? this.registry.resolveSummary(appSessionId);
     if (!summary) return null;
@@ -2271,6 +2320,7 @@ export class SessionManager {
         validReasoning(modelId ?? undefined, defaultReasoning, models) ??
         null,
       autonomy: summary.autonomy,
+      teammateId: ownTeammateId(summary),
     };
   }
 
@@ -2283,18 +2333,17 @@ export class SessionManager {
   ): Promise<void> {
     const { appSessionId, mentions, canvasContext, withoutSimulator } = cmd;
     const stops = this.lifecycle.stopCount(appSessionId);
-    // A harness takes a slash command by itself: a picture would only get in its way.
     const takesPicture = !withoutSimulator && !isSlashCommand(prompt);
     return this.simulator.sendWithPicture(appSessionId, takesPicture, async (picture) => {
-      // A Stop takes back whatever was about to be sent.
       if (this.lifecycle.stopCount(appSessionId) !== stops) return;
+      const carried = this.sidebarSessions.reports.carryWaiting(appSessionId, prompt, sender);
       await this.lifecycle.send(
         appSessionId,
-        prompt,
+        carried.prompt,
         mentions,
         'steerId' in cmd ? cmd.steerId : undefined,
         canvasContext,
-        sender,
+        carried.sender,
         picture ? [...files, picture] : files,
       );
     });
@@ -2319,9 +2368,9 @@ export class SessionManager {
   }
 
   async retireSession(appSessionId: string): Promise<void> {
-    this.spawnedChats.userStopped(appSessionId);
     this.childHistoryWatch.clearParent(appSessionId);
     await Promise.all([
+      this.sidebarSessions.stopped(appSessionId, true),
       this.chatLaunches.onWorkerStop?.(appSessionId),
       this.lifecycle.close(appSessionId),
     ]);
@@ -2935,11 +2984,12 @@ export class SessionManager {
   private applyEventSideEffects(appSessionId: string, n: NormalizedSideEffects): void {
     if (n.harnessModelSwitch)
       this.modelSettings.adoptHarnessModel(appSessionId, n.harnessModelSwitch);
+    const title = n.sessionTitle && stripLeadingTeammateTags(n.sessionTitle, this.teammates.has);
     // A name is not activity: it must not lift the chat in the sidebar.
-    if (n.sessionTitle)
+    if (title)
       this.registry.updateSummary(
         appSessionId,
-        { title: n.sessionTitle.slice(0, MAX_SESSION_TITLE_LENGTH) },
+        { title: title.slice(0, MAX_SESSION_TITLE_LENGTH) },
         { touchActivity: false },
       );
     if (n.failedMcpServers)
@@ -3141,7 +3191,11 @@ export class SessionManager {
       !session.isClosed;
     const publishAutonomy = () => {
       if (liveSession.summary.autonomy === session.autonomy) return;
-      this.registry.updateSummary(appSessionId, { autonomy: session.autonomy });
+      this.registry.updateSummary(
+        appSessionId,
+        { autonomy: session.autonomy },
+        { touchActivity: false },
+      );
     };
     try {
       const applied = session.setAutonomy(nextAutonomy);
@@ -3204,7 +3258,11 @@ export class SessionManager {
         await liveSession.droid.updateSettings(specSettings);
       }
       if (!stillThisSession()) return;
-      this.registry.updateSummary(stableAppSessionId, { interactionMode: mode });
+      this.registry.updateSummary(
+        stableAppSessionId,
+        { interactionMode: mode },
+        { touchActivity: false },
+      );
       // The mode determines the default model when none is pinned, so the
       // auto-compaction threshold must be recomputed for the new mode.
       const compactionTarget = this.primaryCompactionTarget(liveSession);
@@ -3238,7 +3296,7 @@ export class SessionManager {
     const appSessionId =
       this.registry.getLive(requestedAppSessionId)?.summary.appSessionId ??
       this.registry.resolveSummary(requestedAppSessionId)?.appSessionId;
-    if (appSessionId) this.registry.updateSummary(appSessionId, { title: safeTitle });
+    if (appSessionId) this.patchQuietly(appSessionId, { title: safeTitle });
   }
 
   private sessionProvider(appSessionId: string): ProviderKind {
@@ -3425,55 +3483,6 @@ export class SessionManager {
   }
 
   private readonly outsideDroidNotice = new OutsideDroidNoticeTracker();
-}
-
-function resolveDependencies(
-  options: SessionManagerOptions,
-  emit: Emit,
-  runtimeFactory: NonNullable<
-    ConstructorParameters<typeof BrowserSessionManager>[0]
-  >['runtimeFactory'],
-) {
-  const deps = options.dependencies;
-  if (deps) {
-    return {
-      runtime: deps.runtime,
-      history: deps.history,
-      browsers: deps.browsers,
-      designReferences: new DesignReferences(),
-      browserSessionManager: undefined,
-      createMcpResource: {
-        agentTools: deps.createLocalMcpResource,
-        automations: deps.createAutomationMcpResource,
-        sessions: deps.createSessionsMcpResource,
-      },
-      mcpConfiguration: deps.mcpConfiguration,
-      loadConfiguredMcpServers: deps.loadConfiguredMcpServers,
-      factoryDefaultsOverride: deps.getFactoryDefaults,
-      nextChildSessionId: deps.nextChildSessionId ?? nextChildSessionId,
-      startWatcher: deps.startSessionFileWatcher ?? (() => null),
-      startFactoryWatcher: deps.startFactorySettingsWatcher ?? (() => null),
-    };
-  }
-  const browsers = new BrowserSessionManager({ emit, runtimeFactory });
-  return {
-    runtime: new DroidRuntime(options.initialFactoryApiKey),
-    history: new HistoryPersistence({
-      onStatusChanged: (status) => {
-        emit(serverEventForHistoryStatus(status));
-      },
-    }),
-    browsers,
-    designReferences: browsers.references,
-    browserSessionManager: browsers,
-    createMcpResource: {},
-    mcpConfiguration: new DroidMcpConfiguration(),
-    loadConfiguredMcpServers: loadFactoryMcpServers,
-    factoryDefaultsOverride: undefined,
-    nextChildSessionId,
-    startWatcher: startSessionFileWatcher,
-    startFactoryWatcher: startFactorySettingsWatcher,
-  };
 }
 
 function arrayItems(result: unknown, key: string): unknown[] {

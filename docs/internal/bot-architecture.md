@@ -377,8 +377,8 @@ Droid runs Home and children on Main and the Alt logins, contained by
   read. Before Droid opens or loads the session, `DroidRuntime` asks the
   daemon (`checkFolderTrust`) about the folder Droid will open. A load uses
   the folder Droid's own transcript started in, and is refused when that
-  folder is missing or differs from the chat's. A Droid older than 1.38.0
-  never starts a Bot daemon.
+  folder is missing or differs from the chat's. A Droid older than 1.38.0,
+  or one whose version cannot be read, never starts a Bot daemon.
 - **User config.** `FACTORY_HOME_OVERRIDE` points at a Bot-only Factory home
   per login profile. On every open, its `settings.json` is reset to
   `cloudConfigSync: false` and its credential links are rebound to the
@@ -593,8 +593,8 @@ Home also has servers the user's own chats have, for the user's side of DROIDEX
   user's own, in their list and on their default account, so the accounts and folders of 4.3 do
   not hold it.
 
-Twenty-nine Bot verbs. Children get `report` and `ask`, readers `changes_read`, and writers `pr_reply`
-and the tools for their helpers (`chat_start`, `chat_read`, `chat_message`, `chat_stop`, `route`), plus the
+Twenty-nine Bot verbs. Children get `report` and `ask`, readers `changes_read`, and writers `pr_reply`,
+the tools for their helpers (`chat_start`, `chat_read`, `chat_message`, `chat_stop`, `route`), and `teammate_ask`, plus the
 scoped Library server. Fast mode, context window and
 interaction mode are read-only in the beta. Source watches, quiet hours and
 watch expiry are deferred; the only watch kinds are `pr`, `time` and `chat`.
@@ -759,6 +759,11 @@ The beta promises a stop line, not a budget:
 - **Read and fix are separate authorities.** A read-only child never gets a
   watch. `chat_start` refuses a second writer on a branch an owned child
   writes.
+- **One fix for one issue.** A commitment's title and goal link its issues, by
+  a full link or `owner/repo#12`. `chat_start` refuses a writer while another
+  open commitment has one on the same issue, or when GitHub lists an open or
+  merged pull request that closes it, unless Home says why in `alongside`. When
+  that cannot be checked, the writer starts and `note` says so.
 - **Delivery.** Failed checks, conflicts and comments go to the writer once they
   are all in, after admission, epoch, pause and workspace checks, with a
   `deliveryId`. The prompt names the head it was read at and is dropped when the
@@ -919,6 +924,22 @@ user" settings block on the next delivered turn when the revision changed.
   words, which `session_send` and `session_start` take in `userSaid` and DROIDEX checks against
   what they told Home (`userWords`) before it quotes them. The label is an instruction to the
   agent, not a gate: approvals stay where 4.4 puts them.
+- **Teammate proposals live in Home's conversation** (`B/teammateProposal.ts`,
+  `B/teammateLook.ts`). Bot's `teammate_save` without `teammate` writes or updates one open
+  `proposal` card (`offer`, `reading`, `ready`, `declined`; adding saves via `teammates.save`
+  with the proposal's `teammate.id`). `bot.proposal.answer` drives `setUp` (DROIDEX reads what
+  the user typed in the offer's non-left-out chats via `typedIn` and hands Bot one note),
+  `stop` (back to `offer`, capturing the reading id so a late turn cannot flip the card),
+  `notNow` (declines for 30 days and tells Bot quietly), and `undo`. Restarts and failed or
+  unfinished reading turns return `reading` to `offer`.
+- **Teammates write in Home's chat too** (`B/teammateTalk.ts`). A message of the user's that
+  opens with one or more teammates' `@name` tags (`addressees` in the protocol) goes to each
+  named teammate's own conversation once, takes no turn of Home and is no consent to anything
+  of Bot's. Each answer is a `teammate` message, and `home.teammates` lists those at work
+  meanwhile. Home hears both
+  sides as a `quiet` inbox item, which goes along with its next turn and starts none. A tag
+  later in a message is Home's: it asks with `session_send`, and that answer shows in the same
+  way but wakes Home, since something may wait on it. Pausing Bot holds none of this up.
 - **A Design session is started for the user too** (`B/userChats.ts`). It is
   a session like one they open: in their sidebar, with its canvas beside it, on a new canvas
   or one of theirs that Bot names. Its agent draws, not Bot, which has no canvas tools. Bot
@@ -948,6 +969,7 @@ sidecar/src/bot/childBase.ts            what a child starts from, and what the w
 sidecar/src/bot/childMessages.ts        messages to a child: when they go in, their quota check and receipts
 sidecar/src/bot/childDeliveries.ts      what a child was handed, and whether it answered
 sidecar/src/bot/homeNews.ts             what Home may hear now, with done and ready as one
+sidecar/src/bot/teammateTalk.ts         what the user and Home write to teammates, and their answers
 sidecar/src/bot/childSteps.ts           which of a writer's steps run without the user
 sidecar/src/bot/checkoutGit.ts          Git with a checkout's own hooks and programs off
 sidecar/src/bot/prReply.ts              a writer's answer in a review thread
@@ -1048,6 +1070,7 @@ flowchart LR
 | Boot | `whenSessionsKnown`, then `BotService.open` | Reconcile intents (deliveries by id, launches, Library saves), claimed inbox items, `settling` decisions, open native decisions to `stale`, in-flight counts, then `botTimers`. Nothing dispatches until this ends. |
 | Home or child created or resumed | `startLocalMcpServers` and the provider options by `botTools`; `SessionLifecycle` resume asks Bot | Role scope and manifest, guide, current profile revision; only the active Home and running children resume; a Codex hash mismatch goes to 4.12. |
 | User message to Home | bridge `bot.home.send` | Stored, then delivered before background items, even over the quota line. |
+| User message that begins with a teammate's `@name` | bridge `bot.home.send` | Stored with `to`, then asked through `TeammateAsks`. Its answer comes back by `onBotAnswer`, once, also after a restart. |
 | Child report, ask, gate | child tools; `SessionInteractions` | Inbox item, but progress only shows on the job; escalations allowed, gated or "cannot be checked" per 4.3. |
 | Child turn ends | `SessionManager.botTurnEnded` | With a report or an open question: that is the word on it. Without one, or with an error: one inbox item, with its last words or the error. Never treated as done. |
 | PR change | `PrWatchService.observe` | Record the reading; send the writer what needs a fix; wake Home only for the kinds in 5.7. |
@@ -1067,10 +1090,11 @@ by the ledger.
 | `bot.open` | `bot.snapshot`; creates the Bot on first call (4.12) |
 | `bot.snapshot` | `bot.snapshot` (below) |
 | `bot.home.read { before? }` | `bot.home.page { messages, nextCursor }` across segments, with dividers |
-| `bot.home.send { text, task? }`, with `task` the suggested task it hands over | `bot.home.queued { messageId }`; later the message's delivery state in a batch. An attached file travels as an `@path` mention |
+| `bot.home.send { text, task? }`, with `task` the suggested task it hands over | `bot.home.queued { messageId }`; later the message's delivery state in a batch. An attached file travels as an `@path` mention. One that begins with a teammate's `@name` goes to that teammate |
 | `bot.home.withdraw { messageId }` | `bot.result`; only while Home has not been given the message |
 | `bot.home.stop` | `bot.result` |
 | `bot.home.react { messageId, reaction or null }` | `bot.result`; only on a message Bot wrote |
+| `bot.proposal.answer { messageId, answer }` | `bot.result`; `setUp`, `stop`, `notNow` or `undo` on a teammate proposal card |
 | `bot.home.updateSettings { expectedGeneration, expectedRevision, changes, interrupt? }` | `bot.home.settings { requestId, fields, confirmed }`, then field settles in batches |
 | `bot.activity.list { status? }` | `bot.activity.rows { seq, rows }`, every row, no pagination in the beta |
 | `bot.activity.read { commitmentId }` | `bot.activity.detail { seq, … }` |
@@ -1155,7 +1179,7 @@ content hash differs from the one recorded.
 | `item_list` | `{ status?, since? }` | rows, each with its Library outputs, and `cursor` |
 | `item_finish` | `{ id, revision, claims: [{ criterionId, evidenceId? or seen? }] }`, first with no claims | `verified`, `ready` with the claims to send back, or `unverified` with what blocks, what is missing or stale, and the evidence there is (4.8) |
 | `item_cancel` | `{ id, revision }`, in a turn that answers the user | `{ status: 'cancelled' }`; its children stop and its questions close |
-| `chat_start` | `{ commitmentId, title?, brief, doneWhen, workspace, from?, continue?, kind, depth, autonomy?, route: candidate or 'auto' }`; `from` takes a branch, `origin/<branch>` or a pull request | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery }`, or a refusal with the fresh ranking |
+| `chat_start` | `{ commitmentId, title?, brief, doneWhen, workspace, from?, continue?, alongside?, kind, depth, autonomy?, route: candidate or 'auto' }`; `from` takes a branch, `origin/<branch>` or a pull request | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery, note? }`, or a refusal with the fresh ranking |
 | `chat_list` | `{ commitmentId? }` | owned chats with status |
 | `chat_read` | `{ chat }` | state, open question, decisions that wait for the user, last report, its newest steps and how each went, reply tail, settings with `settingsRevision`, PR, and what Git says of its checkout now: head, commits, uncommitted files |
 | `chat_message` | `{ chat, text, questionId?, when?: 'next-step' or 'after-turn' or 'now' }` | `{ deliveryId, state }`; with `questionId`, `answered` or `stale` |
@@ -1188,6 +1212,7 @@ writer also has (4.3):
 | Tool | Input | Result |
 | --- | --- | --- |
 | `pr_reply` | `{ threadId, body, resolve? }` | `{ pr }`; a review thread of its own pull request only |
+| `teammate_ask` | `{ teammate, text }` | `{ teammate, state, next }`; asks a saved teammate and routes its answer back to this writer |
 
 **What a child starts from.** Outside Git, the folder as it is. In a repository, its worktree starts at the newest commit of the
 branch the granted folder is on: origin's copy when that only adds to the local

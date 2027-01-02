@@ -1,5 +1,6 @@
 import { ACTIVITY_LABELS, canSettleSession } from '../lib/sidebarActivity';
 import { organizeChat } from '../lib/commands';
+import { named } from '../lib/lazyNamed';
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStoreApi, useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { useDocumentVisible } from '../hooks/useDocumentVisible';
@@ -56,19 +57,12 @@ import { activeGrid } from '../features/tabs/tabStrip';
 const loadSessionContextMenu = () => import('./SessionContextMenu');
 const SessionContextMenu = lazy(loadSessionContextMenu);
 // The row shows once Bot reports in, so its face and styles stay out of the first load.
-const SidebarBotRow = lazy(async () => {
-  const module = await import('./bots/SidebarBotRow');
-  return { default: module.SidebarBotRow };
-});
+const SidebarBotRow = lazy(named(() => import('./bots/SidebarBotRow'), 'SidebarBotRow'));
 // The views other than Workspaces load when picked, out of the first load too.
-const SidebarActivity = lazy(async () => {
-  const module = await import('./SidebarActivity');
-  return { default: module.SidebarActivity };
-});
-const SidebarPullRequests = lazy(async () => {
-  const module = await import('./SidebarPullRequests');
-  return { default: module.SidebarPullRequests };
-});
+const SidebarActivity = lazy(named(() => import('./SidebarActivity'), 'SidebarActivity'));
+const SidebarPullRequests = lazy(
+  named(() => import('./SidebarPullRequests'), 'SidebarPullRequests'),
+);
 // Reaching into the sidebar fetches the chat menu, so a right-click opens it at once.
 const preloadSessionContextMenu = () => {
   void loadSessionContextMenu().catch(() => undefined);

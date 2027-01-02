@@ -83,7 +83,11 @@ async function run({ runtime, service }: OpenBot, command: BotCommand): Promise<
     case 'bot.open':
       return { type: 'bot.snapshot', requestId, snapshot: await runtime.open() };
     case 'bot.snapshot':
-      return { type: 'bot.snapshot', requestId, snapshot: await runtime.snapshot() };
+      return {
+        type: 'bot.snapshot',
+        requestId,
+        snapshot: command.current ? service.snapshot() : await runtime.snapshot(),
+      };
     case 'bot.home.read':
       return { type: 'bot.home.page', requestId, ...runtime.homeMessages(command.before) };
     case 'bot.home.send':
@@ -153,6 +157,8 @@ async function run({ runtime, service }: OpenBot, command: BotCommand): Promise<
       return committed(runtime.stopChat(command.chat, command.epoch));
     case 'bot.decision.settle':
       return settleDecision(runtime, service, command);
+    case 'bot.proposal.answer':
+      return committed(runtime.answerProposal(command.messageId, command.answer));
   }
 }
 

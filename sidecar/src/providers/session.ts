@@ -59,6 +59,8 @@ export interface ProviderOpenInput {
   systemPromptAppend?: string;
   /** The part of it that is the memory header, which must never go into a conversation. */
   memoryHeader?: string;
+  /** The part of it that can change between launches, which a resumed conversation must follow. */
+  editableGuidance?: string;
   /** True when the user enabled Library-only mode for this harness. */
   disableNativeMemory?: boolean;
   interactionMode: SessionInteractionMode;
@@ -93,6 +95,8 @@ export interface ProviderResumeInput {
   systemPromptAppend?: string;
   /** The part of it that is the memory header, which must never go into a conversation. */
   memoryHeader?: string;
+  /** The part of it that can change between launches, which a resumed conversation must follow. */
+  editableGuidance?: string;
   disableNativeMemory?: boolean;
   // The provider's own resume handle when it differs from providerSessionId
   // (a Codex thread id); absent for providers that resume by session id.

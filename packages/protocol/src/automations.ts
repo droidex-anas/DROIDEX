@@ -20,6 +20,12 @@ import type {
 
 export type AutomationSchedule = z.infer<typeof automationScheduleSchema>;
 export type AutomationTarget = z.infer<typeof automationTargetSchema>;
+
+/** The teammate that does an automation's runs, if one does. */
+export function automationTeammateId(target: AutomationTarget): string | undefined {
+  return target.kind === 'new-session' ? target.teammateId : undefined;
+}
+
 export type AutomationExecutionMode = z.infer<typeof automationExecutionModeSchema>;
 export type AutomationAutonomy = Autonomy;
 export type AutomationRunStatus = z.infer<typeof automationRunStatusSchema>;

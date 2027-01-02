@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { StaticStoreProvider, type AppState } from '../../hooks/useStore';
 import { spawnedChat } from '../../lib/tools';
-import { SpawnCard } from './SpawnCard';
+import ChatSpawns from './ChatSpawns';
 
 function event(id: string, extra: Partial<TranscriptEvent>): TranscriptEvent {
   return {
@@ -59,7 +59,7 @@ test('started chats read as one card that follows each chat live', () => {
     createElement(
       StaticStoreProvider,
       { state, dispatch: () => undefined },
-      createElement(SpawnCard, {
+      createElement(ChatSpawns, {
         spawns: [spawn('a', 'Find it'), spawn('b', 'Fix it')],
         sessionLive: false,
       }),
@@ -81,7 +81,7 @@ test('started chats read as one card that follows each chat live', () => {
     createElement(
       StaticStoreProvider,
       { state, dispatch: () => undefined },
-      createElement(SpawnCard, { spawns: [waiting], sessionLive: false }),
+      createElement(ChatSpawns, { spawns: [waiting], sessionLive: false }),
     ),
   );
   assert.match(queued, /Starting 1 agent/);
@@ -91,7 +91,7 @@ test('started chats read as one card that follows each chat live', () => {
     createElement(
       StaticStoreProvider,
       { state, dispatch: () => undefined },
-      createElement(SpawnCard, { spawns: [spawn('a', 'Find it'), waiting], sessionLive: false }),
+      createElement(ChatSpawns, { spawns: [spawn('a', 'Find it'), waiting], sessionLive: false }),
     ),
   );
   assert.match(mixed, />Started 1 agent · 1 waiting</);
@@ -99,7 +99,7 @@ test('started chats read as one card that follows each chat live', () => {
     createElement(
       StaticStoreProvider,
       { state, dispatch: () => undefined },
-      createElement(SpawnCard, { spawns: [{ call: waiting.call }], sessionLive: false }),
+      createElement(ChatSpawns, { spawns: [{ call: waiting.call }], sessionLive: false }),
     ),
   );
   assert.match(unanswered, />1 agent didn&#x27;t start</);

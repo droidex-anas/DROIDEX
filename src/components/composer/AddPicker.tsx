@@ -20,7 +20,7 @@ function catalogGroups(
   ];
 }
 
-function catalogRows(items: SkillInfo[], onPickRow: (row: SkillInfo) => void): AddRow[] {
+export function catalogRows(items: SkillInfo[], onPickRow: (row: SkillInfo) => void): AddRow[] {
   return items.map((item) => ({
     key: catalogRowKey(item),
     ...catalogRowText(item),
@@ -43,6 +43,7 @@ export default function AddPicker({
   commands,
   catalog,
   appTools,
+  teammates,
   connectors,
   onPickRow,
   close,
@@ -55,6 +56,7 @@ export default function AddPicker({
   commands: ProviderAppCommands;
   catalog: SkillInfo[];
   appTools: SkillInfo[];
+  teammates: SkillInfo[];
   connectors: SkillInfo[];
   onPickRow: (row: SkillInfo) => void;
   close: () => void;
@@ -101,11 +103,10 @@ export default function AddPicker({
   ];
   const groups = [
     { label: 'Add', rows: actions },
+    { label: 'Teammates', rows: catalogRows(teammates, onPickRow) },
     { label: 'Connectors', rows: catalogRows(connectors, onPickRow) },
     ...catalogGroups(commands, catalog, onPickRow),
   ];
 
-  return (
-    <AddList groups={groups} placeholder="Search commands, skills and plugins" close={close} />
-  );
+  return <AddList groups={groups} placeholder="Search what to add" close={close} />;
 }

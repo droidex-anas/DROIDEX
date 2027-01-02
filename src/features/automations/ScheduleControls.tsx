@@ -59,7 +59,7 @@ function OnceScheduleControls({
   const dateError = invalidInput?.kind === 'date';
   const timeError = invalidInput?.kind === 'time';
   const error = (kind: InvalidScheduleInput['kind']) => (
-    <p id={errorId} role="alert" className="px-3.5 py-2 text-caption text-danger">
+    <p id={errorId} role="alert" className="w-full px-3.5 py-2 text-caption text-danger">
       {kind === 'date'
         ? 'Enter a valid date as YYYY-MM-DD.'
         : `This local time does not exist in ${timezone.replaceAll('_', ' ')}. Choose a time outside the daylight-saving gap.`}
@@ -231,7 +231,7 @@ export function scheduleForKind(kind: string, current: AutomationSchedule): Auto
 export function EditorRow({ label, children }: { label: string; children: ReactNode }) {
   const captionId = useId();
   return (
-    <div className="flex min-h-12 items-center justify-between gap-4 px-3.5 py-2 text-body">
+    <div className="flex min-h-12 grow items-center justify-between gap-4 px-3.5 py-2 text-body">
       <span id={captionId} className="shrink-0 text-secondary">
         {label}
       </span>

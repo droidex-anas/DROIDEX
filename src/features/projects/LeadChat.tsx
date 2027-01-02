@@ -12,7 +12,6 @@ import {
 import { Project } from '@droidex/icons';
 import type {
   ArtifactRecord,
-  ProjectLead,
   ProjectView,
   SessionSummary,
   TranscriptEvent,
@@ -25,16 +24,15 @@ import {
 } from '../../hooks/useStore';
 import { sessionIsLive } from '../../lib/sessions';
 import { CompactComposer } from '../../components/composer/CompactComposer';
-import { ModelIcon, shortModelName } from '../../components/ModelIcon';
 import PromptInput from '../../components/PromptInput';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Menu } from '../../components/ui/Menu';
 import { ChatDraftContext, useEditChatDraft } from '../composer-drafts/chatDraft';
-import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
 import { messageProject, setProjectLead, type ProjectLeadChoice } from './projectCommands';
 import { answeredWords, answerRecorded, recordedAnswer } from './givenAnswers';
 import { AnsweredPrompt, InlinePrompts, type GivenAnswer } from './InlinePrompts';
-import { LeadPicker, useLeadModel } from './LeadPicker';
+import { LeadPicker } from './LeadPicker';
+import { LeadSwitch } from './LeadSwitch';
 import { shownTranscripts } from './projectFeed';
 import { outputsByReply } from './projectOutputs';
 import { ProjectUpdateOutputs } from './projectUpdateOutputs';
@@ -281,31 +279,6 @@ function newLeadSilent(
     chat === undefined ||
     (!shownLeads.has(chat) && !transcripts[chat]?.some((event) => event.kind === 'text'));
   return Boolean(project.earlierLeads?.length) && project.archivedAt === undefined && silent;
-}
-
-/* Where the conversation moves on to another lead's chat, like the day
-   divider: centred, quiet, with the new harness's mark. */
-function LeadSwitch({ lead, previous }: { lead: ProjectLead; previous: ProjectLead | undefined }) {
-  const label = useLeadLabel(lead);
-  const same = previous?.provider === lead.provider && previous.modelId === lead.modelId;
-  const text = same ? `Restarted ${label}` : `Switched to ${label}`;
-  return (
-    <div
-      role="separator"
-      aria-label={text}
-      data-testid="project-lead-switch"
-      className="mx-auto flex min-w-0 max-w-transcript select-none items-center justify-center gap-2 py-3 text-caption text-muted"
-    >
-      <ModelIcon provider={PROVIDER_MARKS[lead.provider]} size={12} />
-      <span className="truncate">{text}</span>
-    </div>
-  );
-}
-
-function useLeadLabel(lead: ProjectLead): string {
-  const model = useLeadModel(lead);
-  const harness = PROVIDER_LABELS[lead.provider];
-  return model ? `${harness} · ${shortModelName(model.displayName)}` : harness;
 }
 
 /* The composer's harness and model chip, for the lead: another model carries

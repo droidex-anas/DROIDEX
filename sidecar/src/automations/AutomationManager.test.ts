@@ -4,15 +4,20 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { newTeammate } from '@droidex/protocol';
 import type {
   ClientCommand,
   SessionSummary,
   AutomationInput,
   AutomationSnapshot,
 } from '@droidex/protocol';
+import { TeammateStore } from '../teammates/TeammateStore.js';
 import { AutomationManager } from './AutomationManager.js';
+import { createAutomationMcpTools } from './automationMcpTools.js';
 
 type SessionCreate = Extract<ClientCommand, { type: 'session.create' }>;
+
+await new TeammateStore().save({ ...newTeammate(), id: 'qa', name: 'QA' });
 
 type ManagerOptions = ConstructorParameters<typeof AutomationManager>[0];
 
@@ -23,6 +28,7 @@ function createManager(dataDir: string, options: Partial<ManagerOptions> = {}): 
     emit: () => undefined,
     prepareWorkspace: async ({ cwd }) => cwd ?? '',
     launchSession: async () => undefined,
+    teammates: new TeammateStore(),
     ...options,
   });
 }
@@ -560,6 +566,7 @@ test('Bot runs automations below High in chats of their own, pauses any, and mov
       }),
   });
   const chat = { kind: 'existing-session', appSessionId: 'their-chat' } as const;
+  const qa = { kind: 'new-session', teammateId: 'qa' } as const;
   const onlyTheUser = /Only the user/;
   for (const refused of [task({ autonomy: 'high' }), task({ target: chat })])
     await assert.rejects(manager.createFromSession(refused, 'home', true), onlyTheUser);
@@ -580,6 +587,90 @@ test('Bot runs automations below High in chats of their own, pauses any, and mov
       [null, false],
     ],
   );
+
+  const byQa = await manager.createFromSession(task({ target: qa, enabled: false }), 'home', true);
+  await manager.update(byQa.id, { title: 'QA nightly' }, true);
+  await manager.setEnabled(byQa.id, true, true);
+  const qaRun = await manager.runNow(byQa.id, true);
+  assert.equal(qaRun.automationId, byQa.id);
+});
+
+test('a teammate does what is asked in its chat on its own model, until it is removed', async (t) => {
+  const teammates = new TeammateStore();
+  const opened = await open(t, {
+    teammates,
+    resolveSessionContext: () =>
+      Promise.resolve({
+        cwd: '/repo',
+        modelId: 'chat-model',
+        reasoningEffort: 'high',
+        autonomy: 'high',
+        teammateId: 'qa',
+      }),
+  });
+  const { manager, launches } = opened;
+  const routine = await manager.createFromSession(
+    task({ target: { kind: 'new-session' } }),
+    'qa-chat',
+  );
+  await startRun(opened, routine.id, { appSessionId: 'job', modelId: 'its-own-model' });
+  assert.equal(launches[0]?.modelId, undefined);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await streaming(manager, 'job', true);
+  await streaming(manager, 'job', false);
+  await settleTurn(t, opened);
+
+  await teammates.remove('qa');
+  await assert.rejects(manager.runNow(routine.id), /teammate was removed/);
+});
+
+test('removeForTeammate deletes only that teammate automations and directSchedule omits automation_propose', async (t) => {
+  const { manager } = await open(t, (dir) => {
+    const teammates = new TeammateStore(join(dir, 'teammates.json'));
+    return {
+      teammates: {
+        byId: (id) =>
+          id === 'qa' ? { ...newTeammate(), id: 'qa', name: 'QA' } : teammates.byId(id),
+        has: teammates.has,
+        named: (name) => teammates.named(name),
+      },
+    };
+  });
+  const qaAutomation = await manager.create(
+    task({
+      title: 'QA nightly',
+      target: { kind: 'new-session', teammateId: 'qa' },
+      enabled: false,
+    }),
+  );
+  const other = await manager.create(task({ title: 'General nightly', enabled: false }));
+  const proposal = await manager.propose(
+    task({ title: 'QA draft', target: { kind: 'new-session', teammateId: 'qa' }, enabled: false }),
+    'chat',
+  );
+  await manager.confirmProposal(proposal.id);
+
+  await manager.removeForTeammate('qa');
+  const snapshot = await manager.snapshot();
+  assert.deepEqual(
+    snapshot.automations.map((automation) => automation.id),
+    [other.id],
+  );
+  assert.equal(
+    snapshot.automations.some((automation) => automation.id === qaAutomation.id),
+    false,
+  );
+  assert.equal(snapshot.proposals[0]?.status, 'draft');
+  assert.equal(snapshot.proposals[0]?.automationId, null);
+
+  const directTools = createAutomationMcpTools({
+    appSessionId: () => 'own-chat',
+    forBot: false,
+    directSchedule: true,
+  });
+  const names = directTools.map((tool) => tool.name);
+  assert.equal(names.includes('automation_propose'), false);
+  assert.equal(names.includes('automation_create'), true);
 });
 
 test('concurrent proposal confirmations create one automation from the first input', async (t) => {

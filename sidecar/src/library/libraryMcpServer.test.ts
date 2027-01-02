@@ -204,4 +204,51 @@ describe('Library MCP security boundaries', () => {
       service.close();
     }
   });
+
+  it("keeps every memory_remember call in a teammate's chat scoped to that teammate", async () => {
+    const userDataDir = createTempDir('droidex-mcp-teammate-');
+    const service = new LibraryService(userDataDir);
+    try {
+      const shared = service.memory.remember({
+        scope: 'preference',
+        kind: 'rule',
+        text: 'Shared preference across all chats.',
+        sourceKind: 'user',
+      }).entry;
+
+      const server = createLibraryMcpServer(
+        service,
+        () => 'tm-sess',
+        () => ({
+          cwd: '/repo',
+          title: 'Reviewer',
+          provider: 'claude',
+          teammate: { id: 'tm-reviewer', removed: false },
+        }),
+      );
+
+      for (const extra of [
+        { scope: 'preference', text: 'Always check SQL migrations first.' },
+        { scope: 'profile', personal: true, text: 'User prefers terse review bullets.' },
+        { scope: 'preference', text: 'Override shared preference.', replaces: shared.id },
+      ]) {
+        const res = await callMcpTool(server, 'memory_remember', {
+          kind: 'rule',
+          quote: 'always do this from now on',
+          ...extra,
+        });
+        assert.equal(res.isError, false);
+        assert.equal((JSON.parse(res.text) as { knownTo?: string }).knownTo, 'this teammate only');
+      }
+
+      assert.equal(service.memory.teammateEntries('tm-reviewer').length, 3);
+      assert.equal(service.memory.find(shared.id)?.status, 'active');
+      assert.deepEqual(
+        service.memory.list('active').map(({ id }) => id),
+        [shared.id],
+      );
+    } finally {
+      service.close();
+    }
+  });
 });

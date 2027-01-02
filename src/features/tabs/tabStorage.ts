@@ -127,6 +127,7 @@ function viewKey(page: TabPage): string | null {
     case 'pull-requests':
     case 'automations':
     case 'library':
+    case 'teammates':
     case 'profile':
       return page.kind;
     case 'project':
@@ -146,6 +147,7 @@ function sanitizePage(value: unknown): TabPage | null {
     case 'pull-requests':
     case 'automations':
     case 'library':
+    case 'teammates':
     case 'profile':
       return { kind: value.kind };
     case 'project':

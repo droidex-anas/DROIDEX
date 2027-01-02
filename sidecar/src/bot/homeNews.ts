@@ -6,9 +6,10 @@ import { prStatusKey } from './prWatchRecord.js';
 // Either can come first, so the first waits here for the other, and Home wakes once.
 // What a helper says is for the agent it helps, by the same rule.
 
-/** What Home may hear now. */
+/** What Home may hear now. Nothing while all of it only goes along with other news. */
 export function newsForHome(bot: Readonly<BotRecord>): BotInboxItem[] {
-  return bot.inbox.filter((item) => item.to === undefined && isComplete(bot, item));
+  const news = bot.inbox.filter((item) => item.to === undefined && isComplete(bot, item));
+  return news.every(({ quiet }) => quiet) ? [] : news;
 }
 
 /** What each agent may hear of its helpers now. */

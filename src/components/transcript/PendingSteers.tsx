@@ -15,6 +15,7 @@ import { toast } from '../../lib/toast';
 import type { ProviderMention, TranscriptEvent } from '@droidex/protocol';
 import { chatNotices } from './chatNoticeText';
 import { ChatNotices } from './ChatNotices';
+import { MessageBubble } from './messageBubble';
 import { ProjectTranscript } from './projectTranscript';
 import { PromptActions } from './ResponseActions';
 import { restoreSteer } from './restoreSteers';
@@ -48,6 +49,7 @@ export function PendingSteers({ appSessionId }: { appSessionId: string }) {
       : undefined,
   );
   const project = useContext(ProjectTranscript);
+  const messaging = useContext(MessageBubble) !== null;
   const dispatch = useStoreDispatch();
   const readLocal = () => localSteersOf(appSessionId);
   const local = useSyncExternalStore(subscribeLocalSteers, readLocal, readLocal);
@@ -140,7 +142,10 @@ export function PendingSteers({ appSessionId }: { appSessionId: string }) {
       : undefined;
     const notices = chatNotices(steer.text, project?.notices);
     return (
-      <div key={steer.id} className="prompt-enter mx-auto min-w-0 max-w-transcript pb-2 pt-2">
+      <div
+        key={steer.id}
+        className={`prompt-enter mx-auto min-w-0 max-w-transcript ${messaging ? '' : 'py-2'}`}
+      >
         {notices ? (
           <div className="group/msg relative">
             <ChatNotices notices={notices} />

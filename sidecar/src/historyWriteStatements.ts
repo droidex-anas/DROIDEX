@@ -14,6 +14,7 @@ export const SESSION_SETTINGS = {
   reportWakes: 'session.report-wakes:',
   botTools: 'session.bot-tools:',
   ultracode: 'session.ultracode:',
+  teammate: 'session.teammate:',
 };
 
 const summaryColumns = [
@@ -136,7 +137,7 @@ export class HistoryWriteStatements {
 
   writeSummary(summary: SessionSummary): boolean {
     const { appSessionId, updatedAt, droidProfile, projectTools, botTools, startedBy } = summary;
-    const { reportWakes, ultracode } = summary;
+    const { reportWakes, ultracode, teammate } = summary;
     const profileJson = droidProfile ? JSON.stringify(droidProfile) : null;
     const providerSessionId = summary.providerSessionId ?? appSessionId;
     const providerAliases = JSON.stringify(summary.compactedFromProviderSessionIds ?? []);
@@ -188,6 +189,7 @@ export class HistoryWriteStatements {
       reportWakes: wakesScope,
       botTools: botToolsScope,
       ultracode: ultracodeScope,
+      teammate: teammateScope,
     } = SESSION_SETTINGS;
     if (profileJson) this.saveSetting.run(profileScope + appSessionId, profileJson, updatedAt, 0);
     if (projectTools)
@@ -202,6 +204,8 @@ export class HistoryWriteStatements {
       this.saveSetting.run(wakesScope + appSessionId, JSON.stringify(reportWakes), updatedAt, 1);
     if (ultracode !== undefined)
       this.saveSetting.run(ultracodeScope + appSessionId, JSON.stringify(ultracode), updatedAt, 1);
+    if (teammate)
+      this.saveSetting.run(teammateScope + appSessionId, JSON.stringify(teammate), updatedAt, 1);
     return searchIdentityChanged;
   }
 

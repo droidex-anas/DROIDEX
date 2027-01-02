@@ -3,24 +3,26 @@ import { AutomationDeliveries, type DeliverAutomationMessage } from './automatio
 import { automationCommandSchema } from '@droidex/protocol/wire';
 import { join } from 'node:path';
 import { errMsg } from '../errors.js';
-import type {
-  ServerEvent,
-  Automation,
-  AutomationBridgeCommand,
-  AutomationBridgeEvent,
-  AutomationInput,
-  AutomationPatch,
-  AutomationProposal,
-  AutomationReasoningEffort,
-  AutomationRun,
-  AutomationSnapshot,
+import {
+  automationTeammateId,
+  type ServerEvent,
+  type Automation,
+  type AutomationBridgeCommand,
+  type AutomationBridgeEvent,
+  type AutomationInput,
+  type AutomationPatch,
+  type AutomationProposal,
+  type AutomationReasoningEffort,
+  type AutomationRun,
+  type AutomationSnapshot,
 } from '@droidex/protocol';
+import type { TeammateStore } from '../teammates/TeammateStore.js';
 import { AutomationCatalog } from './automationCatalog.js';
-import { hasModelSelection } from './automationInput.js';
+import { hasModelSelection, setupIssue, type RunSetup } from './automationInput.js';
 import { AutomationProposals } from './automationProposals.js';
 import { type SessionCreateCommand } from './automationRunRecord.js';
 import { AutomationRuns } from './automationRuns.js';
-import { AutomationScheduler, disableForMissingSelection } from './automationScheduler.js';
+import { AutomationScheduler } from './automationScheduler.js';
 import {
   AutomationStoreFile,
   buildAutomationSnapshot,
@@ -47,7 +49,8 @@ import {
 interface AutomationManagerOptions {
   dataDir: string;
   emit: (event: AutomationBridgeEvent) => void;
-  launchSession: (command: SessionCreateCommand) => Promise<void>;
+  launchSession: (command: SessionCreateCommand, teammateId: string | undefined) => Promise<void>;
+  teammates: Pick<TeammateStore, 'byId' | 'has' | 'named'>;
   deliverMessage?: DeliverAutomationMessage;
   closeSession?: (appSessionId: string) => Promise<void>;
   prepareWorkspace?: AutomationWorkspacePreparer;
@@ -79,6 +82,8 @@ export function getAutomationManager(): AutomationManager {
 
 /** Composes definition, schedule, launch, delivery, and proposal owners on one durable writer. */
 export class AutomationManager {
+  /** Who an automation can be given to. */
+  readonly teammates: AutomationManagerOptions['teammates'];
   private readonly storeFile: AutomationStoreFile;
   private readonly emit: (event: AutomationBridgeEvent) => void;
   private readonly resolveSessionContext: (
@@ -103,14 +108,22 @@ export class AutomationManager {
     this.attachments = new AutomationAttachments(options.dataDir);
     this.storeFile = new AutomationStoreFile(join(options.dataDir, 'automations.json'));
     this.emit = options.emit;
+    this.teammates = options.teammates;
     this.resolveSessionContext = options.resolveSessionContext ?? (() => Promise.resolve(null));
     this.now = options.now ?? Date.now;
     const validateSelection = options.validateSelection ?? (() => Promise.resolve(undefined));
+    const assertCanRun = async (automation: RunSetup) => {
+      const issue = this.issueOf(automation);
+      if (issue) throw new Error(issue);
+      // A teammate's model is chosen as its chat opens.
+      if (automation.target.kind === 'new-session' && hasModelSelection(automation))
+        await validateSelection(automation.modelId, automation.reasoningEffort);
+    };
     const shared = {
       store: () => this.store,
       now: () => this.now(),
       commit: <T>(apply: () => T | Promise<T>) => this.commit(apply),
-      validateSelection,
+      assertCanRun,
       attachments: this.attachments,
     };
     this.runs = new AutomationRuns({
@@ -153,6 +166,7 @@ export class AutomationManager {
       store: shared.store,
       now: shared.now,
       isClosed: () => this.closed,
+      setupIssue: (automation) => this.issueOf(automation),
       runs: this.runs,
       flushDue: () => this.flushDue(),
       recheckMs: options.schedulerRecheckMs,
@@ -246,6 +260,22 @@ export class AutomationManager {
       }
       this.catalog.discard(id);
       this.proposals.unlinkAutomation(id, this.now());
+    });
+  }
+
+  /** Removes every automation assigned to a deleted teammate. */
+  async removeForTeammate(teammateId: string): Promise<void> {
+    await this.ready;
+    await this.commit(() => {
+      const ids = this.store.automations
+        .filter((automation) => automationTeammateId(automation.target) === teammateId)
+        .map((automation) => automation.id);
+      if (ids.length === 0) return;
+      const now = this.now();
+      for (const id of ids) {
+        this.catalog.discard(id);
+        this.proposals.unlinkAutomation(id, now);
+      }
     });
   }
 
@@ -361,6 +391,10 @@ export class AutomationManager {
     }
   }
 
+  private issueOf(automation: RunSetup): string | null {
+    return setupIssue(automation, (id) => this.teammates.byId(id) !== undefined);
+  }
+
   private async handleSessionEvent(event: ServerEvent): Promise<void> {
     await this.ready;
     if (this.closed) return;
@@ -395,17 +429,7 @@ export class AutomationManager {
   /** Recover interrupted launches and ambiguous deliveries before draining durable queues. */
   private async initialize(): Promise<void> {
     this.store = await this.storeFile.read(this.now());
-    const now = this.now();
-    for (const automation of this.store.automations) {
-      if (
-        !automation.enabled ||
-        automation.target.kind === 'existing-session' ||
-        hasModelSelection(automation)
-      )
-        continue;
-      disableForMissingSelection(automation, now);
-    }
-    this.runs.failInterrupted(now);
+    this.runs.failInterrupted(this.now());
     if (!this.closed) this.scheduler.processDue();
     trimAutomationStore(this.store);
     await this.storeFile.write(this.store);

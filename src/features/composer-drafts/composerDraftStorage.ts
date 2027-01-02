@@ -172,7 +172,7 @@ function cleanDraft(value: unknown): ComposerDraft | null {
 }
 
 function validKey(key: string): boolean {
-  return /^(?:chat|draft|side):./.test(key) && key.length < 512;
+  return /^(?:chat|draft|side|teammate):./.test(key) && key.length < 512;
 }
 
 export function loadComposerDrafts(): ComposerDrafts {

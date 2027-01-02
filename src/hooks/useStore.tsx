@@ -1,4 +1,9 @@
-import type { PrWatchEvent, ServerEvent, TimedPullRequestUpdate } from '@droidex/protocol';
+import {
+  teammateOf,
+  type PrWatchEvent,
+  type ServerEvent,
+  type TimedPullRequestUpdate,
+} from '@droidex/protocol';
 import { withPullRequestUpdates } from '../lib/pullRequestNews';
 import type { ReactNode } from 'react';
 import {
@@ -387,7 +392,13 @@ export interface AppState {
   mainView: MainView;
   // The Project the 'project' view shows; kept while another view is in front.
   activeProjectId: string | null;
-  // The Project chats on screen: its lead's, and the worker opened beside it.
+  // The teammate the 'teammates' view shows; null until one was opened.
+  activeTeammateId: string | null;
+  // The one chat of that teammate's shown in place of its conversation.
+  activeTeammateWorkId: string | null;
+  // The view it was opened from.
+  activeTeammateWorkFrom: MainView;
+  // The chats a Project or Teammates conversation is showing.
   projectFeeds: string[];
   // Header tabs. The active tab's page, or its focused tile, is the live one
   // above (mainView, activeAppSessionId, draftChat); see features/tabs/tabStrip.
@@ -661,6 +672,9 @@ export type Action =
   | { type: 'PROJECT_FEED_SHOWN'; appSessionId: string; shown: boolean }
   | { type: 'AUTOMATION_EDITOR_REQUEST_HANDLED'; requestId: number }
   | { type: 'OPEN_LIBRARY' }
+  // Without an id, the teammate shown last.
+  | { type: 'OPEN_TEAMMATES'; teammateId?: string; workId?: string }
+  | { type: 'CLOSE_TEAMMATES' }
   | { type: 'OPEN_PROFILE' }
   | { type: 'CLOSE_PROFILE' }
   | { type: 'CLOSE_LIBRARY' }
@@ -693,6 +707,8 @@ export type Action =
       /** Replaces the draft only if it is still exactly this text. */
       inPlaceOf?: string;
       appSessionId?: string;
+      /** A chat that has not begun, by its draft. */
+      draftKey?: ComposerDraftKey;
       send?: boolean;
       focus?: boolean;
       prompt?: QueuedPrompt;
@@ -810,6 +826,9 @@ export const initialState: AppState = {
   sidebarProjectsCollapsed: persistedUiState.sidebarProjectsCollapsed ?? false,
   mainView: persistedUiState.mainView ?? 'session',
   activeProjectId: persistedUiState.activeProjectId ?? null,
+  activeTeammateId: null,
+  activeTeammateWorkId: null,
+  activeTeammateWorkFrom: 'teammates',
   projectFeeds: [],
   tabStrip: restoredTabStrip,
   automationEditorRequest: null,
@@ -1074,6 +1093,8 @@ type InlineReducerAction = ActionOf<
   | 'OPEN_AUTOMATIONS'
   | 'CLOSE_AUTOMATIONS'
   | 'OPEN_LIBRARY'
+  | 'OPEN_TEAMMATES'
+  | 'CLOSE_TEAMMATES'
   | 'OPEN_PROFILE'
   | 'CLOSE_PROFILE'
   | 'CLOSE_LIBRARY'
@@ -1230,12 +1251,14 @@ function reduceSetConnection(state: AppState, action: ActionOf<'SET_CONNECTION'>
 function reduceSeedComposer(state: AppState, action: ActionOf<'SEED_COMPOSER'>): AppState {
   // A seed belongs to its chat from the moment it arrives: the one named, or
   // else the chat focused now, or else the draft in the focused tab.
-  const appSessionId = action.appSessionId ?? state.activeAppSessionId;
-  const draftTileId = appSessionId ? null : activeDraftTileId(state);
-  if (!appSessionId && !draftTileId) return state;
+  const { draftKey } = action;
+  const appSessionId = draftKey ? null : (action.appSessionId ?? state.activeAppSessionId);
+  const draftTileId = appSessionId || draftKey ? null : activeDraftTileId(state);
+  if (!appSessionId && !draftTileId && !draftKey) return state;
   const seed = createComposerSeed(action.text, action.replace, {
     appSessionId,
     draftTileId,
+    draftKey,
     send: action.send,
     focus: action.focus,
     inPlaceOf: action.inPlaceOf,
@@ -1734,6 +1757,21 @@ function reduceViewNavigation(state: AppState, action: Action): AppState | undef
       };
     case 'CLOSE_LIBRARY':
       return state.mainView === 'library' ? { ...state, mainView: 'session' } : state;
+    case 'OPEN_TEAMMATES':
+      return {
+        ...state,
+        mainView: 'teammates',
+        activeTeammateId: action.teammateId ?? state.activeTeammateId,
+        // Coming back to the page finds what it showed.
+        activeTeammateWorkId:
+          action.workId ?? (action.teammateId ? null : state.activeTeammateWorkId),
+        activeTeammateWorkFrom: action.workId ? state.mainView : state.activeTeammateWorkFrom,
+        automationEditorRequest: null,
+        rightPanelOpen: false,
+        tabStrip: showView(state, { kind: 'teammates' }),
+      };
+    case 'CLOSE_TEAMMATES':
+      return state.mainView === 'teammates' ? { ...state, mainView: 'session' } : state;
     case 'OPEN_PROFILE':
       return {
         ...state,
@@ -1875,6 +1913,21 @@ function reduceCoreDomainAction(state: AppState, action: Action): AppState | und
 }
 
 function reduceAction(state: AppState, action: Action): AppState {
+  // A teammate's chat opens on its page, whoever asks for it.
+  if (
+    action.type === 'SET_ACTIVE_SESSION' &&
+    action.id &&
+    Object.hasOwn(state.sessions, action.id)
+  ) {
+    const session = state.sessions[action.id];
+    const teammateId = teammateOf(session);
+    if (teammateId)
+      action = {
+        type: 'OPEN_TEAMMATES',
+        teammateId,
+        ...(session.teammate?.own ? {} : { workId: action.id }),
+      };
+  }
   return (
     reduceCoreDomainAction(state, action) ??
     reduceChatOrg(state, action) ??

@@ -1,5 +1,6 @@
 import { lazy, useCallback, useEffect, useState } from 'react';
 import { useStoreDispatch } from '../hooks/useStore';
+import { named } from './lazyNamed';
 import { toast } from './toast';
 import type { UtilityTool } from './utilityPanel';
 import {
@@ -8,28 +9,17 @@ import {
   PanelSkeleton,
   UtilityPaneSkeleton,
 } from '../components/skeletons/WorkspaceSkeletons';
+import {
+  loadAutomationCard,
+  loadTeammateAnswer,
+  loadTeammateMessage,
+} from '../components/transcript/lazyCards';
 import { LazyBoundary } from '../components/ui/LazyBoundary';
 import { pushEscapeLayer } from '../components/ui/escapeStack';
 
-// A promise settles a step late, so React would show the fallback, and hold it,
-// for code that is already here. One that answers at once skips the fallback.
-function settled<T>(value: T): Promise<T> {
-  const promise = Promise.resolve(value);
-  promise.then = ((onValue?: (value: T) => unknown) =>
-    onValue ? Promise.resolve(onValue(value)) : promise) as typeof promise.then;
-  return promise;
-}
-
-const named = <M, K extends keyof M>(load: () => Promise<M>, key: K) => {
-  let loaded: { default: M[K] } | undefined;
-  return () =>
-    loaded
-      ? settled(loaded)
-      : load().then((module) => {
-          loaded = { default: module[key] };
-          return loaded;
-        });
-};
+// The page and the list beside it are one file, and are ready together.
+const teammatesPage = () => import('../features/teammates/TeammatesPage');
+const teammatesList = named(teammatesPage, 'TeammatesList');
 
 export const LAZY_SURFACE_LOADERS = {
   settings: () => import('../components/SettingsPanel'),
@@ -54,8 +44,13 @@ export const LAZY_SURFACE_LOADERS = {
     mod.prewarmLibrarySnapshot();
     return { default: mod.LibraryRoute };
   },
+  teammates: named(() => teammatesList().then(teammatesPage), 'TeammatesPage'),
+  teammateMessage: loadTeammateMessage,
+  teammateAnswer: loadTeammateAnswer,
+  automationCard: loadAutomationCard,
+  teammatesList,
   profile: named(() => import('../features/profile/ProfilePage'), 'ProfilePage'),
-  botChat: () => import('../components/bots/chat/BotChat'),
+  botChat: named(() => import('../components/bots/chat/BotChat'), 'default'),
   review: named(() => import('../components/environment/ReviewPanel'), 'ReviewPanel'),
   rightPanel: () => import('../components/RightPanel'),
   browser: named(
@@ -112,6 +107,8 @@ export const LazyFilePane = lazy(LAZY_SURFACE_LOADERS.file);
 export const LazyAutomationsRoute = lazy(LAZY_SURFACE_LOADERS.automations);
 export const LazyProjectRoute = lazy(LAZY_SURFACE_LOADERS.project);
 export const LazyLibraryRoute = lazy(LAZY_SURFACE_LOADERS.library);
+export const LazyTeammatesPage = lazy(LAZY_SURFACE_LOADERS.teammates);
+export const LazyTeammatesList = lazy(LAZY_SURFACE_LOADERS.teammatesList);
 export const LazyProfilePage = lazy(LAZY_SURFACE_LOADERS.profile);
 export const LazyBotChat = lazy(LAZY_SURFACE_LOADERS.botChat);
 export const LazyReviewPanel = lazy(LAZY_SURFACE_LOADERS.review);

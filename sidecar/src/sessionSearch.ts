@@ -14,6 +14,7 @@ import {
 import type { TranscriptEvent } from '@droidex/protocol';
 import { CanvasToolPresentation } from './canvas/canvasToolPresentation.js';
 import { readCanvasToolBindings } from './canvas/canvasToolBindings.js';
+import { wordsSent } from './sidebar/botMessage.js';
 
 export interface SessionSearchCandidate {
   providerSessionId: string;
@@ -240,14 +241,18 @@ function appendSearchRecords(
   }
   events.forEach((event, eventIndex) => {
     if (event.kind !== 'text' || !event.text) return;
-    const author = event.author === 'user' ? 'user' : 'assistant';
-    const words = author === 'user' ? event.text.replace(CARRIED_TEXT_TAGS, '') : event.text;
+    const { author, words } =
+      event.author === 'user'
+        ? wordsSent(event.text.replace(CARRIED_TEXT_TAGS, ''))
+        : { author: 'assistant' as const, words: event.text };
+    const text = words.replace(/\s+/g, ' ').trim();
+    if (!text) return;
     records.push({
       sourceByteOffset,
       eventIndex,
       ts: event.ts,
       author,
-      text: words.replace(/\s+/g, ' '),
+      text,
     });
   });
   return true;

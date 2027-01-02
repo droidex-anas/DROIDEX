@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
 import { Project } from '@droidex/icons';
-import type { ProjectView } from '@droidex/protocol';
+import type { BotLook, ProjectView } from '@droidex/protocol';
 import { useProject } from '../../../features/projects/client';
 import { projectIsBusy, projectSessionIds } from '../../../features/projects/projectActivity';
 import { workerPermissions } from '../../../features/projects/workerPermissions';
 import { PROVIDER_LABELS } from '../../../features/providers/providerIdentity';
+import { comeFromBot } from '../../../features/teammates/client';
+import { TeammateFace } from '../../../features/teammates/TeammateFace';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../../../hooks/useStore';
 import { chatDisplayTitle } from '../../../lib/chatMetadata';
 import { sameSessionExceptTelemetry } from '../../../lib/sessions';
@@ -35,8 +37,10 @@ export interface UserChat {
   kind: 'chat' | 'project';
   title: string;
   mark: ReactNode;
-  /** The agent it runs on, or that it is a Project. */
+  /** The teammate or agent it runs on, or that it is a Project. */
   about: string;
+  /** Of the teammate at work in it. */
+  look?: BotLook;
   /** Left out while nothing goes on in it. */
   status?: BotStatus;
   /** How it stands in a word or two, or when something last happened in it. */
@@ -65,15 +69,21 @@ export function useUserChat(id: string): UserChat | undefined {
   const standing = (updatedAt: number) =>
     status ? ACTIVITY_LABELS[activity] : formatRelativeTime(updatedAt);
   if (session) {
-    const { provider, updatedAt } = session;
+    const { provider, teammate, updatedAt } = session;
     return {
       kind: 'chat',
       title: chatDisplayTitle(session, meta),
-      mark: <HarnessMark provider={provider} />,
-      about: PROVIDER_LABELS[provider],
+      mark: teammate ? (
+        <TeammateFace look={teammate.look} size={24} />
+      ) : (
+        <HarnessMark provider={provider} />
+      ),
+      about: teammate?.name ?? PROVIDER_LABELS[provider],
+      look: teammate?.look,
       status,
       standing: standing(updatedAt),
       open: () => {
+        if (teammate) comeFromBot();
         dispatch({ type: 'SET_ACTIVE_SESSION', id });
         // It may be the one already open behind this chat, where nothing else would move.
         closeBotChat();

@@ -54,6 +54,8 @@ class FakeWindow extends EventEmitter {
     super();
     this.sent = [];
     this.visible = false;
+    this.opacity = 1;
+    this.ignoreMouseEvents = false;
     this.isInFront = false;
     this.webContents = Object.assign(new EventEmitter(), {
       mainFrame: {},
@@ -74,6 +76,12 @@ class FakeWindow extends EventEmitter {
   }
   isVisible() {
     return this.visible;
+  }
+  setOpacity(value) {
+    this.opacity = value;
+  }
+  setIgnoreMouseEvents(value) {
+    this.ignoreMouseEvents = value;
   }
   setBounds(bounds) {
     this.bounds = bounds;
@@ -171,7 +179,7 @@ function start(t, saved) {
   const dir = fs.mkdtempSync(path.join(profile, 'case-'));
   const preferencePath = path.join(dir, 'menu-bar.json');
   if (saved !== undefined) fs.writeFileSync(preferencePath, saved);
-  mainWindow = null;
+  mainWindow = new FakeWindow();
   idleState = 'active';
   isRestarting = false;
   electron.nativeTheme.shouldUseDarkColors = false;
@@ -203,13 +211,15 @@ function start(t, saved) {
     opened,
     phones,
     desktopIpc,
-    panel: panels[0],
     notify: (sender, payload = NEWS) => desktopIpc.invoke('notify', payload, sender),
   };
 }
 
 test('a menu bar preference keeps valid patches across starts and refuses the rest', async (t) => {
-  const { menuBar, preferencePath, panel } = start(t);
+  const { menuBar, preferencePath } = start(t);
+  menuBar.setBot(BOT);
+  menuBar.panel.open('compact');
+  const [panel] = panels;
   const defaults = { app: true, bot: true, botSize: 'compact', botDropsDown: false };
   assert.deepEqual(menuBar.preference(), defaults);
 
@@ -292,13 +302,20 @@ test('the panel stays on the screen that holds its icon and snaps to the nearer 
 });
 
 test('pressing the icon of an open panel closes it, even though the press blurs it first', (t) => {
-  const { menuBar, panel } = start(t);
+  const { menuBar } = start(t);
   menuBar.setBot(BOT);
+  assert.equal(panels.length, 0);
   const botTray = trays.at(-1);
   const press = () => botTray.emit('mouse-down', { ctrlKey: false });
   press();
   assert.equal(menuBar.panel.view(), 'open');
 
+  const [panel] = panels;
+  press();
+  menuBar.panel.ready();
+  assert.equal(panel.visible, false, 'a cancelled open came back when the page loaded');
+  press();
+  assert.equal(panel.visible, true);
   panel.emit('blur');
   press();
   assert.equal(menuBar.panel.view(), 'hidden');
@@ -312,8 +329,8 @@ test('pressing the icon of an open panel closes it, even though the press blurs 
 
 test("a new message drops the bot's panel down until it has been left alone for a while", async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { menuBar, notify: notifyFrom, phones, panel } = start(t);
-  const notify = () => notifyFrom(panel.webContents);
+  const { menuBar, notify: notifyFrom, phones } = start(t);
+  const notify = () => notifyFrom(mainWindow.webContents);
   menuBar.setBot(BOT);
   await menuBar.setPreference({ botDropsDown: true });
 
@@ -335,29 +352,25 @@ test("a new message drops the bot's panel down until it has been left alone for 
 });
 
 test("the bot's news is told once, by its panel or by the window the user is in", async (t) => {
-  const { menuBar, notify, phones, panel } = start(t);
-  mainWindow = new FakeWindow();
+  const { menuBar, notify, phones } = start(t);
   const main = mainWindow.webContents;
-
-  await notify(main);
-  assert.equal(banners.length, 1, 'a panel that is still starting kept the main window quiet');
-  banners = [];
-  phones.length = 0;
   menuBar.setBot(BOT);
+  const first = { message: 'one', decisions: [] };
+  const next = { message: 'two', decisions: ['ask'] };
+  assert.equal(menuBar.followBot(main, first), null);
+  main.emit('render-process-gone', {}, { reason: 'crashed' });
+  const [handover] = panels;
+  assert.deepEqual(menuBar.followBot(handover.webContents, next), first);
+  await notify(handover.webContents, { ...NEWS, silent: true });
+  assert.deepEqual([phones.length, banners.length, beeps], [1, 1, 0]);
+  assert.deepEqual(menuBar.followBot(main, next), next);
+  assert.equal(panels.length, 0);
 
-  await notify(main);
-  assert.deepEqual([phones.length, banners.length, menuBar.panel.view()], [0, 0, 'hidden']);
-  await notify(panel.webContents, { ...NEWS, silent: true });
-  assert.deepEqual(
-    [phones.length, banners.length, menuBar.panel.view(), beeps],
-    [1, 1, 'hidden', 0],
-  );
-
-  mainWindow.isInFront = true;
-  await notify(panel.webContents);
-  assert.deepEqual([phones.length, banners.length, menuBar.panel.view()], [1, 1, 'hidden']);
-
-  mainWindow.isInFront = false;
+  menuBar.panel.open('compact');
+  const [panel] = panels;
+  menuBar.panel.hide();
+  assert.equal(menuBar.followBot(panel.webContents, first), false);
+  assert.deepEqual(menuBar.followBot(main, first), next);
   t.mock.method(console, 'error', () => {});
   t.mock.timers.enable({ apis: ['setTimeout'] });
   panel.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
@@ -368,10 +381,11 @@ test("the bot's news is told once, by its panel or by the window the user is in"
 });
 
 test('a banner tells the news where the panel may not drop down', async (t) => {
-  const { menuBar, notify, phones, opened, panel, desktopIpc } = start(t);
+  const { menuBar, notify, phones, opened, desktopIpc } = start(t);
   menuBar.setBot(BOT);
+  mainWindow.emit('closed');
   mainWindow = null;
-
+  const [panel] = panels;
   await notify(panel.webContents);
   assert.equal(menuBar.panel.view(), 'hidden');
   banners.at(-1).emit('click');
@@ -397,8 +411,9 @@ test('a banner tells the news where the panel may not drop down', async (t) => {
 
 test("the bot's icon is a template when unmarked and follows light and dark menu bars when marked", (t) => {
   const { menuBar } = start(t);
-  const botTray = trays.at(-1);
+  menuBar.followBot(mainWindow.webContents, { decisions: [] });
   menuBar.setBot(BOT);
+  const botTray = trays.at(-1);
   assert.equal(botTray.image.isTemplate, true);
 
   const LIGHT_PNG = 'data:image/png;base64,bA==';
@@ -433,8 +448,9 @@ test("the bot's icon is a template when unmarked and follows light and dark menu
 });
 
 test('what opens over the chat gets the full height without changing the saved size', async (t) => {
-  const { menuBar, panel } = start(t);
-  const heights = () => [panel.bounds.height, menuBar.preference().botSize];
+  const { menuBar } = start(t);
+  menuBar.setBot(BOT);
+  const heights = () => [panels[0].bounds.height, menuBar.preference().botSize];
   menuBar.panel.open('compact');
   menuBar.makeRoom(true);
   assert.deepEqual(heights(), [720, 'compact']);
@@ -449,18 +465,22 @@ test('what opens over the chat gets the full height without changing the saved s
 });
 
 test('an update that closed the panel and did not install leaves no dead icon', (t) => {
-  const { menuBar, panel } = start(t);
+  const { menuBar } = start(t);
+  menuBar.setBot(BOT);
+  menuBar.panel.open('compact');
+  const [panel] = panels;
   isRestarting = true;
   panel.destroy();
   assert.deepEqual([trays.length, menuBar.hasBot()], [1, false]);
   isRestarting = false;
   menuBar.start();
-  assert.deepEqual([trays.length, panels.length, menuBar.hasBot()], [2, 1, true]);
+  assert.deepEqual([trays.length, panels.length, menuBar.hasBot()], [2, 0, true]);
 });
 
 test('turning the bot off takes its item and window away, and quitting takes everything', async (t) => {
   const { menuBar } = start(t);
   menuBar.setBot(BOT);
+  menuBar.panel.open('compact');
   assert.deepEqual([trays.length, panels.length, menuBar.hasBot()], [2, 1, true]);
   await menuBar.setPreference({ bot: false });
   assert.deepEqual([trays.length, panels.length, menuBar.hasBot()], [1, 0, false]);

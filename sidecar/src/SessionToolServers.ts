@@ -2,6 +2,7 @@ import type { McpServerConfig } from '@factory/droid-sdk';
 import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import {
   BOT_AGENT_ID,
+  type Autonomy,
   type BotToolRole,
   type ProviderKind,
   type ServerEvent,
@@ -41,7 +42,10 @@ import type { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { SpawnedChats } from './sidebar/spawnedChats.js';
 import type { WorktreeHost } from './sidebar/worktreeTools.js';
 import { TASK_GUIDANCE } from './suggestions/tasks/taskGuidance.js';
+import { SCHEDULED_GUIDANCE } from './teammates/TeammateStore.js';
 import type { TaskSuggester } from './suggestions/tasks/taskTools.js';
+import type { TeammateChats } from './teammates/TeammateChats.js';
+import type { TeammateStore } from './teammates/TeammateStore.js';
 
 export interface StartableLocalMcpResource {
   start(): Promise<McpServerConfig>;
@@ -84,6 +88,8 @@ export interface SessionToolServersDependencies {
   worktrees: WorktreeHost;
   isOwnedSession: (id: string) => boolean;
   isBotSession: (id: string) => boolean;
+  teammates: Pick<TeammateStore, 'byId'>;
+  teammateChats: TeammateChats;
   serveBot: () => ServeBotSession | undefined;
   projectFolder: (id: string) => string | null;
   summary: (id: string) => SessionSummary | undefined;
@@ -106,7 +112,11 @@ export class SessionToolServers {
 
   /** Starts the servers a session opens with, by what it is: the Bot's, a Project's or an ordinary chat. */
   async start(
-    ref: ProjectSessionRef & Pick<SessionSummary, 'botTools'> & { purpose?: SessionPurpose },
+    ref: ProjectSessionRef &
+      Pick<SessionSummary, 'botTools' | 'teammate'> & {
+        purpose?: SessionPurpose;
+        autonomy?: Autonomy;
+      },
     kind: ProviderKind,
     cwd?: string,
   ): Promise<StartedLocalMcpResources> {
@@ -144,34 +154,43 @@ export class SessionToolServers {
       ref.clientRef,
       await isUnattendedAutomationSession(ref.id),
     );
+    const directSchedule =
+      ref.teammate?.own === true && (ref.autonomy === 'high' || ref.autonomy === 'bypass');
     // The session tools start and steer chats a person watches. An unattended
-    // run has nobody watching, and only an ordinary chat may call them, so no
-    // other session carries their schemas.
-    const ordinary = attended && (ref.purpose === undefined || ref.purpose === 'chat');
+    // run has nobody watching, unless it is a teammate's, who tells Bot what it
+    // found. Only an ordinary chat may call them, so no other session carries
+    // their schemas.
+    const ordinary =
+      (attended || ref.teammate !== undefined) &&
+      (ref.purpose === undefined || ref.purpose === 'chat');
     const managesChats =
       ordinary && (await this.d.projectsKnown()) && !this.d.isOwnedSession(ref.id);
-    const simulatorServer = managesChats
-      ? await simulatorMcpServer(await simulatorTools, appSessionId)
-      : undefined;
-    const tasks = managesChats ? this.d.taskSuggester(cwd) : undefined;
+    const simulatorServer =
+      managesChats && attended
+        ? await simulatorMcpServer(await simulatorTools, appSessionId)
+        : undefined;
+    const tasks = managesChats && attended ? this.d.taskSuggester(cwd) : undefined;
     const canvas = await this.canvasMcpServer(kind, ref);
     const makeSessionsServer = () =>
       createSessionsMcpServer(
         appSessionId,
         this.d.sidebarSessions,
         this.d.spawnedChats,
+        this.d.teammateChats,
         this.d.harnessLimits,
         this.d.secretTools,
         this.d.prWatch,
         tasks,
       );
     const guidance = managesChats
-      ? [SECRETS_GUIDANCE, tasks && TASK_GUIDANCE].filter(Boolean).join('\n\n')
+      ? [SECRETS_GUIDANCE, tasks && TASK_GUIDANCE, !attended && SCHEDULED_GUIDANCE]
+          .filter(Boolean)
+          .join('\n\n')
       : undefined;
     if (kind === 'codex') {
       const inAppServers = [
         ...(managesChats ? [makeSessionsServer()] : []),
-        ...(attended ? [createAutomationMcpServer(appSessionId)] : []),
+        ...(attended ? [createAutomationMcpServer(appSessionId, { directSchedule })] : []),
         ...(libraryServer ? [libraryServer] : []),
         canvas,
         ...(await this.agentToolServers(appSessionId, attended)),
@@ -188,7 +207,11 @@ export class SessionToolServers {
       ...(libraryServer ? [describedMcpServer(libraryServer)] : []),
     ];
     if (attended) {
-      servers.push((this.d.create.automations ?? createAutomationMcpServer)(appSessionId));
+      servers.push(
+        this.d.create.automations
+          ? this.d.create.automations(appSessionId)
+          : createAutomationMcpServer(appSessionId, { directSchedule }),
+      );
     }
     if (managesChats) {
       servers.push(
@@ -276,6 +299,7 @@ export class SessionToolServers {
       appSessionId,
       {
         sidebar: this.d.sidebarSessions,
+        teammates: this.d.teammateChats,
         limits: this.d.harnessLimits,
         worktrees: this.d.worktrees,
         secrets: {
@@ -312,6 +336,10 @@ export class SessionToolServers {
               provider: summary.provider,
               modelId: summary.modelId,
               everywhere: this.d.isBotSession(sessionId),
+              teammate: summary.teammate && {
+                id: summary.teammate.id,
+                removed: !this.d.teammates.byId(summary.teammate.id),
+              },
             }
           : undefined;
       },

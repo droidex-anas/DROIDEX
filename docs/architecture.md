@@ -79,7 +79,7 @@ flowchart LR
 - The sidecar bundles the Node-only Git helpers from `electron/gitWorktrees.cjs` to repeat temporary-marker, checkout-shape and data-safety checks. Its final synchronous fence commits exclusive admission immediately before spawning non-forcing Git removal. The ten-second checking deadline cannot release committed admission: Git exit (with a six-second SIGKILL deadline) releases it. Bot can also remove a worktree the user wants gone (`removeFinishedWorktree`), temporary or not, through the same admission, reanchoring and recovery: only one whose removal loses nothing, with the process check alone to notice a terminal in it, and with a two-minute Git deadline because such a checkout often has its packages installed. Opens during that short destructive phase fail with an actionable message; unrelated checkouts remain available. Renderer timeout sends cancellation, disconnect leaves only bounded checking work, and shutdown cancels checking requests and awaits committed Git operations, with force-exit timed beyond Git’s six-second SIGKILL deadline. Because those deadlines only protect graceful shutdown, removal supervision is also durable: the sidecar writes one operation-keyed intent file synchronously before admission commits, so no crash after that point — including mid-Git — can lose the evidence, and overlapping operations never erase one another. A live generation retires its own intent only after history reanchoring is durable, so a crash cannot strand chats on a deleted directory without a recovery record. A reanchor that finds nothing left to move still flushes history before it succeeds, because an earlier attempt may have staged the new cwds without making them durable. Claude Code files transcripts by a project key derived from the cwd, so reanchoring also copies each Claude chat's transcript to the key of its new cwd before the intent retires; the copy is published atomically and never overwrites, a failed copy keeps the intent for a retry, and recovery repeats it whether or not the chats had already moved; an inherited intent is retired only with its target, because nothing else proves that generation’s orphaned Git finished. Reconciliation repeats on a slow unref’d timer rather than running once, because a retry can fail while the orphaned Git is still removing the tree and only a later round observes it finished; a confirmed-gone target is reanchored before its fence lifts. On startup the sidecar fences admission into every surviving intent target synchronously before the bridge accepts work, then retries each removal through the fully revalidating path. A damaged tree keeps its fence rather than admitting work into an uncertain deletion. History reanchoring also yields to opens and never globally blocks them.
 - Provider `steer(text, mentions, steerId)` resolves `true` for confirmed consumption, `false` for definitive refusal and report recovery or user-prompt requeue, `withdrawn` for confirmed take-back, or `unconfirmed` when consumption or cancellation cannot be established. Unconfirmed handoffs never replay.
 - `session.withdrawSteer` carries `appSessionId`, `steerId`, and a `requestId`; `session.steerWithdrawn` echoes those identities with `withdrawn` and, on success, the full prompt text and mentions. True means the model cannot see the prompt: app-owned queued prompts are removed immediately; Claude harness-held steers require `cancelAsyncMessage` confirmation or a matching cancelled lifecycle frame. That confirmation survives provider shutdown. Codex and Droid harness-held steers return false. Lifecycle retains the latest 64 withdrawn or delivered outcomes per live session so repeated requests replay the receipt. The renderer keeps a lost withdrawal marked and retries once per bridge reconnect; it never infers withdrawal from the pending list. Pending summary rows publish `canWithdraw`; only listed steers offer Send now or take-back. Send now retains harness ownership until settlement even while the prompt also waits in `pendingSends`. Confirmed withdrawal settles the original steer without delivery or fallback requeue.
-- Workspace sessions pass their selected folder to Factory unchanged. Folder-less sessions remain `workspaceKind: none` in navigation, while their Factory runtime uses the app-owned `chats/` directory under `DROIDEX_USER_DATA_DIR`; DROIDEX creates it before opening the session, resumes the session from it (Claude Code files sessions under the directory they ran from), and never uses the user's home directory as an implicit workspace.
+- Workspace sessions pass their selected folder to Factory unchanged. Folder-less sessions remain `workspaceKind: none` in navigation, while their Factory runtime uses the app-owned `chats/` directory under `DROIDEX_USER_DATA_DIR`, or [its teammate's own](session-tools.md#teammates); DROIDEX creates it before opening the session, resumes the session from it (Claude Code files sessions under the directory they ran from), and never uses the user's home directory as an implicit workspace.
 
 ### Chat preferences
 
@@ -431,10 +431,28 @@ channel the browser uses (`desktopRequestChannel.ts`, answered by
   look freely, and every other step asks for itself. Only the user can answer the card.
 - `point_out` puts a short note on an element or an area of the screen. The user answers
   it by pressing it, which marks the same thing for them.
-- DROIDEX shuts down a simulator that it started when its chat lets go of it or takes
-  another, after ten minutes in which nobody used or watched it, and when it quits. One
-  that somebody else started is left running. Xcode builds give way to everything else
-  on the Mac.
+- A chat's simulator is awake while its pane is on screen or a tool uses it, and for half a
+  minute after that. Then it sleeps: its apps are stopped where they are (`SIGSTOP`), so
+  they take no processor time and go on from there when it is used again. iOS itself stays
+  awake and answers `simctl`. While the chat's agent works (`simulator.agents`, which the
+  sidecar tells Electron) it sleeps only after ten minutes, as a script may be using it. A
+  command of the agent that names the simulator or a tool for it wakes it
+  (`simulator.used`). An open pane stops watching once the user has been away from the Mac
+  for ten minutes.
+- DROIDEX shuts down a chat's simulator, which gives its memory back, when it quits, when
+  the chat lets go of it or takes another, and after it slept for an hour, or for ten
+  minutes if the Mac was short of memory. During its agent's turn it stays. Starting it
+  again tries to open the app that ran on it, but is far more work for the Mac than
+  letting it sleep.
+- One that is used elsewhere never sleeps: Device Hub or `xcodebuild` runs, another DROIDEX
+  uses it, or an app was opened on it in the last ten minutes, by its agent or by somebody
+  else who started it. That is looked at every ten minutes, and one that DROIDEX started
+  is shut down then, unless another DROIDEX uses it or its agent works. Xcode builds give
+  way to everything else on the Mac.
+- A simulator that no chat here has used is shut down as well once it has been on for half an
+  hour in which no app was opened on it. It is looked for every ten minutes. It stays on
+  while Device Hub or `xcodebuild` runs, a process names it, or another DROIDEX uses it,
+  which keeps the device's folder open for that long to tell.
 - While the chat's simulator is on screen, what the user sends takes a picture of it
   along ([below](#what-a-prompt-carries)).
 

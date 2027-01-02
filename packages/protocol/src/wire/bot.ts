@@ -20,6 +20,7 @@ import {
   BOT_MESSAGE_LIMIT,
   BOT_NAME_LIMIT,
   BOT_PERSONALITY_LIMIT,
+  BOT_PROPOSAL_CHATS,
   BOT_RECEIPT_STATES,
   BOT_REMINDER_REPEATS,
   BOT_RESULT_CODES,
@@ -48,6 +49,8 @@ import {
   usageLimitSchema,
   usageMeterSchema,
 } from './providers.js';
+import { tailoredHabitsSchema, tailoredQuestionsSchema } from './tailored.js';
+import { sessionTeammateSchema, teammateSchema } from './teammates.js';
 import { transcriptEventSchema } from './transcript.js';
 
 export const botIdSchema = z.string().regex(BOT_ID);
@@ -124,6 +127,8 @@ const botHomeSchema = z.object({
   answering: z.array(wireId).optional(),
   /** The user's messages no turn has been given yet, which they can still take back. */
   queued: z.array(z.object({ messageId: wireId, text: z.string(), at })),
+  /** The ids of the teammates at work on a message from this chat. */
+  teammates: z.array(nonEmptyStr).optional(),
   /** Why Home takes nothing now, or only the user's messages, and when it tries again. */
   waiting: z
     .object({ what: z.enum(['all', 'updates']), reason: nonEmptyStr, until: at })
@@ -496,6 +501,8 @@ export const botHomeMessageSchema = z.discriminatedUnion('kind', [
     readAt: at.optional(),
     /** Bot's reaction to it. */
     reaction: reactionSchema.optional(),
+    /** The ids of the teammates the user wrote it to, instead of to Bot. */
+    to: z.array(nonEmptyStr).min(1).optional(),
   }),
   z.object({
     kind: z.literal('bot'),
@@ -505,6 +512,34 @@ export const botHomeMessageSchema = z.discriminatedUnion('kind', [
     segment: chat,
     /** The user's reaction to it. */
     reaction: reactionSchema.optional(),
+  }),
+  /** What a teammate answered in this chat. */
+  z.object({
+    kind: z.literal('teammate'),
+    id: wireId,
+    at,
+    teammate: sessionTeammateSchema.omit({ own: true }),
+    /** The teammate's own conversation, which the answer comes from. Absent when it could not be opened. */
+    chat: chat.optional(),
+    text: z.string(),
+    /** Set when it could not answer, with the reason as the text. */
+    failed: z.literal(true).optional(),
+  }),
+  /**
+   * A teammate Bot offers, on one card that goes through its steps in place. Added once a saved
+   * teammate has its id.
+   */
+  z.object({
+    kind: z.literal('proposal'),
+    id: wireId,
+    at,
+    /** `reading` lasts until Bot has tailored it to what the user wrote in `chats`. */
+    step: z.enum(['offer', 'reading', 'ready', 'added', 'declined']),
+    teammate: teammateSchema,
+    /** Where Bot saw the need for it, and what `reading` reads. */
+    chats: z.array(z.object({ id: chat, title: z.string(), at })).max(BOT_PROPOSAL_CHATS),
+    habits: tailoredHabitsSchema,
+    questions: tailoredQuestionsSchema,
   }),
   /** A line from DROIDEX: why a Home turn ended before it was done, after which Home goes on by itself. */
   z.object({
@@ -583,7 +618,9 @@ const optionalText = (max: number) => text(max).nullable().optional();
 export const botCommandSchema = z.discriminatedUnion('type', [
   /** Creates the Bot on the first call. */
   z.object({ type: z.literal('bot.open'), ...request }).strict(),
-  z.object({ type: z.literal('bot.snapshot'), ...request }).strict(),
+  z
+    .object({ type: z.literal('bot.snapshot'), ...request, current: z.literal(true).optional() })
+    .strict(),
   z.object({ type: z.literal('bot.home.read'), ...request, before: wireId.optional() }).strict(),
   z
     .object({
@@ -607,6 +644,15 @@ export const botCommandSchema = z.discriminatedUnion('type', [
       ...request,
       messageId: wireId,
       reaction: reactionSchema.nullable(),
+    })
+    .strict(),
+  /** A button on the card of a teammate Bot offers. `undo` takes back `notNow`. */
+  z
+    .object({
+      type: z.literal('bot.proposal.answer'),
+      ...request,
+      messageId: wireId,
+      answer: z.enum(['setUp', 'stop', 'notNow', 'undo']),
     })
     .strict(),
   z

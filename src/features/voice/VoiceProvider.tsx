@@ -18,6 +18,7 @@ import { toast } from '../../lib/toast';
 import type { Voice } from './useVoice';
 import { canUseVoice } from './voiceAvailability';
 import { voiceSessionOf } from './voiceSessions';
+import { named } from '../../lib/lazyNamed';
 
 // The chimes are heard when a conversation opens and when it ends, so they are
 // fetched with the first one rather than with the app. Sticky user activation
@@ -31,15 +32,11 @@ function playVoiceChime(chime: 'start' | 'end'): void {
 
 // The bar only exists while a conversation is held away from its chat, so it
 // loads then rather than sitting in every window's first bundle.
-const VoiceMiniBar = lazy(() =>
-  import('./VoiceMiniBar').then((m) => ({ default: m.VoiceMiniBar })),
-);
+const VoiceMiniBar = lazy(named(() => import('./VoiceMiniBar'), 'VoiceMiniBar'));
 
 // The full surface belongs to the conversation rather than to the composer that
 // opened it, so it stays up while the user moves around the app.
-const VoiceSurface = lazy(() =>
-  import('./VoiceSurface').then((m) => ({ default: m.VoiceSurface })),
-);
+const VoiceSurface = lazy(named(() => import('./VoiceSurface'), 'VoiceSurface'));
 
 // The call itself, the microphone and the connection to the provider, is only
 // needed once someone talks, so it loads with the first conversation too. A

@@ -4,6 +4,7 @@ import { ArrowUp, Square } from '@droidex/icons';
 import { Spinner } from '../ui/Spinner';
 import { Button } from '../ui/Button';
 import { Menu } from '../ui/Menu';
+import { cn } from '../ui/cn';
 import { useLongPress } from '../../hooks/useLongPress';
 import { TRANSITION } from '../../lib/motion';
 import type { SubmitMode } from './submitComposerPrompt';
@@ -46,6 +47,7 @@ export function ComposerSendButton({
   enterSteers,
   hintOpen,
   parked = false,
+  accented,
   touch,
   onHintOpenChange,
   onSend,
@@ -62,6 +64,8 @@ export function ComposerSendButton({
   // The action slot keeps this mounted while it is slid offstage (empty idle
   // draft shows the voice twin instead); parked removes it from focus.
   parked?: boolean;
+  /** In the colour the chat around it set as its accent. */
+  accented: boolean;
   /** No hover and no keyboard: no key hint, and a long press on Send offers
    * steering or queueing while a turn runs. */
   touch: boolean;
@@ -82,6 +86,7 @@ export function ComposerSendButton({
   const parkedProps: { tabIndex?: number; 'aria-hidden'?: boolean } = parked
     ? { tabIndex: -1, 'aria-hidden': true }
     : {};
+  const accent = accented ? 'bot-accent-fill' : undefined;
   if (starting) {
     return (
       <Button
@@ -91,6 +96,7 @@ export function ComposerSendButton({
         busy
         title="Starting turn"
         aria-label="Starting turn"
+        className={accent}
         icon={<Spinner className="size-icon-md motion-safe:animate-spin-slow" />}
         {...parkedProps}
       />
@@ -106,7 +112,7 @@ export function ComposerSendButton({
         title="Working — click to stop"
         aria-label="Stop turn"
         icon={<Square className="size-icon-sm" fill="currentColor" strokeWidth={0} />}
-        className="touch-target"
+        className={cn('touch-target', accent)}
         {...parkedProps}
       />
     );
@@ -178,7 +184,7 @@ export function ComposerSendButton({
         aria-label={live ? (enterSteers ? 'Steer' : 'Queue prompt') : 'Send prompt'}
         aria-haspopup={offersModes ? 'menu' : undefined}
         icon={<ArrowUp className="size-icon-md" />}
-        className="touch-target"
+        className={cn('touch-target', accent)}
         {...(offersModes ? longPress : {})}
         {...parkedProps}
       />

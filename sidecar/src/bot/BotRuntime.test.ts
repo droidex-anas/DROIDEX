@@ -27,6 +27,7 @@ import { BotService } from './BotService.js';
 import {
   createWaiter,
   fakeHost as quietHost,
+  noChatsOrProjects,
   startAutomations,
   withoutContext,
   homeHostOf,
@@ -229,7 +230,7 @@ test('Home passes over a Droid older than 1.38.0, which cannot hold a Bot chat t
     else process.env.DROID_PATH = previous;
     await rm(folder, { recursive: true, force: true });
   });
-  const { canRunHome } = homeHostOf({} as SessionManager);
+  const { homeRefusal } = homeHostOf({} as SessionManager);
 
   for (const [versionScript, opensHome] of [
     ['echo 1.37.9', false],
@@ -242,7 +243,7 @@ test('Home passes over a Droid older than 1.38.0, which cannot hold a Bot chat t
     const { service } = await openService(t);
     const runtime = new BotRuntime(service, {
       ...fakeHost(undefined, undefined, droidOnly).host,
-      canRunHome,
+      homeRefusal,
     });
     const { home } = await runtime.open();
     runtime.stop();
@@ -657,7 +658,9 @@ test('a Home moved to another harness opens idle and takes the next message as i
   const receipts: AutomationDeliveryReceipt[] = [];
   const runtime = new BotRuntime(service, {
     ...real,
-    canRunHome: () => Promise.resolve(true),
+    teammateLook: noChatsOrProjects.teammateLook,
+    teammates: noChatsOrProjects.teammates,
+    homeRefusal: () => Promise.resolve(undefined),
     homeFolder: () => Promise.resolve('/tmp'),
     knownFolders: () => Promise.resolve([]),
     deliver: async (...delivery) => {
@@ -727,7 +730,7 @@ test('bot.open right after launch waits for the sign-in checks and passes over a
   await h.handle({ type: 'connect' });
 
   const { service } = await openService(t);
-  const host = { ...homeHostOf(h.manager), canRunHome: () => Promise.resolve(true) };
+  const host = { ...homeHostOf(h.manager), homeRefusal: () => Promise.resolve(undefined) };
   const runtime = botRuntime(t, service, host);
   const opened = runtime.open();
   setImmediate(answered.resolve);
@@ -789,7 +792,7 @@ test('with nothing signed in, bot.open keeps no login and shows none connected, 
   });
   t.after(() => h.dispose());
   const { service } = await openService(t);
-  const host = { ...homeHostOf(h.manager), canRunHome: () => Promise.resolve(true) };
+  const host = { ...homeHostOf(h.manager), homeRefusal: () => Promise.resolve(undefined) };
   const runtime = botRuntime(t, service, host);
 
   const connected = ({ customize }: BotSnapshot) =>

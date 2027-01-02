@@ -79,12 +79,16 @@ export class NeedsYou {
     private readonly path: string,
   ) {}
 
-  /** The chat whose Needs You lists what this chat asks: the chat that started it. */
+  /**
+   * The chat whose Needs You lists what this chat asks: the chat that started it.
+   * Past a teammate it is the chat that started the teammate, where the user is.
+   */
   parentOf(appSessionId: string): string | undefined {
     const startedBy = this.host.summary(appSessionId)?.startedBy;
-    return startedBy?.by === 'chat' && !this.host.isOwnedSession(appSessionId)
-      ? startedBy.appSessionId
-      : undefined;
+    if (startedBy?.by !== 'chat' || this.host.isOwnedSession(appSessionId)) return undefined;
+    const starter = startedBy.appSessionId;
+    const past = this.host.summary(starter)?.teammate ? this.parentOf(starter) : undefined;
+    return past ?? starter;
   }
 
   asked(source: string, requestId: string, ask: NeedsYouAsk): void {

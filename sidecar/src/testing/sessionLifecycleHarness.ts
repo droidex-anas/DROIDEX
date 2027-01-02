@@ -115,6 +115,7 @@ export function createHarness(
   const canvasTurns = new CanvasTurns(canvasScopes, attachedCanvasId);
   const lifecycle = new SessionLifecycle({
     whenSessionHistoryReady: () => waitForHistory(),
+    isTeammate: () => false,
     beforeFirstTurn,
     eventFlow: { apply: () => undefined, beginTurn: () => undefined },
     settleStreaming: () => {

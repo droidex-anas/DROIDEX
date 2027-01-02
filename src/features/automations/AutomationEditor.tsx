@@ -8,9 +8,11 @@ import { FileCard } from '../../components/composer/FileCard';
 import { PastedTextChip } from '../../components/composer/PastedTextChip';
 import { MarkdownEditor } from '../../components/markdown/MarkdownEditor';
 import { Button } from '../../components/ui/Button';
+import { Collapse } from '../../components/ui/Collapse';
 import type { WorkspaceScope } from '../../lib/workspaces';
 import type { ModelInfo, AutomationSchedule } from '@droidex/protocol';
 import { AutomationModelPicker } from './AutomationModelPicker';
+import { DoneByRow } from './DoneByRow';
 import { SelectMenu } from './SelectMenu';
 import {
   AUTOMATION_AUTONOMY_OPTIONS,
@@ -30,6 +32,7 @@ import {
   useInvalidScheduleInput,
 } from './ScheduleControls';
 import type { AutomationDraft, AutomationEditorState } from './types';
+import { useDoneBy } from './useDoneBy';
 import { Card } from '../../components/ui/Card';
 import type { PastedText } from '../../lib/pastedText';
 import { SectionHeader } from '../../components/ui/SectionHeader';
@@ -67,11 +70,13 @@ export function AutomationEditor({
     editor.mode === 'edit' ? editor.automation.id : 'create',
   );
   const isDelivery = draft.target.kind === 'existing-session';
+  const { teammateId, teammate, removed } = useDoneBy(draft.target);
   const validation = useMemo(
     () =>
+      removed ??
       validateAutomationDraft(editedAutomationDraft(editor), models) ??
       automationWorkspaceIssue(editor.draft, workspaceScopes, workspaceScopesReady),
-    [editor, models, workspaceScopes, workspaceScopesReady],
+    [editor, models, removed, workspaceScopes, workspaceScopesReady],
   );
 
   const update = <Key extends keyof AutomationDraft>(key: Key, value: AutomationDraft[Key]) => {
@@ -217,48 +222,56 @@ export function AutomationEditor({
             <>
               <SectionHeader title="Run configuration" className="mt-6" />
               <Card>
-                <EditorRow label="Model">
-                  <AutomationModelPicker
-                    models={models}
-                    modelId={draft.modelId}
-                    reasoningEffort={draft.reasoningEffort}
-                    onChange={(selection) => {
-                      onChange({
-                        draft: {
-                          ...draft,
-                          modelId: selection.modelId,
-                          reasoningEffort: selection.reasoningEffort,
-                        },
-                      });
-                    }}
-                  />
-                </EditorRow>
-                <EditorRow label="Autonomy">
-                  <SelectMenu
-                    value={draft.autonomy}
-                    ariaLabel="Automation autonomy"
-                    onChange={(value) => {
-                      if (value === 'bypass' && draft.autonomy !== 'bypass') {
-                        setConfirmBypassOpen(true);
-                        return;
-                      }
-                      update('autonomy', value);
-                    }}
-                    options={AUTOMATION_AUTONOMY_OPTIONS}
-                  />
-                  {confirmBypassOpen && (
-                    <BypassConfirmDialog
-                      scope="automation"
-                      onCancel={() => {
-                        setConfirmBypassOpen(false);
-                      }}
-                      onConfirm={() => {
-                        setConfirmBypassOpen(false);
-                        update('autonomy', 'bypass');
+                <DoneByRow
+                  target={draft.target}
+                  onChange={(target) => {
+                    update('target', target);
+                  }}
+                />
+                <Collapse open={!teammateId}>
+                  <EditorRow label="Model">
+                    <AutomationModelPicker
+                      models={models}
+                      modelId={draft.modelId}
+                      reasoningEffort={draft.reasoningEffort}
+                      onChange={(selection) => {
+                        onChange({
+                          draft: {
+                            ...draft,
+                            modelId: selection.modelId,
+                            reasoningEffort: selection.reasoningEffort,
+                          },
+                        });
                       }}
                     />
-                  )}
-                </EditorRow>
+                  </EditorRow>
+                  <EditorRow label="Autonomy">
+                    <SelectMenu
+                      value={draft.autonomy}
+                      ariaLabel="Automation autonomy"
+                      onChange={(value) => {
+                        if (value === 'bypass' && draft.autonomy !== 'bypass') {
+                          setConfirmBypassOpen(true);
+                          return;
+                        }
+                        update('autonomy', value);
+                      }}
+                      options={AUTOMATION_AUTONOMY_OPTIONS}
+                    />
+                    {confirmBypassOpen && (
+                      <BypassConfirmDialog
+                        scope="automation"
+                        onCancel={() => {
+                          setConfirmBypassOpen(false);
+                        }}
+                        onConfirm={() => {
+                          setConfirmBypassOpen(false);
+                          update('autonomy', 'bypass');
+                        }}
+                      />
+                    )}
+                  </EditorRow>
+                </Collapse>
                 <EditorRow label="Workspace">
                   <SelectMenu
                     value={draft.workspaceCwd ?? ''}
@@ -325,6 +338,7 @@ export function AutomationEditor({
               <SelectMenu
                 value={draft.timezone}
                 ariaLabel="Automation timezone"
+                placeholder={draft.timezone}
                 searchable
                 width={340}
                 options={timeZoneOptions()}
@@ -353,7 +367,9 @@ export function AutomationEditor({
           <div className="mt-4 rounded-lg bg-surface/25 px-3 py-2.5 text-pretty text-caption text-muted">
             {isDelivery
               ? 'Sends once, after any active turn finishes. Delivered means the conversation accepted the prompt, not that the agent finished its work. Attachments are saved copies.'
-              : 'Every run opens as a background chat. Open it here to follow its progress.'}{' '}
+              : teammateId
+                ? `${teammate?.name ?? 'The teammate'} does every run, and its answer comes as a message from it.`
+                : 'Every run opens as a background chat. Open it here to follow its progress.'}{' '}
             If DROIDEX is asleep or closed at the scheduled time, it catches up when available
             again.
           </div>

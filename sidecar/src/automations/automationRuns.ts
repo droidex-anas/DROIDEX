@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  ServerEvent,
-  Automation,
-  AutomationReasoningEffort,
-  AutomationRun,
-  AutomationRunStatus,
+import {
+  automationTeammateId,
+  type Automation,
+  type AutomationRun,
+  type AutomationRunStatus,
+  type ServerEvent,
 } from '@droidex/protocol';
-import { assertBotMayRun, assertModelSelection, PAUSED_AFTER_FAILURES } from './automationInput.js';
+import { assertBotMayRun, PAUSED_AFTER_FAILURES, type RunSetup } from './automationInput.js';
 import { clip } from '../clipText.js';
 import { errMsg } from '../errors.js';
 import {
@@ -57,13 +57,15 @@ export interface AutomationRunsOptions {
   persist: (apply: () => void) => Promise<void>;
   /** Serializes, persists, and publishes one store operation. */
   commit: <T>(apply: () => T | Promise<T>) => Promise<T>;
-  launchSession: (command: SessionCreateCommand) => Promise<void>;
+  /** Opens a run's chat, as a job of the teammate that does it. */
+  launchSession: (command: SessionCreateCommand, teammateId: string | undefined) => Promise<void>;
   closeSession: (appSessionId: string) => Promise<void>;
   /** Resolves the run directory. Isolated worktrees are created after this path is persisted. */
   prepareWorkspace: AutomationWorkspacePreparer;
   createWorkspace: AutomationWorkspaceCreator;
   releaseWorkspace: AutomationWorkspaceReleaser;
-  validateSelection: (modelId: string, reasoningEffort: AutomationReasoningEffort) => Promise<void>;
+  /** Rejects a definition whose runs could not start. */
+  assertCanRun: (automation: RunSetup) => Promise<void>;
   /** A settled run frees the schedule, so the next wake is recomputed. */
   rearmScheduler: () => void;
   /** Delay between launch retries. Tests shorten it. */
@@ -152,10 +154,7 @@ export class AutomationRuns {
       const automation = this.automationFor(automationId);
       if (!automation) throw new Error('Automation not found.');
       if (byBot) assertBotMayRun(automation);
-      if (automation.target.kind === 'new-session') {
-        assertModelSelection(automation);
-        await this.options.validateSelection(automation.modelId, automation.reasoningEffort);
-      }
+      await this.options.assertCanRun(automation);
       const existing = this.openRunFor(automation.id);
       if (existing) return structuredClone(existing);
       const requestedAt = this.options.now();
@@ -370,8 +369,7 @@ export class AutomationRuns {
 
   private async startRun(run: AutomationRun): Promise<void> {
     try {
-      assertModelSelection(run.automation);
-      await this.options.validateSelection(run.automation.modelId, run.automation.reasoningEffort);
+      await this.options.assertCanRun(run.automation);
     } catch (error) {
       await this.finish(run.id, 'failed', errMsg(error));
       return;
@@ -450,7 +448,10 @@ export class AutomationRuns {
     run.clientRef = clientRef;
     this.timers.armSessionCreate(runId);
     try {
-      await this.options.launchSession(sessionCommandForRun(run));
+      await this.options.launchSession(
+        sessionCommandForRun(run),
+        automationTeammateId(run.automation.target),
+      );
     } catch (error) {
       // A launch that was given up on can still reject while a newer one is under way.
       if (this.runById(runId)?.clientRef !== clientRef) return;

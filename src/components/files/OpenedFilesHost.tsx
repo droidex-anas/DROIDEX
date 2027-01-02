@@ -3,10 +3,11 @@ import { createPortal } from 'react-dom';
 import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { useStoreApi, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { onOpenFiles, type OpenedFiles } from '../../lib/openedFiles';
+import { named } from '../../lib/lazyNamed';
 import { sidePanelSession } from './sidePanelSession';
 
 // The viewer and its renderers (pdf.js, the document view) load on first open.
-const FileViewer = lazy(() => import('./FileViewer').then((m) => ({ default: m.FileViewer })));
+const FileViewer = lazy(named(() => import('./FileViewer'), 'FileViewer'));
 
 /**
  * Shows what `openFiles` was given: pictures over the page, from where they can

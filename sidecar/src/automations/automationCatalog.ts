@@ -2,20 +2,15 @@ import type { AutomationAttachments } from './automationAttachments.js';
 import {
   assertBotMayRun,
   assertEnabledScheduleHasNextRun,
-  assertModelSelection,
   createAutomationRecord,
   normalizeAutomationInput,
+  type RunSetup,
 } from './automationInput.js';
 import { movedPath } from '../filesystemPaths.js';
 import { nextRunAfterUpdate } from './automationScheduler.js';
 import { storeHasRunSession } from './automationStore.js';
-import type { AutomationSessionContext } from './sessionContexts.js';
-import type {
-  Automation,
-  AutomationInput,
-  AutomationPatch,
-  AutomationReasoningEffort,
-} from '@droidex/protocol';
+import { targetFromChat, type AutomationSessionContext } from './sessionContexts.js';
+import type { Automation, AutomationInput, AutomationPatch } from '@droidex/protocol';
 import type { AutomationStore } from './types.js';
 
 /**
@@ -34,8 +29,8 @@ export interface AutomationCatalogOptions {
   now: () => number;
   /** Serializes, persists, and publishes one store operation. */
   commit: <T>(apply: () => T | Promise<T>) => Promise<T>;
-  /** Rejects a model and reasoning pair DROIDEX cannot run. */
-  validateSelection: (modelId: string, reasoningEffort: AutomationReasoningEffort) => Promise<void>;
+  /** Rejects a definition whose runs could not start. */
+  assertCanRun: (automation: RunSetup) => Promise<void>;
   /** Settings an automation inherits from the chat that asked for it. */
   sessionContext: (appSessionId: string) => Promise<AutomationSessionContext | null>;
   runs: AutomationRunCascade;
@@ -103,6 +98,7 @@ export class AutomationCatalog {
       if (byBot) assertBotMayRun({ ...input, autonomy });
       return this.createRecord({
         ...input,
+        target: targetFromChat(input.target, context),
         workspaceCwd: input.workspaceCwd === undefined ? context.cwd : input.workspaceCwd,
         executionMode: input.executionMode ?? 'local',
         timezone: input.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -133,10 +129,7 @@ export class AutomationCatalog {
         autonomy: patch.autonomy ?? current.autonomy,
       });
       if (byBot) for (const version of [current, normalized]) assertBotMayRun(version);
-      if (normalized.enabled && normalized.target.kind === 'new-session') {
-        assertModelSelection(normalized);
-        await this.options.validateSelection(normalized.modelId, normalized.reasoningEffort);
-      }
+      if (normalized.enabled) await this.options.assertCanRun(normalized);
       if (patch.files !== undefined)
         normalized.files = await this.options.attachments.snapshot(normalized.files);
       const now = this.options.now();
@@ -181,10 +174,7 @@ export class AutomationCatalog {
 
   private async createRecord(input: AutomationInput): Promise<Automation> {
     const normalized = normalizeAutomationInput(input);
-    if (normalized.target.kind === 'new-session') {
-      assertModelSelection(normalized);
-      await this.options.validateSelection(normalized.modelId, normalized.reasoningEffort);
-    }
+    await this.options.assertCanRun(normalized);
     normalized.files = await this.options.attachments.snapshot(normalized.files);
     const automation = createAutomationRecord(normalized, this.options.now());
     this.add(automation);

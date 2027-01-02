@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import { CornerDownLeft, X } from '@droidex/icons';
-import type { BotSnapshot } from '@droidex/protocol';
+import { addressees, type BotSnapshot } from '@droidex/protocol';
 import { bot } from '../../../features/bot/bot';
 import { useBotTasks, useLookForBotTasks } from '../../../features/suggestions/useSuggestedTasks';
+import { useTeammates } from '../../../features/teammates/client';
 import { markdownToPlainText } from '../../../lib/markdownText';
 import { workspaceName } from '../../../lib/workspaces';
 import { EASE_SMOOTH_OUT, SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
@@ -23,17 +24,28 @@ import { MessageField } from './MessageField';
 import { bubblesFor, type Bubble } from './suggestions';
 import { TASK_ICONS } from './taskIcons';
 import { excerpt, takesAnswer, writeMessage, type ThreadEntry } from './thread';
+import { Unfold } from './Unfold';
 import { useBotEscape } from './useBotEscape';
 
-type Answerable = Extract<ThreadEntry, { kind: 'yours' | 'bots' | 'decision' }>;
+type Answerable = Extract<
+  ThreadEntry,
+  { kind: 'yours' | 'bots' | 'teammate' | 'decision' | 'offer' }
+>;
 
 function find(entries: readonly ThreadEntry[], id: string | null): Answerable | undefined {
   const entry = entries.find((candidate) => candidate.id === id);
   if (entry?.kind === 'decision') return takesAnswer(entry.decision) ? entry : undefined;
-  return entry?.kind === 'yours' || entry?.kind === 'bots' ? entry : undefined;
+  if (entry?.kind === 'offer') return entry.message.step === 'ready' ? entry : undefined;
+  return entry?.kind === 'yours' || entry?.kind === 'bots' || entry?.kind === 'teammate'
+    ? entry
+    : undefined;
 }
 
 function quoted(entry: Answerable): string {
+  if (entry.kind === 'offer') {
+    const { name, about } = entry.message.teammate;
+    return `${name}: ${about}`;
+  }
   if (entry.kind !== 'decision') return entry.message.text;
   const { subject } = entry.decision;
   return subject.kind === 'user-choice' ? subject.question : '';
@@ -45,12 +57,14 @@ export function BotComposer({
   entries,
   met,
   takesFocus,
+  onReady,
   besidePanel,
 }: {
   snapshot: BotSnapshot;
   entries: ThreadEntry[];
   met: boolean;
   takesFocus: boolean;
+  onReady?: () => void;
   besidePanel: boolean;
 }) {
   const draft = useDraft(CHAT_DRAFT);
@@ -66,6 +80,15 @@ export function BotComposer({
     (panel.open && panel.page.kind === 'browser' && panel.page.chat === ownChat);
   const holdsPage = useHoldsPage(ownChat) && !pageShown;
   const asked = answering?.kind === 'decision';
+  const teammates = useTeammates((all) => all.teammates);
+  const teammate =
+    answering?.kind === 'teammate'
+      ? teammates.find(({ id }) => id === answering.message.teammate.id)
+      : undefined;
+  const to = teammate?.name ?? name;
+  let placeholder = `Message ${to}`;
+  if (asked) placeholder = 'Your answer';
+  if (answering?.kind === 'offer') placeholder = 'What should change?';
   const drafting = !isBlank(draft);
   const { touch } = useViewportLayout();
   const free = met && !answering;
@@ -88,53 +111,68 @@ export function BotComposer({
 
   const send = async (said: Said) => {
     cancelReply();
+    // An answer to a teammate goes to it, as one that begins with its name does.
+    const text =
+      teammate && addressees(said.text, teammates).length === 0
+        ? `@${teammate.name} ${said.text}`
+        : said.text;
     const sent =
       answering?.kind === 'decision'
         ? await settle(answering.decision, { kind: 'answer', text: said.text })
-        : await attempt(bot.sendHomeMessage(writeMessage(said, answering?.message.text)));
+        : await attempt(
+            bot.sendHomeMessage(writeMessage({ ...said, text }, answering && quoted(answering))),
+          );
     // What you were answering comes back with the words.
     if (!sent) setBotUi({ replyTo });
-    else reactBot(BOT_ID, { kind: 'attend' });
+    else if (addressees(text, teammates).length === 0) reactBot(BOT_ID, { kind: 'attend' });
     return Boolean(sent);
   };
 
   return (
-    <motion.div
-      layout="position"
-      layoutDependency={besidePanel}
-      transition={SPRING.panel}
-      data-keyboard-motion="avoid"
-      className="bot-composer bot-measure relative z-20 col-start-1 row-start-2 pb-4"
-    >
-      {isHeld(snapshot) || holdsPage ? (
-        <Held snapshot={snapshot} holdsPage={holdsPage} />
-      ) : (
-        <Bubbles bubbles={bubbles} />
-      )}
-      <MessageField
-        draftId={CHAT_DRAFT}
-        label={`Message ${name}`}
-        placeholder={asked ? 'Your answer' : `Message ${name}`}
-        // An answer to a question is words alone.
-        wordsAlone={asked}
-        above={
-          <AnimatePresence initial={false}>
-            {answering && <ReplyingTo key={answering.id} entry={answering} name={name} />}
-          </AnimatePresence>
-        }
-        field={field}
-        onReady={() => {
-          setReady(true);
-        }}
-        onOpenPaste={({ id, text }) => {
-          read({ text, pasteId: id });
-        }}
-        onSend={send}
-      />
-      <p className="bot-composer-note mt-2 select-none text-center text-caption text-muted">
-        {name} can make mistakes. It asks you before it merges into your main branch.
-      </p>
-    </motion.div>
+    // Apart from the header, whose changes would have it glide each time it grows.
+    <LayoutGroup inherit={false}>
+      <motion.div
+        layout="position"
+        layoutDependency={besidePanel}
+        transition={SPRING.panel}
+        data-keyboard-motion="avoid"
+        className="bot-composer bot-measure relative z-20 col-start-1 row-start-2 pb-4"
+      >
+        {isHeld(snapshot) || holdsPage ? (
+          <Held snapshot={snapshot} holdsPage={holdsPage} />
+        ) : (
+          <Bubbles bubbles={bubbles} />
+        )}
+        <MessageField
+          draftId={CHAT_DRAFT}
+          label={`Message ${to}`}
+          placeholder={placeholder}
+          // An answer to a question is words alone.
+          wordsAlone={asked}
+          above={
+            <AnimatePresence initial={false}>
+              {answering && (
+                <Unfold key={answering.id} arriving>
+                  <ReplyingTo entry={answering} name={name} />
+                </Unfold>
+              )}
+            </AnimatePresence>
+          }
+          field={field}
+          onReady={() => {
+            setReady(true);
+            onReady?.();
+          }}
+          onOpenPaste={({ id, text }) => {
+            read({ text, pasteId: id });
+          }}
+          onSend={send}
+        />
+        <p className="bot-composer-note mt-2 select-none text-center text-caption text-muted">
+          {name} can make mistakes. It asks you before it merges into your main branch.
+        </p>
+      </motion.div>
+    </LayoutGroup>
   );
 }
 
@@ -178,14 +216,11 @@ function Bubbles({ bubbles }: { bubbles: Bubble[] }) {
 
 function ReplyingTo({ entry, name }: { entry: Answerable; name: string }) {
   let to = `Replying to ${entry.kind === 'yours' ? 'yourself' : name}`;
+  if (entry.kind === 'teammate') to = `Replying to ${entry.message.teammate.name}`;
   if (entry.kind === 'decision') to = `Answering ${name}`;
+  if (entry.kind === 'offer') to = 'Changing';
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1, transition: TRANSITION.open }}
-      exit={{ opacity: 0, transition: TRANSITION.close }}
-      className="flex items-center gap-2 py-1 pl-3 pr-1"
-    >
+    <div className="flex items-center gap-2 py-1 pl-3 pr-1">
       <CornerDownLeft className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
       <p className="min-w-0 flex-1 truncate text-body text-secondary">
         <span className="text-body-strong text-primary">{to}</span>{' '}
@@ -199,6 +234,6 @@ function ReplyingTo({ entry, name }: { entry: Answerable; name: string }) {
         aria-label="Cancel reply"
         onClick={cancelReply}
       />
-    </motion.div>
+    </div>
   );
 }

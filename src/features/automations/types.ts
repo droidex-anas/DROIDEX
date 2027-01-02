@@ -23,6 +23,8 @@ export interface AutomationDraft {
 }
 
 export type AutomationEditorState = {
+  /** Tells one opening of the editor from the next, whatever is changed in it. */
+  opening: string;
   /** Its prompt is the words alone; the texts that go with them are apart. */
   draft: AutomationDraft;
   pastedTexts: readonly ComposerDraftPastedText[];

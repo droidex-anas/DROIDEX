@@ -109,8 +109,9 @@ export class LearningPass {
     const unreadable: string[] = [];
     for (const appSessionId of Object.keys(learning.waiting)) {
       const chat = this.host.chat(appSessionId);
-      // A chat an agent started is that agent's work, not the user's.
-      if (!chat || !this.host.isOwnChat(chat) || !this.host.mayRead(chat.cwd)) {
+      // A chat an agent started is that agent's work, not the user's, and what a
+      // teammate is told is for it alone.
+      if (!chat || chat.teammate || !this.host.isOwnChat(chat) || !this.host.mayRead(chat.cwd)) {
         unreadable.push(appSessionId);
         continue;
       }

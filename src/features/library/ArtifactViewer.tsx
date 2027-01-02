@@ -1,10 +1,10 @@
 import { lazy, Suspense } from 'react';
 import { useOpenedArtifact } from './openedArtifact';
+import { named } from '../../lib/lazyNamed';
 
-const LazyArtifactViewerDialog = lazy(async () => {
-  const { ArtifactViewerDialog } = await import('./ArtifactViewerDialog');
-  return { default: ArtifactViewerDialog };
-});
+const LazyArtifactViewerDialog = lazy(
+  named(() => import('./ArtifactViewerDialog'), 'ArtifactViewerDialog'),
+);
 
 /* The app's one full-size viewer. It sits at the root rather than in the chat
    card, chip or panel that opened it, so those can go without taking unsaved

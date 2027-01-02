@@ -21,6 +21,8 @@ const FILE_LIMIT = 50;
 // A file whose path matches the query but whose name does not still belongs in
 // the list, below every file named for it.
 const PATH_ONLY_RANK = 5;
+/** Letters of its name before a teammate the user does not have joins the menu. */
+const OFFER_AFTER = 2;
 
 export interface ComposerTrigger {
   kind: 'slash' | 'file';
@@ -288,6 +290,10 @@ export interface ComposerMenuSources {
   catalog: SkillInfo[];
   /** DROIDEX's own tools this chat has, whatever its harness. */
   appTools: SkillInfo[];
+  /** The saved teammates this chat can hand work to. */
+  teammates: SkillInfo[];
+  /** The ready-made ones not yet on the team, which picking adds. */
+  offers: SkillInfo[];
   /** The services the user connected that this chat can use. */
   connectors: SkillInfo[];
   files: string[];
@@ -295,6 +301,13 @@ export interface ComposerMenuSources {
   frames: readonly CanvasFrame[];
   /** The catalog of the kit the next request runs under, which `@` tags too. */
   components: readonly CatalogListing[];
+}
+
+/** Whether `query` is a teammate's whole name and starts no other's. */
+export function isTypedOut(query: string, teammates: readonly SkillInfo[]): boolean {
+  const typed = query.toLowerCase();
+  const started = teammates.filter(({ name }) => name.toLowerCase().startsWith(typed));
+  return started.length === 1 && started[0].name.length === query.length;
 }
 
 /**
@@ -390,18 +403,32 @@ function slashSections(
 // and then a component of its kit.
 function mentionSections(
   query: string,
-  { catalog, appTools, connectors, files, frames, components }: ComposerMenuSources,
+  {
+    catalog,
+    appTools,
+    teammates,
+    offers,
+    connectors,
+    files,
+    frames,
+    components,
+  }: ComposerMenuSources,
 ): Section[] {
+  const asked = offers.filter(
+    ({ name }) => query.length >= OFFER_AFTER && name.toLowerCase().startsWith(query.toLowerCase()),
+  );
   const byKind = (kind: SkillInfo['kind']) =>
     group(catalogRows(rankCatalog(query, offerable(catalog, kind))), query);
   return orderByRank(query, [
     ...section('Frames', [group(frameRows(query, frames), query)], query),
     ...section('Components', [group(componentRows(query, components), query)], query),
+    ...section('Teammates', [group(catalogRows(rankCatalog(query, teammates)), query)], query),
     ...section('DROIDEX', [group(catalogRows(rankCatalog(query, appTools)), query)], query),
     ...section('Connectors', [group(catalogRows(rankCatalog(query, connectors)), query)], query),
     ...section('Files', [group(fileRows(query, files), query)], query),
     ...section('Apps', [byKind('app')], query),
     ...section('Plugins', [byKind('plugin')], query),
+    ...section('Add to your team', [group(catalogRows(asked), query)], query),
   ]);
 }
 

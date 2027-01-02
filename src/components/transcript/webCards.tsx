@@ -20,14 +20,11 @@ import {
   RowVerb,
 } from './row';
 import { Badge } from '../ui/Badge';
+import { named } from '../../lib/lazyNamed';
 
 // The result cards and page bodies load when a row first opens.
-const WebSearchBody = lazy(() =>
-  import('./webCardBodies').then((module) => ({ default: module.WebSearchBody })),
-);
-const WebFetchBody = lazy(() =>
-  import('./webCardBodies').then((module) => ({ default: module.WebFetchBody })),
-);
+const WebSearchBody = lazy(named(() => import('./webCardBodies'), 'WebSearchBody'));
+const WebFetchBody = lazy(named(() => import('./webCardBodies'), 'WebFetchBody'));
 
 function LazyWebBody({ children }: { children: React.ReactNode }) {
   return (

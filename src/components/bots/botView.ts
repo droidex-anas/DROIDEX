@@ -38,6 +38,11 @@ export function nameOf({ profile }: BotSnapshot): string {
   return profile.name ?? BOT_DEFAULT_NAME;
 }
 
+/** Who has a chat's page: the bot, or an agent of its. */
+export function whoIsAt(chat: string, snapshot: BotSnapshot): string {
+  return chat === snapshot.home.activeAppSessionId ? nameOf(snapshot) : 'The agent';
+}
+
 /** The welcome ends by saving a look, so until there is one you have not met. */
 export function hasMet({ profile }: BotSnapshot): boolean {
   return profile.appearance !== undefined;

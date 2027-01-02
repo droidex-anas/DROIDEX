@@ -15,7 +15,12 @@ const MESSAGE_PREFIXES = [
   'From DROIDEX, not the user: another chat sent you a message.',
   'From DROIDEX, not the user: an agent outside DROIDEX sent you a message.',
 ];
+/** What the user typed to a teammate in their chat with Bot. */
+const USERS_MESSAGE_PREFIX = `${MESSAGE_PREFIXES[0]} The user wrote it to you themselves,`;
 const BOT_MESSAGE_PREFIX = "From DROIDEX, not the user: the user's Bot sent you a message.";
+/** Whether another chat of the user's or their Bot sent it, which gets the answer. */
+export const isFromChat = (text = '') =>
+  text.startsWith(MESSAGE_PREFIXES[0]) || text.startsWith(BOT_MESSAGE_PREFIX);
 // Written by the sidecar's botGuidance.ts to an agent of a job: its brief, and what Bot writes it later.
 const BOT_BRIEF =
   /^<droidex>\nBot assignment\n[\s\S]*?\nTask: ([\s\S]+)\nStop when: [\s\S]*\n<\/droidex>$/;
@@ -23,7 +28,8 @@ const BOT_WORDS =
   /^<droidex>\n(?:Message from Bot|Bot answers your question [^\n]+):\n([\s\S]+)\n\nEnd with report once this is done too, or with ask\.\n<\/droidex>$/;
 export const PROJECT_WAKE_PREFIX = 'From DROIDEX, not the user: your Project woke you.';
 const PROJECT_WAKE_HEAD = /^(.+?) \(wake ([0-9a-f]{8}-[0-9a-f-]{27})\):$/;
-const REPORT_PREFIX = 'From DROIDEX, not the user: chats you started finished a turn.';
+const REPORT =
+  /^From DROIDEX, not the user: chats you started (?:or wrote to have an answer|finished a turn)\./;
 // The wake heads (projectMessages.ts) that carry the user's or a worker's words, and a time's note.
 const USER_WAKE = 'The user sent a message';
 export const WORKER_WAKE = 'A worker reported';
@@ -48,13 +54,13 @@ const LEGACY_BRIEF_TASK = '\nTask:\n';
 const LEGACY_LEAD_GUIDE =
   /^You lead a DROIDEX Project\.[\s\S]*?\n\n(?=From DROIDEX, not the user: )/;
 
-const MESSAGE_HEAD = /^(.+?)\s*\((?:thread|chat) [^)]+\):\s*$/;
+const MESSAGE_HEAD = /^(.+?)\s*\((?:thread|chat) ([^)]+)\):\s*$/;
 const OUTSIDE_MESSAGE_HEAD = /^(Message from .+ outside DROIDEX):\s*$/;
 // "<title> (chat <id>) finished, <n> lines:" and exactly n lines of reply or error;
 // a chat the user also wrote in adds ", co-piloted by the user" before the count.
 const REPORT_HEAD =
-  /^(.+) \(chat [^)]+\) (finished|failed)(?:, co-piloted by the user)?, (\d+) lines?:$/;
-const CHAT_ID = / \(chat [^)]+\)$/;
+  /^(.+) \(chat ([^)]+)\) (finished|failed|stopped)(?:, co-piloted by the user)?, (\d+) lines?:$/;
+const CHAT_ID = / \(chat ([^)]+)\)$/;
 // What follows the name of any starter but the user's Bot, which has its name alone.
 const OTHER_STARTER = / \(chat [^)]+\)$| outside DROIDEX$/;
 
@@ -68,6 +74,10 @@ export interface ChatNotice {
   body: string;
   /** The row's line when the body's opening is not what it says, such as a brief's title, or the whole of a body too short to open. */
   preview?: string;
+  /** The id of the chat it came from. */
+  chat?: string;
+  /** Set on what a chat this one started, or a teammate it asked, came back with. */
+  report?: 'finished' | 'failed' | 'stopped';
   /** Words the user wrote, one agent's words to another, or the user's Bot's, passed on by DROIDEX. */
   from?: 'user' | 'agent' | 'bot';
 }
@@ -118,7 +128,7 @@ export function chatNotices(
   }
   const toItsAgent = (BOT_BRIEF.exec(text) ?? BOT_WORDS.exec(text))?.[1];
   if (toItsAgent) return [{ lead: BOT_DEFAULT_NAME, body: unescaped(toItsAgent), from: 'bot' }];
-  if (text.startsWith(REPORT_PREFIX)) return reports(text);
+  if (REPORT.test(text)) return reports(text);
   const autoFix = autoFixPrompt.exec(text);
   if (autoFix) return [{ lead: `Auto-fix on PR #${autoFix[2]}`, body: '', preview: autoFix[3] }];
   // One message: its head is the second line, and everything after it is the
@@ -126,11 +136,14 @@ export function chatNotices(
   const fromBot = text.startsWith(BOT_MESSAGE_PREFIX);
   if (fromBot || MESSAGE_PREFIXES.some((prefix) => text.startsWith(prefix))) {
     const [, head = '', ...lines] = text.split('\n');
-    const lead = (MESSAGE_HEAD.exec(head) ?? OUTSIDE_MESSAGE_HEAD.exec(head))?.[1];
+    const [, lead, chat] = MESSAGE_HEAD.exec(head) ?? OUTSIDE_MESSAGE_HEAD.exec(head) ?? [];
     if (!lead) return null;
     const body = lines.join('\n');
+    if (text.startsWith(USERS_MESSAGE_PREFIX)) return shown([{ lead: '', body, from: 'user' }]);
     return shown([
-      fromBot ? { lead: lead.replace(/^Message from /, ''), body, from: 'bot' } : { lead, body },
+      fromBot
+        ? { lead: lead.replace(/^Message from /, ''), body, from: 'bot' }
+        : { lead, body, ...(chat ? { chat } : {}) },
     ]);
   }
   const project = projectNotices?.(text);
@@ -143,9 +156,9 @@ export function chatNotices(
 }
 
 function startedNotice(starter: string, body: string): ChatNotice {
-  return OTHER_STARTER.test(starter)
-    ? { lead: `Started by ${starter.replace(CHAT_ID, '')}`, body }
-    : { lead: starter, body, from: 'bot' };
+  if (!OTHER_STARTER.test(starter)) return { lead: starter, body, from: 'bot' };
+  const chat = CHAT_ID.exec(starter)?.[1];
+  return { lead: `Started by ${starter.replace(CHAT_ID, '')}`, body, ...(chat ? { chat } : {}) };
 }
 
 /** Undoes what the sidecar's fromDroidex writes for `&` and `<`. */
@@ -160,12 +173,15 @@ function reports(text: string): ChatNotice[] | null {
   for (let index = 1; index < lines.length; index++) {
     const head = REPORT_HEAD.exec(lines[index]);
     if (!head) continue;
-    const count = Number(head[3]);
+    const [, title, chat, outcome, lineCount] = head;
+    const count = Number(lineCount);
     const body = lines.slice(index + 1, index + 1 + count).join('\n');
     index += count;
     found.push({
-      lead: `Report from ${head[1]}`,
-      body: head[2] === 'failed' ? `Failed: ${body}` : body,
+      lead: `Report from ${title}`,
+      body: outcome === 'failed' ? `Failed: ${body}` : body,
+      chat,
+      report: outcome === 'failed' || outcome === 'stopped' ? outcome : 'finished',
     });
   }
   return shown(found);

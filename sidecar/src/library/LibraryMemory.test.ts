@@ -111,3 +111,55 @@ it('keeps compatible rules active when saving without replacesId', () => {
     service.close();
   }
 });
+
+it("keeps a teammate's memory to that teammate", () => {
+  const { dir, service } = createTempService();
+  try {
+    const repo = join(dir, 'repo');
+    mkdirSync(join(repo, '.git'), { recursive: true });
+    const line = {
+      scope: 'workspace',
+      kind: 'rule',
+      text: 'Check the login page in Safari first.',
+      topics: ['login'],
+      workspaceKey: repo,
+      sourceKind: 'agent',
+    } as const;
+    const { memory } = service;
+    const shared = memory.remember(line).entry;
+    const { entry: first, duplicate } = memory.remember({ ...line, teammateId: 'qa' });
+    assert.equal(duplicate, false);
+    memory.revise({
+      id: first.id,
+      text: 'Check the login page in Firefox first.',
+      reason: 'The user changed it.',
+      sourceLabel: 'QA',
+    });
+
+    const seen = [
+      ...memory.list('active'),
+      ...memory.list('retired'),
+      ...memory.listForSnapshot(50),
+      ...memory.searchForUi({ includeRetired: true }),
+      ...memory.searchForUi({ query: 'login', includeRetired: true }),
+      ...memory.search({ query: 'login', everywhere: true, personal: true, reason: 'test' }),
+    ];
+    assert.deepEqual([...new Set(seen.map(({ id }) => id))], [shared.id]);
+    assert.ok(!service.previewHeader({ workspaceKey: repo }).text.includes('Firefox'));
+
+    assert.match(memory.teammateLines('qa', undefined) ?? '', /Firefox/);
+    assert.match(memory.teammateLines('qa', repo) ?? '', /Firefox/);
+    assert.equal(memory.teammateLines('qa', dir), undefined);
+    assert.equal(memory.teammateLines('writer', undefined), undefined);
+
+    memory.deleteGroup({ kind: 'area', scope: 'workspace', workspaceKey: repo });
+    assert.deepEqual(
+      memory.teammateEntries('qa').map(({ id }) => id),
+      [first.id],
+    );
+    memory.removeTeammate('qa');
+    assert.deepEqual(memory.teammateEntries('qa'), []);
+  } finally {
+    service.close();
+  }
+});

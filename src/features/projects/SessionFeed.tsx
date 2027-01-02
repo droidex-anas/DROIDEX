@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useMemo, type ReactNode } from 'react';
+import { Fragment, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
   shallowEqual,
@@ -10,10 +10,14 @@ import { useSessionHistory } from '../../hooks/useSessionHistory';
 import { useFollowLatest } from '../../hooks/useFollowLatest';
 import { loadSessionHistory } from '../../lib/commands';
 import { primaryStreamingTextEvent } from '../../lib/transcriptMutation';
+import { createChatFeedProjector } from '../../components/chatFeedProjector';
 import { MessageFeed } from '../../components/MessageFeed';
 import TurnSteps from '../../components/transcript/TurnSteps';
+import { MessageBubble, type MessageBubbleView } from '../../components/transcript/messageBubble';
+import { ProjectTranscript } from '../../components/transcript/projectTranscript';
 import { PendingSteers } from '../../components/transcript/PendingSteers';
 import { Button } from '../../components/ui/Button';
+import { cn } from '../../components/ui/cn';
 import { firstShownChat, readToStart } from './projectFeed';
 
 const EMPTY_TRANSCRIPT: TranscriptEvent[] = [];
@@ -45,6 +49,7 @@ export interface FeedPart {
 export function SessionFeed({
   parts,
   live,
+  opening,
   cwd,
   className,
   empty,
@@ -52,12 +57,16 @@ export function SessionFeed({
   notes,
   noteOf,
   leaves,
+  hides,
   tail,
   head,
+  bubble,
 }: {
   parts: readonly FeedPart[];
   /** The latest chat is taking a turn. */
   live: boolean;
+  /** The message that is opening the next chat, last until that chat has it. */
+  opening?: TranscriptEvent;
   cwd: string | undefined;
   /** The column the conversation reads in. */
   className: string;
@@ -70,11 +79,16 @@ export function SessionFeed({
   noteOf?: (event: TranscriptEvent) => ReactNode;
   /** Ids of events another row already shows, such as an answer drawn under its question. */
   leaves?: ReadonlySet<string>;
+  /** What the conversation leaves out, the same function on every draw. */
+  hides?: (event: TranscriptEvent) => boolean;
   /** Drawn after the conversation, such as a lead that takes over on its next turn. */
   tail?: ReactNode;
   /** Drawn above the conversation in the same scroll, which then opens at the top. */
   head?: ReactNode;
+  /** Reads as messages: each side's words in this, the work between them folded, a short chat at the foot. */
+  bubble?: MessageBubbleView;
 }) {
+  const texting = bubble !== undefined;
   // Owned here, so the scroll is followed from the moment the chat appears.
   const follow = useFollowLatest(head === undefined);
   const dispatch = useStoreDispatch();
@@ -98,18 +112,29 @@ export function SessionFeed({
         marks.set(anchor.id, part.divider);
       shown.push(transcript);
     });
+    if (opening) shown.push([opening]);
     // One chat keeps its transcript's identity, so the feed's own memos hold.
-    return { events: shown.length === 1 ? shown[0] : shown.flat(), dividers: marks };
-  }, [parts, first, state.chats]);
+    const joined = shown.length === 1 ? shown[0] : shown.flat().filter((event) => !hides?.(event));
+    return { events: joined, dividers: marks };
+  }, [parts, first, state.chats, opening, hides]);
 
   const { events, ownNotes } = useMemo(
     () => eventNotes(leaves?.size ? all.filter(({ id }) => !leaves.has(id)) : all, noteOf),
     [all, noteOf, leaves],
   );
   const placed = useMemo(
-    () => placeNotes(events, dividers, [...ownNotes, ...(notes ?? [])]),
-    [events, dividers, ownNotes, notes],
+    () => placeNotes(events, dividers, [...ownNotes, ...(notes ?? [])], texting),
+    [events, dividers, ownNotes, notes, texting],
   );
+
+  // Writing a message goes to it, wherever the conversation was being read.
+  const { pinToLatest } = follow;
+  const sent = texting
+    ? events.findLast(({ kind, author }) => kind === 'text' && author === 'user')?.id
+    : undefined;
+  useLayoutEffect(() => {
+    if (sent) pinToLatest();
+  }, [sent, pinToLatest]);
 
   const last = state.chats.at(-1);
   const streamingTextEvent = last
@@ -146,6 +171,32 @@ export function SessionFeed({
     </div>
   );
 
+  const project = useContext(ProjectTranscript);
+  const density = texting ? 'compact' : state.toolActivity.density;
+  const single =
+    !project && parts.length - first === 1 && !opening && ownNotes.length === 0 && !leaves?.size
+      ? parts[first]
+      : undefined;
+  const projectorRef = useRef<ReturnType<typeof createChatFeedProjector> | null>(null);
+  const projection = useMemo(() => {
+    if (!single) return undefined;
+    projectorRef.current ??= createChatFeedProjector();
+    return projectorRef.current({
+      conversationKey: single.appSessionId,
+      allTranscript: events,
+      transcriptMutation: state.chats[first].mutation,
+      childSessionId: null,
+      pending: live,
+      hideEvent: hides,
+      options: {
+        childSessionCards: false,
+        changes: false,
+        groupChildSessions: false,
+        foldLiveTurn: density === 'compact',
+      },
+    });
+  }, [single, events, state.chats, first, live, density, hides]);
+
   const loading = last?.restore?.status === 'loading';
   const pendingSteers = latest && <PendingSteers appSessionId={latest} />;
   let body: ReactNode;
@@ -153,13 +204,17 @@ export function SessionFeed({
     body = (
       <>
         <MessageFeed
-          events={events}
+          events={projection ? projection.visibleTranscript : events}
+          items={projection?.feedItems}
+          conversationKey={single?.appSessionId}
+          updateKind={projection?.updateKind}
+          rebuiltFromItemIndex={projection?.rebuiltFromFeedItemIndex}
           pending={live}
           streamingTextEvent={streamingTextEvent}
           cwd={cwd}
           scrollElementRef={follow.scrollRef}
           onListResize={follow.followLatest}
-          density={state.toolActivity.density}
+          density={density}
           inlineDiffs={state.toolActivity.inlineDiffs}
           pendingSteers={pendingSteers}
           turnSteps={latest && <TurnSteps key={latest} appSessionId={latest} plan />}
@@ -177,7 +232,14 @@ export function SessionFeed({
         {failure ?? (
           // Under a head it sits on the conversation's edge, as its first line would.
           <p className={`text-body text-muted ${head === undefined ? 'pt-6 text-center' : 'py-1'}`}>
-            {loading ? 'Loading conversation…' : empty}
+            {loading ? (
+              // Most are here before it would be read.
+              <span className="cue-enter" style={{ animationDelay: '0.5s' }}>
+                Loading conversation…
+              </span>
+            ) : (
+              empty
+            )}
           </p>
         )}
         {pendingSteers}
@@ -185,7 +247,7 @@ export function SessionFeed({
     );
 
   const column = (
-    <div className={compact ? `${className} ${COMPACT_PROSE}` : className}>
+    <div className={cn(className, compact && COMPACT_PROSE, texting && 'space-y-4')}>
       {oldestChat?.olderCursor && (
         <div className="pb-2 text-center">
           <Button
@@ -206,25 +268,30 @@ export function SessionFeed({
 
   // The chat opens at its latest message, so what follows it waits at the foot:
   // a request to approve must not move from under the pointer once it loads.
-  const waitsAtFoot = events.length === 0 && (loading || failed !== undefined);
+  const atFoot = texting || (events.length === 0 && (loading || failed !== undefined));
 
   return (
-    <div ref={follow.scrollRef} className="min-h-0 flex-1 overflow-y-auto">
-      {parts.map((part) => (
-        <ShownChat key={part.appSessionId} appSessionId={part.appSessionId} />
-      ))}
-      {/* One child, which the scroll follows as it grows. */}
-      {head === undefined ? (
-        <div className={waitsAtFoot ? 'flex min-h-full flex-col justify-end' : undefined}>
-          {column}
-        </div>
-      ) : (
-        <div>
-          {head}
-          {column}
-        </div>
-      )}
-    </div>
+    <MessageBubble.Provider value={bubble ?? null}>
+      <div
+        ref={follow.scrollRef}
+        className={cn('min-h-0 flex-1 overflow-y-auto', texting && 'scroll-fade-y-end')}
+      >
+        {parts.map((part) => (
+          <ShownChat key={part.appSessionId} appSessionId={part.appSessionId} />
+        ))}
+        {/* One child, which the scroll follows as it grows. */}
+        {head === undefined ? (
+          <div className={atFoot ? 'flex min-h-full flex-col justify-end' : undefined}>
+            {column}
+          </div>
+        ) : (
+          <div>
+            {head}
+            {column}
+          </div>
+        )}
+      </div>
+    </MessageBubble.Provider>
   );
 }
 
@@ -243,7 +310,7 @@ function ShownChat({ appSessionId }: { appSessionId: string }) {
 }
 
 function feedState(current: AppState, ids: string) {
-  const chats = ids.split(' ').map((appSessionId) => ({
+  const chats = (ids ? ids.split(' ') : []).map((appSessionId) => ({
     transcript: Object.hasOwn(current.transcripts, appSessionId)
       ? current.transcripts[appSessionId]
       : EMPTY_TRANSCRIPT,
@@ -289,6 +356,7 @@ function placeNotes(
   events: readonly TranscriptEvent[],
   dividers: ReadonlyMap<string, ReactNode>,
   notes: readonly FeedNote[],
+  texting: boolean,
 ) {
   if (notes.length === 0) return { dividers, trailing: [] };
   const marks = new Map(dividers);
@@ -304,7 +372,7 @@ function placeNotes(
         prompt.id,
         <>
           {marks.get(prompt.id)}
-          {note.node}
+          {texting ? <div className="pb-4">{note.node}</div> : note.node}
         </>,
       );
     else trailing.push(<Fragment key={note.key}>{note.node}</Fragment>);

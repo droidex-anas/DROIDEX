@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type RefObject } from 'react';
 import { Paperclip, Plus } from '@droidex/icons';
+import type { SkillInfo } from '@droidex/protocol';
 import {
   ARTIFACT_KIND_META,
   formatRelativeTime,
@@ -8,6 +9,7 @@ import {
 import { useLibrary } from '../../../features/library/useLibrary';
 import { pickFiles } from '../../../lib/desktop';
 import { AddList, type AddGroup } from '../../composer/AddList';
+import { catalogRows } from '../../composer/AddPicker';
 import type { ComposerHandle } from '../../composer/ComposerEditor';
 import { Button } from '../../ui/Button';
 import { Popover } from '../../ui/Popover';
@@ -19,12 +21,16 @@ export function AddToMessage({
   draftId,
   frame,
   field,
+  teammates,
+  onTeammate,
 }: {
   draftId: string;
   /** The menu opens against it, as wide as it is. */
   frame: RefObject<HTMLElement | null>;
   /** Where you go on writing afterwards. */
   field: RefObject<ComposerHandle | null>;
+  teammates: SkillInfo[];
+  onTeammate: (teammate: SkillInfo) => void;
 }) {
   const button = useRef<HTMLButtonElement>(null);
   /** The menu's width while it is open. */
@@ -59,14 +65,24 @@ export function AddToMessage({
         placement="top-start"
         width={width ?? undefined}
       >
-        <Choices draftId={draftId} close={close} />
+        <Choices draftId={draftId} teammates={teammates} onTeammate={onTeammate} close={close} />
       </Popover>
     </>
   );
 }
 
 /** Read only while the menu is open. */
-function Choices({ draftId, close }: { draftId: string; close: () => void }) {
+function Choices({
+  draftId,
+  teammates,
+  onTeammate,
+  close,
+}: {
+  draftId: string;
+  teammates: SkillInfo[];
+  onTeammate: (teammate: SkillInfo) => void;
+  close: () => void;
+}) {
   const { snapshot, loading, error } = useLibrary();
   const addFiles = useAddFiles(draftId);
   const artifacts = snapshot?.artifacts;
@@ -89,6 +105,7 @@ function Choices({ draftId, close }: { draftId: string; close: () => void }) {
           },
         ],
       },
+      { label: 'Teammates', rows: catalogRows(teammates, onTeammate) },
       {
         label: 'Library',
         rows: (artifacts ?? [])
@@ -111,7 +128,7 @@ function Choices({ draftId, close }: { draftId: string; close: () => void }) {
           }),
       },
     ],
-    [addFiles, artifacts, draftId],
+    [addFiles, artifacts, draftId, teammates, onTeammate],
   );
   let note: string | undefined;
   if (artifacts?.length === 0) note = 'What agents make for you lands in your library.';

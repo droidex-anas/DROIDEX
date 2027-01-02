@@ -3,7 +3,7 @@
 
 import { useSyncExternalStore } from 'react';
 import type { BotDecisionView, BotLook, TranscriptEvent } from '@droidex/protocol';
-import type { BotsMessage, YourMessage } from './thread';
+import type { BotsMessage, TeammatesMessage, YourMessage } from './thread';
 
 /** The face in the chat, the panel and the sidebar: they react as one. */
 export const BOT_ID = 'bot';
@@ -23,7 +23,7 @@ export type PanelPage =
 export interface Reading {
   text: string;
   /** The message it is; something you pasted has none of its own. */
-  message?: YourMessage | BotsMessage;
+  message?: YourMessage | BotsMessage | TeammatesMessage;
   /** The paste it is in what you are writing, while it is there. */
   pasteId?: string;
 }

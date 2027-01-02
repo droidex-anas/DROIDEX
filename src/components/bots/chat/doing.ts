@@ -5,7 +5,7 @@ import { BOT_QUIET_REPLY, type BotDecisionView, type TranscriptEvent } from '@dr
 import type { BotClientState } from '../../../features/bot/client';
 import { agentScreenOf } from '../../../lib/agentScreen';
 import { browserToolOf } from '../../../lib/browserTools';
-import { toolMeta, type ToolCat } from '../../../lib/tools';
+import { isTeammateSaveCall, toolMeta, type ToolCat } from '../../../lib/tools';
 
 /** What the bot is up to this moment, shown where its next text will come. */
 export type Doing = 'thinking' | 'searching' | 'working' | 'typing';
@@ -58,6 +58,21 @@ export function doingOf({
   if (snapshot.decisions.some(holdsTurn)) return null;
   // It thinks over what you said. After words of its own the turn may just be ending.
   if (!row) return snapshot.home.answering ? 'thinking' : null;
-  const { cat } = toolMeta(row.toolName, row.toolArgs);
-  return LOOKS_UP.has(cat) || browserToolOf(row.toolName) ? 'searching' : 'working';
+  // The offer it sets up shows that itself.
+  if (!snapshot.home.answering && isTeammateSaveCall(row)) return null;
+  return kindOfStep(row);
+}
+
+function kindOfStep({ toolName, toolArgs }: TranscriptEvent): Doing {
+  const { cat } = toolMeta(toolName, toolArgs);
+  return LOOKS_UP.has(cat) || browserToolOf(toolName) ? 'searching' : 'working';
+}
+
+/** What a chat is at in its turn under way, by its rows. */
+export function stepOf(rows: readonly TranscriptEvent[]): Doing {
+  const row = rows.findLast(
+    ({ kind, author }) => author === 'user' || kind === 'tool_call' || kind === 'text',
+  );
+  if (!row || row.author === 'user') return 'thinking';
+  return row.kind === 'text' ? 'typing' : kindOfStep(row);
 }

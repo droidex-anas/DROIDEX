@@ -96,7 +96,7 @@ test('Copilot’s commands and DROIDEX’s own tools both ask DROIDEX, once each
   await collect(session.stream('run'));
   await collect(session.stream('own'));
   assert.deepEqual(asked[1]?.mcpTools, [
-    { serverName: 'droidex-sessions', toolName: 'session_start' },
+    { serverName: 'droidex-sessions', toolName: 'session_start', input: { title: 'Next' } },
   ]);
   await collect(session.stream('say'));
   assert.equal(asked[2]?.mcpTools, undefined);

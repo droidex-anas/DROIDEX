@@ -21,7 +21,12 @@ async function openReftableWorktree(t: TestContext) {
   const author = ['-c', 'user.name=Bot', '-c', 'user.email=bot@example.com'];
   git(root, ...author, 'commit', '--allow-empty', '-m', 'init');
 
-  const workspace = threadWorkspaceTarget(root, WRITER_CHAT, git(root, 'rev-parse', 'HEAD'));
+  const workspace = threadWorkspaceTarget(
+    root,
+    WRITER_CHAT,
+    'Fix it',
+    git(root, 'rev-parse', 'HEAD'),
+  );
   await openThreadWorkspace(workspace, () => undefined);
   const state = () => reservedWorktree({ workspaceGrant: root, workspace });
   return { git, workspace, state };

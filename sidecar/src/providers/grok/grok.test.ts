@@ -178,7 +178,7 @@ test('Grok’s commands, DROIDEX’s own tools and leaving a plan all ask DROIDE
   await session.setInteractionMode('spec');
   await collect(session.stream('leave-plan'));
   assert.deepEqual(asked[1]?.mcpTools, [
-    { serverName: 'droidex-sessions', toolName: 'session_start' },
+    { serverName: 'droidex-sessions', toolName: 'session_start', input: { title: 'Next' } },
   ]);
   assert.equal(asked[2]?.confirmationType, 'exit_spec_mode');
   assert.deepEqual(await sent('answer'), [

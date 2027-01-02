@@ -45,7 +45,7 @@ function Icon() {
   );
   return (
     <div className="flex flex-col gap-3">
-      <BotMenuBarIcon panel={panel satisfies Pick<MenuBarApi['panel'], 'setBot'>} />
+      <BotMenuBarIcon api={panel satisfies Pick<MenuBarApi, 'setBot'>} />
       {bot && (
         <>
           {(

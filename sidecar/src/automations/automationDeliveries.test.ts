@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
+import { TeammateStore } from '../teammates/TeammateStore.js';
 import { AutomationManager } from './AutomationManager.js';
 import { parseAutomationStore } from './automationStoreParsing.js';
 import type { AutomationInput, AutomationSnapshot } from '@droidex/protocol';
@@ -60,6 +61,7 @@ async function harness(t: TestContext, options: Partial<Options> = {}) {
     const published = snapshots();
     const manager = new AutomationManager({
       dataDir: directory,
+      teammates: new TeammateStore(),
       launchSession: async () => {
         throw new Error('Existing messages must not launch a new chat.');
       },

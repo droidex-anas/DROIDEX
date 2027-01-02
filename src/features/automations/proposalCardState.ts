@@ -92,19 +92,26 @@ export function findProposalForCall(
  * validated here rather than trusted: the editor formats both through `Intl`,
  * which throws on an unknown zone or an out-of-range instant.
  */
-export function draftPreviewFromToolArgs(value: unknown): AutomationDraft | null {
+export function draftPreviewFromToolArgs(
+  value: unknown,
+  teammateIdFor: (name: string | undefined) => string | undefined,
+): AutomationDraft | null {
   if (!isRecord(value)) return null;
   const raw = value;
   const { target, files } = raw;
   const schedule = previewSchedule(raw.schedule);
   if (typeof raw.prompt !== 'string' || !schedule) return null;
+  const teammateId = teammateIdFor(typeof raw.teammate === 'string' ? raw.teammate : undefined);
   return {
     title:
       typeof raw.title === 'string' && raw.title.trim()
         ? raw.title.trim()
         : derivePreviewTitle(raw.prompt),
     prompt: raw.prompt,
-    target: isAutomationTarget(target) ? target : { kind: 'new-session' },
+    target:
+      isAutomationTarget(target) && target.kind === 'existing-session'
+        ? target
+        : { kind: 'new-session', ...(teammateId && { teammateId }) },
     files: isAutomationFiles(files) ? files : [],
     workspaceCwd: typeof raw.workspaceCwd === 'string' ? raw.workspaceCwd : null,
     executionMode: raw.executionMode === 'worktree' ? 'worktree' : 'local',

@@ -1,4 +1,4 @@
-import type { ResponseFormat, SkillInfo } from '@droidex/protocol';
+import { TEAMMATE_TAG, type ResponseFormat, type SkillInfo } from '@droidex/protocol';
 import { promptTools } from './appTools';
 import { promptContents, promptWords } from './promptContents';
 
@@ -146,6 +146,36 @@ export function skillsNamedInline<T extends { name: string }>(
   return named;
 }
 
+/** A name after `@` that is not part of a path, an address or a longer word. */
+export const MENTION = new RegExp(`(?<![\\p{L}\\p{N}_@/.-])${TEAMMATE_TAG}`, 'u');
+const CODE_OR_MENTION = new RegExp(`${FENCED_CODE.source}|` + '`+[^`]+`+|' + MENTION.source, 'gmu');
+
+/** `text` with each of the teammates it names after `@` written by `write`. Code is left alone. */
+export function replaceMentions(
+  text: string,
+  names: readonly string[],
+  write: (name: string) => string,
+): string {
+  return text.replace(CODE_OR_MENTION, (match, _fence, typed?: string) => {
+    const name = names.find((one) => one.toLowerCase() === typed?.toLowerCase());
+    return name === undefined ? match : write(name);
+  });
+}
+
+/** The teammates among `rows` that a text names, in the order they were saved. */
+export function teammatesNamed<T extends { name: string }>(text: string, rows: readonly T[]): T[] {
+  const named = new Set<string>();
+  replaceMentions(
+    text,
+    rows.map(({ name }) => name),
+    (name) => {
+      named.add(name);
+      return '';
+    },
+  );
+  return rows.filter(({ name }) => named.has(name));
+}
+
 /** Whether the typed words name the skill mid-sentence. */
 export function namesSkillInline(text: string, name: string): boolean {
   return (
@@ -179,7 +209,7 @@ export function promptDisplayParts(
   text: string,
   skills?: readonly string[],
   known?: ReadonlySet<string> | null,
-): { text: string; skills: string[]; visualize: boolean; tools: SkillInfo[] } {
+): { skills: string[]; visualize: boolean } & ReturnType<typeof promptTools> {
   let body = text;
   let visualize = false;
   let names = skills?.length ? [...skills] : [];

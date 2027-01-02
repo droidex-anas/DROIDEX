@@ -217,8 +217,8 @@ export function mergeStreamingDelta(
   if (!sameDeltaRun(previous, next)) return null;
   if (isTextDelta(previous) && isTextDelta(next) && previous.kind === next.kind) {
     if (previous.textUpdate?.messageId !== next.textUpdate?.messageId) return null;
-    // A run can span two Droid messages; the later one is where it ends.
-    const forkPointId = next.forkPointId ?? previous.forkPointId;
+    // Each Droid message is one of its own, as its history has it.
+    if (next.forkPointId && next.forkPointId !== previous.forkPointId) return null;
     return {
       ...previous,
       text:
@@ -227,7 +227,6 @@ export function mergeStreamingDelta(
           : (previous.text ?? '') + (next.text ?? ''),
       ...(next.textUpdate?.kind === 'snapshot' ? { textUpdate: next.textUpdate } : {}),
       endTs: next.endTs ?? next.ts,
-      ...(forkPointId ? { forkPointId } : {}),
     };
   }
   // A call's live-only snapshots never merge into the part of it that is stored.

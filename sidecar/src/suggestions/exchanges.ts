@@ -1,5 +1,6 @@
 import type { TranscriptEvent } from '@droidex/protocol';
 import { userPromptDisplay } from '../sessionTranscriptParser.js';
+import { isReportEvent } from '../sidebar/transcriptEnding.js';
 import { appWrote } from './tasks/readChatTasks.js';
 import { mayHoldSecret } from './tasks/taskSignals.js';
 
@@ -30,7 +31,7 @@ const withRow = (reply: string, { kind, text = '' }: TranscriptEvent): string =>
 export function exchangesIn(events: readonly TranscriptEvent[]): Exchange[] {
   const exchanges: Exchange[] = [];
   for (const event of events) {
-    if (event.role !== 'primary' || event.steered) continue;
+    if (event.role !== 'primary' || event.steered || isReportEvent(event)) continue;
     if (event.author === 'user')
       exchanges.push({ prompt: userPromptDisplay(event.text ?? '').text, reply: '' });
     const current = exchanges.at(-1);
@@ -44,7 +45,9 @@ export const withoutSecrets = (exchanges: readonly Exchange[]): Exchange[] =>
 
 /** The newest one, unless DROIDEX or another chat asked for it. */
 export function lastExchangeIn(events: readonly TranscriptEvent[]): Exchange | undefined {
-  const rows = events.filter(({ role, steered }) => role === 'primary' && !steered);
+  const rows = events.filter(
+    (event) => event.role === 'primary' && !event.steered && !isReportEvent(event),
+  );
   const asked = rows.findLastIndex(({ author }) => author === 'user');
   // After a long turn the prompt is further back than was read, and the reply has to do.
   const text = rows[asked]?.text ?? '';

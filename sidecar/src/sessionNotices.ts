@@ -5,7 +5,7 @@ import type { PullRequestUpdate, SessionRole, TranscriptEvent } from '@droidex/p
 import { dateMs, numberValue, objectValue, stringValue } from './values.js';
 
 interface StoredNoticeLine {
-  type: 'status' | 'error';
+  type: 'status' | 'error' | 'report';
   id: string;
   timestamp: string;
   text: string;
@@ -94,11 +94,24 @@ export function parseStoredNotice(
   value: unknown,
 ): TranscriptEvent | undefined {
   const line = objectValue(value);
-  if (!line || (line.type !== 'status' && line.type !== 'error')) return undefined;
+  if (!line || (line.type !== 'status' && line.type !== 'error' && line.type !== 'report'))
+    return undefined;
   const id = stringValue(line.id);
   const text = stringValue(line.text);
   const ts = dateMs(stringValue(line.timestamp));
   if (!id || text === undefined || !Number.isFinite(ts)) return undefined;
+  if (line.type === 'report') {
+    return {
+      id,
+      appSessionId,
+      sourceSessionId: role === 'primary' ? 'user' : providerSessionId,
+      role,
+      ts,
+      kind: 'text',
+      author: 'user',
+      text,
+    };
+  }
   if (
     line.type === 'status' &&
     text ===
@@ -151,6 +164,19 @@ function noticesPath(providerSessionId: string): string {
 export function appendSessionNotice(providerSessionId: string, event: TranscriptEvent): void {
   const line = storedNoticeLine(event);
   if (!line) return;
+  mkdirSync(join(droidexUserDataDir(), 'session-notices'), { recursive: true });
+  appendFileSync(noticesPath(providerSessionId), `${JSON.stringify(line)}\n`);
+}
+
+// Non-waking teammate answers live beside the transcript so the user sees them
+// right away and after restart without waking the chat's harness.
+export function appendSessionReport(providerSessionId: string, event: TranscriptEvent): void {
+  const line: StoredNoticeLine = {
+    type: 'report',
+    id: event.id,
+    timestamp: new Date(event.ts).toISOString(),
+    text: event.text ?? '',
+  };
   mkdirSync(join(droidexUserDataDir(), 'session-notices'), { recursive: true });
   appendFileSync(noticesPath(providerSessionId), `${JSON.stringify(line)}\n`);
 }

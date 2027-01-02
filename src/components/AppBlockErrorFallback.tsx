@@ -1,9 +1,8 @@
 import { lazy, Suspense } from 'react';
 import { CircleAlert } from '@droidex/icons';
+import { named } from '../lib/lazyNamed';
 
-const AppBlockRepair = lazy(() =>
-  import('./AppBlockRepair').then((module) => ({ default: module.AppBlockRepair })),
-);
+const AppBlockRepair = lazy(named(() => import('./AppBlockRepair'), 'AppBlockRepair'));
 
 export function AppBlockErrorFallback({ message, source }: { message: string; source: string }) {
   return (

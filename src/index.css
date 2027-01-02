@@ -1414,6 +1414,30 @@
     white-space: nowrap;
   }
 
+  /* A teammate named in a message, with its face. It is shorter than the line
+     it stands in, whatever the text size, so naming one never moves the lines. */
+  .teammate-mention {
+    display: inline-flex;
+    align-items: baseline;
+    gap: theme('spacing.1');
+    height: 1.375rem;
+    line-height: 1.375rem;
+    margin-block: calc(-1 * theme('spacing.1'));
+    padding: 0 theme('spacing.2') 0 1px;
+    border-radius: theme('borderRadius.full');
+    background-color: color-mix(in srgb, currentColor 14%, transparent);
+  }
+
+  .teammate-mention > :first-child {
+    display: flex;
+    flex: 0 0 1.25rem;
+    align-self: center;
+  }
+
+  a:hover > .teammate-mention {
+    background-color: color-mix(in srgb, currentColor 22%, transparent);
+  }
+
   /* Visualize wears its mark too, masked from the icon set's own file. */
   .skill-mention[data-skill='visualize']::before {
     content: '';

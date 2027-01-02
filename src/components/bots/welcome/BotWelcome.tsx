@@ -209,7 +209,7 @@ export default function BotWelcome({
     case 'thinks':
       title = 'Pick my brain';
       line = home
-        ? 'This is what I think with. The team still writes the code.'
+        ? 'This is what I think with. Your agents still write the code.'
         : nothingToThinkWithLine(statuses);
       scene = <ThinksStep phone={phone} home={home} onHome={onHome} say={say} />;
       break;

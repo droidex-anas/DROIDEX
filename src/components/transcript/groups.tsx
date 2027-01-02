@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { ChevronRight } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import type { ToolActivityDensity } from '../../lib/toolActivity';
@@ -15,6 +15,7 @@ import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { formatDuration } from '../../lib/tools';
 import type { FeedChange, FeedItem } from '../chatFeed';
 import { DiffCard } from '../DiffView';
+import { MessageBubble } from './messageBubble';
 import { Caret, Expand, useElapsed } from './primitives';
 import { RowBody, RowEnd, RowToggle } from './row';
 import { ChangeCount } from './ChangeCount';
@@ -110,39 +111,47 @@ export function WorkedGroup({
       toolEventImages(item.items.flatMap((child) => (child.type === 'tools' ? child.events : []))),
     [item.items],
   );
-  return (
-    <div
-      // eslint-disable-next-line design-policy/design-tokens -- rules.md lines that carry meaning: marks where the turn's work ends and its answer begins
-      className={`border-b pb-1.5 ${item.runningSince != null ? 'border-transparent' : 'border-divider'}`}
+  // Where a chat reads as messages, the step it is on is its side's words until it writes some.
+  const Bubble = useContext(MessageBubble);
+  const speaks = Bubble && item.step && !item.isAbove;
+  const toggle = (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={() => {
+        setOpen((o) => !o);
+      }}
+      className={`touch-target flex ${speaks ? 'text-prose' : `h-control-sm ${Bubble ? 'text-body' : 'text-body-lg'}`} min-w-0 max-w-full items-center gap-1 text-left text-quiet transition-colors duration-150 hover:text-secondary focus-visible:text-secondary`}
     >
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => {
-          setOpen((o) => !o);
-        }}
-        className="touch-target flex h-control-sm min-w-0 max-w-full items-center gap-1 text-left text-body-lg text-quiet transition-colors duration-150 hover:text-secondary focus-visible:text-secondary"
-      >
-        {item.runningSince != null ? (
-          <WorkingLabel startTs={item.runningSince} step={item.step} />
-        ) : item.label ? (
-          <span className="shrink-0">{item.label}</span>
-        ) : (
-          <span className="shrink-0">
-            Worked
-            {item.durationMs >= 1000 && (
-              <span className="tabular-nums"> for {formatDuration(item.durationMs)}</span>
-            )}
-          </span>
-        )}
-        {/* Unlike row carets, always shown: it is the only cue that the turn's steps are folded here. */}
-        <ChevronRight
-          aria-hidden="true"
-          className={`size-icon-sm shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${
-            open ? 'rotate-90' : ''
-          }`}
-        />
-      </button>
+      {item.runningSince != null ? (
+        <WorkingLabel startTs={item.runningSince} step={item.step} />
+      ) : item.label ? (
+        <span className="shrink-0">{item.label}</span>
+      ) : (
+        <span className="shrink-0">
+          Worked
+          {item.durationMs >= 1000 && (
+            <span className="tabular-nums"> for {formatDuration(item.durationMs)}</span>
+          )}
+        </span>
+      )}
+      {/* Unlike row carets, always shown: it is the only cue that the turn's steps are folded here. */}
+      <ChevronRight
+        aria-hidden="true"
+        className={`size-icon-sm shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${
+          open ? 'rotate-90' : ''
+        }`}
+      />
+    </button>
+  );
+  // eslint-disable-next-line design-policy/design-tokens -- rules.md lines that carry meaning: marks where the turn's work ends and its answer begins
+  const edge = `border-b pb-1.5 ${item.runningSince != null ? 'border-transparent' : 'border-divider'}`;
+  let header = toggle;
+  if (speaks) header = <Bubble from="bot">{toggle}</Bubble>;
+  else if (Bubble) header = <div className="flex h-4 items-center pl-3.5">{toggle}</div>;
+  return (
+    <div className={Bubble ? undefined : edge}>
+      {header}
       <ImageFold images={images}>
         <Expand open={open}>
           <div className="mt-3 space-y-2.5 pb-1.5 pl-5 phone:pl-3">{children}</div>

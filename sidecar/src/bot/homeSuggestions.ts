@@ -1,3 +1,4 @@
+import { isToBot } from '@droidex/protocol';
 import type { Exchange } from '../suggestions/exchanges.js';
 import type { TaskForBot } from '../suggestions/botTasks/BotTasks.js';
 import { EARLIER_EXCHANGES } from '../suggestions/predictionPrompt.js';
@@ -34,7 +35,7 @@ export function homeReply(bot: Readonly<BotRecord>): BotReply | undefined {
 function lastExchanges(conversation: BotRecord['conversation']) {
   const exchanges: (Exchange & { at: number })[] = [];
   for (const message of conversation) {
-    if (message.kind === 'user' && message.delivery !== 'cancelled')
+    if (isToBot(message) && message.delivery !== 'cancelled')
       exchanges.push({ prompt: message.text, reply: '', at: message.at });
     if (message.kind !== 'bot') continue;
     const { prompt, at } = exchanges.pop() ?? { prompt: '', at: message.at };

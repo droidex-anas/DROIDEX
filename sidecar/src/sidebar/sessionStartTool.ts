@@ -5,13 +5,28 @@ import type { OutsideCaller } from './sessionCaller.js';
 import type { SpawnedChats } from './spawnedChats.js';
 
 const startInput = z.object({
-  title: z.string().min(1).max(120).trim().min(1),
+  title: z
+    .string()
+    .min(1)
+    .max(120)
+    .trim()
+    .min(1)
+    .describe("What the chat is for, without a teammate's name."),
   prompt: z
     .string()
     .min(1)
     .max(8_192)
     .regex(/\S/)
     .describe('The whole task, including its context.'),
+  teammate: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .optional()
+    .describe(
+      'Only for a teammate, with its own name: a job of yours beside your conversation. Give model or harness when the user named one for this task; on Auto it starts at medium and you can ask for less on small work or up to high when it pays off (a deep review, a hard bug). Anyone else writes to a teammate with session_send.',
+    ),
   harness: z.enum(PROVIDER_KINDS).optional().describe("Default: this chat's harness."),
   profile: z
     .string()
@@ -57,7 +72,7 @@ export type ChatStartInput = z.infer<typeof startInput>;
 
 // The same input, described for an agent outside DROIDEX. harness and folder
 // stay optional here so that leaving one out gets its own refusal.
-const outsideStartInput = startInput.extend({
+const outsideStartInput = startInput.omit({ teammate: true }).extend({
   harness: startInput.shape.harness.describe('Required: the harness the chat runs on.'),
   folder: startInput.shape.folder.describe(
     'Required: absolute path of the folder the chat works in.',
@@ -70,7 +85,7 @@ const outsideStartInput = startInput.extend({
 export function sessionStartTool(appSessionId: () => string, chats: SpawnedChats) {
   return sessionTool(
     'session_start',
-    "Start a separate sidebar chat for a decided task at this chat's autonomy. For a task that needs a workspace, use this chat's folder or choose an absolute path from session_list's workspaceFolders. Ask it to report_back or use session_read. Pending reports may be lost on restart; use session_read to catch up.",
+    "Start a separate sidebar chat for a decided task at this chat's autonomy. Work for a saved teammate goes to session_send with its name instead; only a teammate starts jobs in its own name. For a task that needs a workspace, use this chat's folder or choose an absolute path from session_list's workspaceFolders. Ask it to report_back or use session_read. Pending reports survive a restart.",
     startInput,
     (input) => chats.start(appSessionId(), input),
   );

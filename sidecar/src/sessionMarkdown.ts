@@ -4,6 +4,7 @@
 // divider. Oversized payloads are truncated so a huge tool dump cannot make
 // the clipboard payload unusable.
 import type { TranscriptEvent } from '@droidex/protocol';
+import { isReportEvent } from './sidebar/transcriptEnding.js';
 
 const MAX_TOOL_CHARS = 2_000;
 const MAX_THINKING_CHARS = 4_000;
@@ -51,7 +52,7 @@ function blockFor(event: TranscriptEvent): string | null {
   if (event.canvasActivity) return `**Canvas:** ${event.canvasActivity.message}`;
   switch (event.kind) {
     case 'text':
-      if (!event.text) return null;
+      if (!event.text || isReportEvent(event)) return null;
       return event.author === 'user' ? `## User\n\n${event.text}` : `## Droid\n\n${event.text}`;
     case 'thinking':
       if (!event.text) return null;

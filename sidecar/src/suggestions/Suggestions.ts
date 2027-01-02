@@ -104,11 +104,22 @@ export class Suggestions {
 
   readonly tasks: SuggestedTasks;
   readonly botTasks: BotTasks;
+  readonly chatSource: Pick<
+    SuggestionsHost,
+    | 'chats'
+    | 'organization'
+    | 'isOwnChat'
+    | 'isAutomationRun'
+    | 'whenHistoryKnown'
+    | 'history'
+    | 'liveSessionFile'
+  >;
   private readonly learning: LearningPass;
   private readonly reader: IdeaReader;
   private readonly habits: HabitLearner;
 
   constructor(private readonly host: SuggestionsHost) {
+    this.chatSource = host;
     const wants = (workspace: string) => this.settings.current.tasks && !this.isLeftOut(workspace);
     this.tasks = new SuggestedTasks({
       ...host,
@@ -127,7 +138,7 @@ export class Suggestions {
       },
       this.tasks,
     );
-    const mayRead = (cwd: string) => !this.isLeftOut(workspaceOf(cwd));
+    const mayRead = (cwd: string) => this.mayRead(cwd);
     this.learning = new LearningPass({ ...host, mayRead });
     this.habits = new HabitLearner(
       {
@@ -159,7 +170,8 @@ export class Suggestions {
         }
         return;
       case 'suggestions.configure': {
-        const { tasks, taskSearch, taskSearchModel, ...predictions } = command.change;
+        const { tasks, taskSearch, taskSearchModel, suggestTeammates, ...predictions } =
+          command.change;
         if (tasks !== undefined) await this.changeAndForget({ tasks });
         if (taskSearch !== undefined || taskSearchModel !== undefined) {
           this.reader.stop();
@@ -167,6 +179,11 @@ export class Suggestions {
             ...(taskSearch !== undefined && { taskSearch }),
             ...(taskSearchModel !== undefined && { taskSearchModel }),
           });
+          this.announce();
+          await saved;
+        }
+        if (suggestTeammates !== undefined) {
+          const saved = this.settings.change({ suggestTeammates });
           this.announce();
           await saved;
         }
@@ -297,6 +314,16 @@ export class Suggestions {
     this.botReply = reply;
     if (last && last.messageId !== reply?.messageId) this.predictions.forget(last.appSessionId);
     if (reply) this.predictions.lookAt(reply.appSessionId);
+  }
+
+  /** Whether Bot may look at recent chat titles to offer teammates. */
+  get suggestTeammates(): boolean {
+    return this.settings.current.suggestTeammates;
+  }
+
+  /** Whether chats in `cwd` may be read for suggestions and teammate offers. */
+  mayRead(cwd: string): boolean {
+    return !this.isLeftOut(workspaceOf(cwd));
   }
 
   /** For the agents of chats in this folder, unless the user wants no suggested tasks there. */

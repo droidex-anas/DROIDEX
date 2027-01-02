@@ -5,10 +5,9 @@ import { FileMark } from '../files/FileMark';
 import { openFiles } from '../../lib/openedFiles';
 import { AttachmentCard } from './AttachmentCard';
 import { useAttachmentDisplayName } from './useAttachmentDisplayName';
+import { named } from '../../lib/lazyNamed';
 
-const AttachmentThumb = lazy(() =>
-  import('./AttachmentThumb').then((m) => ({ default: m.AttachmentThumb })),
-);
+const AttachmentThumb = lazy(named(() => import('./AttachmentThumb'), 'AttachmentThumb'));
 
 /**
  * An attached file as a card: a document shows its first page, a sheet its first

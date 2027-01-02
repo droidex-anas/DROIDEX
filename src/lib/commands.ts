@@ -230,8 +230,8 @@ export const respondQuestion = (
   answers: QuestionAnswer[],
 ) => bridge.send({ type: 'question.respond', appSessionId, requestId, cancelled, answers });
 
-export const interruptSession = (appSessionId: string) => {
-  bridge.send({ type: 'session.interrupt', appSessionId });
+export const interruptSession = (appSessionId: string, askedBy?: string) => {
+  bridge.send({ type: 'session.interrupt', appSessionId, askedBy });
 };
 
 // Stops the session's runtime for good: its turn, processes and provider.

@@ -1,4 +1,4 @@
-import { lazy, useMemo, type ComponentType, type ReactNode } from 'react';
+import { Fragment, lazy, useContext, useMemo, type ComponentType, type ReactNode } from 'react';
 import { Component, SideChat, Frame, MousePointer, PenLine } from '@droidex/icons';
 import type { BrowserTranscriptReference, TranscriptEvent } from '@droidex/protocol';
 import { CatalogRowIcon } from '../composer/CatalogRowIcon';
@@ -17,20 +17,21 @@ import { VisualizeIcon } from '../icons/VisualizeIcon';
 import { Markdown } from '../Markdown';
 import { InvokedSkills, useKnownSkills } from './KnownSkills';
 import { useProseWorkspaceRoot } from './ProseFileLink';
+import { MessageBubble } from './messageBubble';
 import { SpokenMark } from './primitives';
 import { ReportClamp } from './ReportClamp';
 import { PromptActions } from './ResponseActions';
 import { ClampedBlock } from './ClampedBlock';
+import { TaggedWords } from './TeammateMention';
+import { named } from '../../lib/lazyNamed';
 
-const ImageAttachmentChip = lazy(async () => {
-  const module = await import('../media/ImageAttachmentChip');
-  return { default: module.ImageAttachmentChip };
-});
+const ImageAttachmentChip = lazy(
+  named(() => import('../media/ImageAttachmentChip'), 'ImageAttachmentChip'),
+);
 
-const ChatArtifactCard = lazy(async () => {
-  const module = await import('../../features/library/ChatArtifactCard');
-  return { default: module.ChatArtifactCard };
-});
+const ChatArtifactCard = lazy(
+  named(() => import('../../features/library/ChatArtifactCard'), 'ChatArtifactCard'),
+);
 
 function BrowserReferenceChip({ reference }: { reference: BrowserTranscriptReference }) {
   const Icon = reference.kind === 'element' ? MousePointer : PenLine;
@@ -81,11 +82,20 @@ function PromptChip({
   );
 }
 
-function ClampedPrompt({ source, chips }: { source: string; chips: ReactNode }) {
+function ClampedPrompt({
+  source,
+  teammates,
+  chips,
+}: {
+  source: string;
+  teammates: readonly string[];
+  chips: ReactNode;
+}) {
+  const Bubble = useContext(MessageBubble);
   return (
     <ClampedBlock
       lines={16}
-      fade="from-elevated via-elevated/90"
+      fade={Bubble ? 'bot-accent-fade' : 'from-elevated via-elevated/90'}
       contentClassName={
         chips
           ? // The first paragraph runs inline after the chips, as it does in the
@@ -95,7 +105,7 @@ function ClampedPrompt({ source, chips }: { source: string; chips: ReactNode }) 
       }
     >
       {chips}
-      <Markdown authored>{source}</Markdown>
+      <TaggedWords text={source} teammates={teammates} />
     </ClampedBlock>
   );
 }
@@ -135,6 +145,7 @@ export function UserBubble({
   onSendNow?: () => void;
   onWithdraw?: (() => void) | undefined;
 }) {
+  const Bubble = useContext(MessageBubble);
   const workspaceRoot = useProseWorkspaceRoot();
   const browserRefs = event.browserRefs ?? [];
   // A replayed message has no files metadata, only the composed text it was sent
@@ -207,6 +218,13 @@ export function UserBubble({
       ))}
     </span>
   ) : null;
+  const prompt = display.text ? (
+    <InvokedSkills value={invoked}>
+      <ClampedPrompt source={display.text} teammates={display.teammates} chips={chips} />
+    </InvokedSkills>
+  ) : (
+    chips
+  );
   return (
     <div className="group/msg flex flex-col items-end gap-2">
       {event.spoken && <SpokenMark />}
@@ -240,7 +258,7 @@ export function UserBubble({
       {(hasPrompt || contents.pastedTexts.length > 0 || hasActions) && (
         <div className="relative flex min-w-0 max-w-bubble flex-col items-end gap-2">
           {quotes.map(({ text, reply }, index) =>
-            reply ? (
+            reply && !Bubble ? (
               <div key={index} className={`flex flex-col gap-2 ${BUBBLE}`}>
                 <div className="-mx-1.5 rounded-md bg-text/5 px-2.5 py-1.5">
                   <QuotedText text={text} />
@@ -248,9 +266,16 @@ export function UserBubble({
                 <Markdown authored>{reply}</Markdown>
               </div>
             ) : (
-              <div key={index} className="max-w-full rounded-lg bg-surface px-3 py-2">
-                <QuotedText text={text} />
-              </div>
+              <Fragment key={index}>
+                <div className="max-w-full rounded-lg bg-surface px-3 py-2">
+                  <QuotedText text={text} />
+                </div>
+                {reply && Bubble && (
+                  <Bubble from="you">
+                    <Markdown authored>{reply}</Markdown>
+                  </Bubble>
+                )}
+              </Fragment>
             ),
           )}
           {pastes.length > 0 && (
@@ -260,20 +285,16 @@ export function UserBubble({
               ))}
             </div>
           )}
-          {hasPrompt && (
-            <div className={BUBBLE}>
-              {display.text ? (
-                <InvokedSkills value={invoked}>
-                  <ClampedPrompt source={display.text} chips={chips} />
-                </InvokedSkills>
-              ) : (
-                chips
-              )}
-            </div>
-          )}
+          {hasPrompt &&
+            (Bubble ? (
+              <Bubble from="you">{prompt}</Bubble>
+            ) : (
+              <div className={BUBBLE}>{prompt}</div>
+            ))}
           {hasActions ? (
             <PromptActions
               text={copyText}
+              beside={Bubble !== null}
               ts={event.ts}
               onSendNow={onSendNow}
               onWithdraw={onWithdraw}

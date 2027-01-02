@@ -6,6 +6,7 @@ export function useFollowLatest(startPinned = true) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(startPinned);
   const lastScrollTop = useRef(0);
+  const lastHeight = useRef(0);
 
   const followLatest = useCallback(() => {
     const scroll = scrollRef.current;
@@ -13,6 +14,7 @@ export function useFollowLatest(startPinned = true) {
     scroll.scrollTop = scroll.scrollHeight;
     // The scroll event can arrive after the list grows again; only actual upward movement should unpin.
     lastScrollTop.current = scroll.scrollTop;
+    lastHeight.current = scroll.scrollHeight;
   }, []);
 
   const pinToLatest = useCallback(() => {
@@ -27,6 +29,11 @@ export function useFollowLatest(startPinned = true) {
 
     const onScroll = () => {
       const { scrollTop, clientHeight, scrollHeight } = scroll;
+      // Content that got shorter moves the scroller up by itself; the reader did not.
+      if (pinned.current && scrollHeight < lastHeight.current) {
+        followLatest();
+        return;
+      }
       pinned.current = nextPinnedState({
         wasPinned: pinned.current,
         previousScrollTop: lastScrollTop.current,
@@ -34,6 +41,7 @@ export function useFollowLatest(startPinned = true) {
         distanceFromEnd: scrollHeight - scrollTop - clientHeight,
       });
       lastScrollTop.current = scrollTop;
+      lastHeight.current = scrollHeight;
     };
     scroll.addEventListener('scroll', onScroll, { passive: true });
     const observer = new ResizeObserver(followLatest);

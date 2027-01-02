@@ -11,6 +11,7 @@ import { droidexUserDataDir } from '../droidexPaths.js';
 import { PrWatchService } from '../pullRequests/PrWatchService.js';
 import { PrWatchStore } from '../pullRequests/prWatchStore.js';
 import type { SessionManager } from '../SessionManager.js';
+import { TeammateStore } from '../teammates/TeammateStore.js';
 import { FIRST_MEETING } from './botGuidance.js';
 import { botToolSet } from './botMcpServer.js';
 import { BotRuntime, sessionManagerHomeHost, type BotHomeHost } from './BotRuntime.js';
@@ -94,6 +95,7 @@ export function startAutomations(t: TestContext): void {
   const automations = configureAutomationManager({
     dataDir: droidexUserDataDir(),
     emit: () => undefined,
+    teammates: new TeammateStore(),
     launchSession: () => Promise.resolve(),
   });
   t.after(() => automations.shutdown());
@@ -102,7 +104,7 @@ export function startAutomations(t: TestContext): void {
 /** A DROIDEX in which the user has no chat or Project of their own. */
 export const noChatsOrProjects: Pick<
   BotHomeHost,
-  'news' | 'projects' | 'leadSaid' | 'startUserChat'
+  'news' | 'teammateLook' | 'teammates' | 'projects' | 'leadSaid' | 'startUserChat'
 > = {
   news: {
     newsId: () => undefined,
@@ -110,6 +112,26 @@ export const noChatsOrProjects: Pick<
     lastAsked: () => undefined,
     isSeen: () => false,
     read: () => Promise.resolve(undefined),
+  },
+  teammateLook: {
+    chats: () => [],
+    organization: () => undefined,
+    isOwnChat: () => false,
+    isAutomationRun: () => Promise.resolve(false),
+    mayRead: () => false,
+    isEnabled: () => false,
+    teammates: () => [],
+    whenHistoryKnown: () => Promise.resolve(),
+    history: () => ({}),
+    liveSessionFile: () => undefined,
+  },
+  teammates: {
+    list: () => [],
+    remove: () => Promise.resolve(),
+    ask: () => Promise.reject(new Error('No teammates here.')),
+    onAnswer: () => undefined,
+    atWork: () => [],
+    pendingAsks: () => new Set(),
   },
   projects: () => undefined,
   leadSaid: () => Promise.resolve(''),
@@ -157,7 +179,7 @@ export function fakeHost(
           models: [{ id: 'gpt-5', displayName: 'GPT-5', defaultReasoningEffort: 'medium' }],
         } as never,
       ]),
-    canRunHome: () => Promise.resolve(true),
+    homeRefusal: () => Promise.resolve(undefined),
     homeFolder: () => Promise.resolve(tmpdir()),
     knownFolders: () => Promise.resolve([]),
     readAltLogin: () => Promise.resolve({ readiness: 'unauthenticated', models: [] }),

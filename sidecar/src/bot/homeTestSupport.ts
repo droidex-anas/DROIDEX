@@ -68,6 +68,8 @@ export async function home(
     unopened?: true;
     settings?: BotHomeSettings;
     limits?: BotQuotaReader;
+    teammates?: BotHomeHost['teammates'];
+    teammateLook?: BotHomeHost['teammateLook'];
   } = {},
 ) {
   const initial = options.settings ?? start;
@@ -109,9 +111,11 @@ export async function home(
   };
   const host: BotHomeHost = {
     ...noChatsOrProjects,
+    ...(options.teammates && { teammates: options.teammates }),
+    ...(options.teammateLook && { teammateLook: options.teammateLook }),
     whenSessionsKnown: () => Promise.resolve(),
     catalog: () => Promise.resolve([]),
-    canRunHome: () => Promise.resolve(true),
+    homeRefusal: () => Promise.resolve(undefined),
     loginStatus: ({ provider }) =>
       Promise.resolve(
         provider === 'claude' || provider === 'codex'

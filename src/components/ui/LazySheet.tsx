@@ -2,10 +2,11 @@ import { lazy } from 'react';
 import { toast } from '../../lib/toast';
 import { LazyBoundary } from './LazyBoundary';
 import type { SheetProps } from './Sheet';
+import { named } from '../../lib/lazyNamed';
 
-export const loadSheet = () => import('./Sheet');
+export const loadSheet = named(() => import('./Sheet'), 'Sheet');
 
-const LazySheetInner = lazy(() => loadSheet().then((module) => ({ default: module.Sheet })));
+const LazySheetInner = lazy(loadSheet);
 
 /**
  * The bottom Sheet with its chunk outside the entry: phones preload it at

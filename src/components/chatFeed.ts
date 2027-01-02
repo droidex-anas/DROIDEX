@@ -14,6 +14,7 @@ import type { TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
 import { canvasArtifactRows, type CanvasArtifactItem } from './chatFeedArtifacts';
 import type { TurnChangesItem } from './TurnChangesRow';
 import type { TurnPullRequestItem } from './pullRequestTurn';
+import { eventsOf, splitSpawns } from './transcript/spawns';
 
 // A status line that signals compaction is in progress (not the completion
 // line). Match the active gerund ("Compacting conversation...") specifically so
@@ -144,6 +145,8 @@ export type FeedItem =
       runningSince?: number;
       /** The step a running fold ends on, while nothing follows it below. */
       step?: string;
+      /** The turn has said something already, which stands below it. */
+      isAbove?: boolean;
       /** What the fold holds when it is not one turn's work. */
       label?: string;
     }
@@ -238,6 +241,7 @@ function sameWorkedItem(
     a.runningSince === b.runningSince &&
     a.label === b.label &&
     a.step === b.step &&
+    a.isAbove === b.isAbove &&
     a.items.length === b.items.length &&
     a.items.every((item, i) => sameFeedEvents(item, b.items[i]))
   );
@@ -421,7 +425,9 @@ function indexCallResults(
 // the turn's first call there. A result carries no tool name and can land in a
 // later turn, so it joins its call's turn by id; one with no id belongs to
 // the call right before it. A model switch ends a turn as a prompt does.
-function indexScreenTurns(events: readonly TranscriptEvent[]): Map<TranscriptEvent, ScreenTurn> {
+export function indexScreenTurns(
+  events: readonly TranscriptEvent[],
+): Map<TranscriptEvent, ScreenTurn> {
   const screenTurns = new Map<TranscriptEvent, ScreenTurn>();
   const turnOfCall = new Map<string, ScreenTurn>();
   const current = new Map<AgentScreen, ScreenTurn>();
@@ -673,7 +679,10 @@ function collectToolGroup(state: FeedBuildState, startIndex: number): number {
   }
   if (group.length === 0) return startIndex + 1;
   reclaimSplitResults(state, group);
-  state.items.push({ type: 'tools', key: group[0].id, events: dedupePlanUpdates(group) });
+  // A chat it started stays in the turn, and the calls around that fold with the work.
+  const { spawns, remaining } = splitSpawns(dedupePlanUpdates(group));
+  for (const events of [remaining, spawns.flatMap(eventsOf)])
+    if (events.length > 0) state.items.push({ type: 'tools', key: events[0].id, events });
   for (const call of group) {
     const turn = state.relations.screenTurns.get(call);
     if (turn) state.items.push({ type: 'screen', key: `screen-${call.id}`, ...turn });

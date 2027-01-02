@@ -47,13 +47,14 @@ export type TabPage =
   | { kind: 'automations' }
   | { kind: 'project'; projectId: string }
   | { kind: 'library' }
+  | { kind: 'teammates' }
   | { kind: 'profile' };
 
 // What a tab puts in front: its page, or its focused tile's when it is split.
 export type FocusedPage = Exclude<TabPage, { kind: 'tiles' }>;
 export type ViewPage = Extract<
   TabPage,
-  { kind: 'pull-requests' | 'automations' | 'project' | 'library' | 'profile' }
+  { kind: 'pull-requests' | 'automations' | 'project' | 'library' | 'teammates' | 'profile' }
 >;
 
 export interface Tab {
@@ -120,6 +121,7 @@ function liveFocusedPage(state: LivePageSource): FocusedPage {
     case 'pull-requests':
     case 'automations':
     case 'library':
+    case 'teammates':
     case 'profile':
       return { kind: state.mainView };
     case 'project':
@@ -271,10 +273,10 @@ export function selectedChats(state: Pick<AppState, 'activeAppSessionId' | 'tabS
 type ChatsOnScreenSource = Omit<LivePageSource, 'draftChat' | 'activeProjectId'> &
   Pick<AppState, 'projectFeeds'>;
 
-/** The chats the session or Project view shows; any other full-content view shows none. */
+/** The chats the session, Project or Teammates view shows; any other full-content view shows none. */
 export function chatsOnScreen(state: ChatsOnScreenSource): string[] {
   if (state.mainView === 'session') return selectedChats(state);
-  return state.mainView === 'project' ? state.projectFeeds : [];
+  return state.mainView === 'project' || state.mainView === 'teammates' ? state.projectFeeds : [];
 }
 
 type ChatVisibilitySource = ChatsOnScreenSource &

@@ -13,6 +13,7 @@ import {
   type SecretToolsHost,
 } from './secrets/secretTools.js';
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
+import { MODEL_GUIDE } from './sidebar/modelGuide.js';
 import type { OutsideCaller } from './sidebar/sessionCaller.js';
 import { outsideSessionStartTool, sessionStartTool } from './sidebar/sessionStartTool.js';
 import { sidebarHistoryTools, sidebarTools, type BotSends } from './sidebar/sidebarMcpTools.js';
@@ -20,13 +21,19 @@ import { worktreeTools, type WorktreeHost } from './sidebar/worktreeTools.js';
 import type { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { SpawnedChats } from './sidebar/spawnedChats.js';
 import { botTaskTools, taskTools, type TaskSuggester } from './suggestions/tasks/taskTools.js';
+import type { TeammateChats } from './teammates/TeammateChats.js';
+import {
+  botTeammateSaveTool,
+  teammateSaveTool,
+  type BotTeammatePropose,
+} from './teammates/teammateTools.js';
 
 function checkLimitsTool(limits: HarnessLimits) {
   return sessionTool(
     'check_limits',
-    'Check sign-in, usage windows and reset times for one or all harnesses, including each enabled Droid login.',
+    'Check sign-in, usage windows and reset times for one or all harnesses, including each enabled Droid login, with a guide to which model and effort suit a task.',
     z.object({ harness: z.enum(PROVIDER_KINDS).optional() }),
-    ({ harness }) => limits.read(harness),
+    async ({ harness }) => ({ ...(await limits.read(harness)), modelGuide: MODEL_GUIDE }),
   );
 }
 
@@ -53,6 +60,7 @@ export function createSessionsMcpServer(
   appSessionIdForTool: () => string | undefined,
   sidebar: SidebarSessions,
   chats: SpawnedChats,
+  teammates: TeammateChats,
   limits: HarnessLimits,
   secrets: SecretToolsHost,
   watches?: PrWatchService,
@@ -67,6 +75,7 @@ export function createSessionsMcpServer(
 
   return sessionsServer([
     sessionStartTool(appSessionId, chats),
+    teammateSaveTool(appSessionId, teammates),
     checkLimitsTool(limits),
     ...sidebarTools(appSessionId, sidebar),
     ...(watches ? prWatchTools(appSessionId, sidebar, watches) : []),
@@ -84,17 +93,19 @@ export function createBotSessionsMcpServer(
   appSessionId: () => string,
   app: {
     sidebar: SidebarSessions;
+    teammates: TeammateChats;
     limits: HarnessLimits;
     worktrees: WorktreeHost;
     secrets: Pick<SecretToolsHost, 'channel'> & { scope: () => SecretScope };
     tasks: TaskSuggester;
   },
-  sends: BotSends,
+  sends: BotSends & { isUserTurn: () => boolean; propose: BotTeammatePropose },
 ) {
   return sessionsServer([
     checkLimitsTool(app.limits),
     ...sidebarTools(appSessionId, app.sidebar, sends),
     ...sidebarHistoryTools(appSessionId, app.sidebar),
+    botTeammateSaveTool(sends, app.teammates),
     ...worktreeTools(app.worktrees),
     ...secretToolsFor(app.secrets.scope, app.secrets.channel, outsideRunInput),
     ...botTaskTools(appSessionId, app.tasks),

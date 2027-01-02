@@ -1,3 +1,4 @@
+import { closeBotChat } from '../components/bots/botChatOpen';
 import { openBotPage } from '../components/bots/chat/openBotPage';
 import { setReleaseNotesOpen } from '../features/release-notes/releaseNotesOpen';
 import type { Action, AppState, SettingsRequest } from '../hooks/useStore';
@@ -7,6 +8,7 @@ import type { Action, AppState, SettingsRequest } from '../hooks/useStore';
 // chat; `isWindowPlace` in useFinishNotifications.ts knows them by their start.
 const SETTINGS = 'droidex-place:settings:';
 const BOT_PAGE = 'droidex-place:bot-page:';
+const TEAMMATE = 'droidex-place:teammate:';
 /** Sent by the Help menu, in electron/main.cjs. */
 const RELEASE_NOTES = 'droidex-place:release-notes';
 
@@ -25,6 +27,10 @@ export function botPagePlace(chat: string): string {
   return BOT_PAGE + chat;
 }
 
+export function teammatePlace(teammateId: string): string {
+  return TEAMMATE + teammateId;
+}
+
 export function openWindowPlace(
   id: string,
   { settingsOpen }: AppState,
@@ -32,6 +38,12 @@ export function openWindowPlace(
 ): void {
   if (id.startsWith(BOT_PAGE)) {
     openBotPage(id.slice(BOT_PAGE.length));
+    if (settingsOpen) dispatch({ type: 'TOGGLE_SETTINGS' });
+    return;
+  }
+  if (id.startsWith(TEAMMATE)) {
+    closeBotChat();
+    dispatch({ type: 'OPEN_TEAMMATES', teammateId: id.slice(TEAMMATE.length) });
     if (settingsOpen) dispatch({ type: 'TOGGLE_SETTINGS' });
     return;
   }

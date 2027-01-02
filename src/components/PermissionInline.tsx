@@ -25,7 +25,7 @@ import { Badge } from './ui/Badge';
 
 // A plain-language explanation of what the agent is asking to do, so the
 // prompt is never just a bare "Permission required". The subject is the chat's
-// own provider: only it is actually asking.
+// own provider, or the teammate it is with: only it is actually asking.
 const KIND_PROMPT: Record<PermissionKind, string> = {
   exec: 'wants to run a command',
   edit: 'wants to edit a file',
@@ -82,14 +82,18 @@ function appRisk({ level }: NonNullable<PermissionRequest['app']>): string {
 /** What Always allow covers. Codex holds it to the request, for the chat, and on the
     shared ACP runtime DROIDEX does so itself; the other harnesses keep rules of
     their own, so nothing narrower is promised. */
-function alwaysMeans({ app, connector, kind }: PermissionRequest, provider: ProviderKind): string {
+function alwaysMeans(
+  { app, connector, kind }: PermissionRequest,
+  provider: ProviderKind,
+  agent: string,
+): string {
   if (app) return `${levelLabel(app.level)} in every chat${appRisk(app)}.`;
   // DROIDEX keeps this one itself, whatever the harness.
   if (connector) return 'Stop asking about this tool in this chat.';
   if (harnessDefinition(provider).runtime.kind === 'acp')
     return 'Stop asking about this exact request in this chat.';
   if (provider !== 'codex')
-    return `${PROVIDER_LABELS[provider]} decides what to remember, which can go beyond this request and chat.`;
+    return `${agent} decides what to remember, which can go beyond this request and chat.`;
   if (kind === 'exec') return 'Stop asking about this command in this chat.';
   if (FILE_KINDS.has(kind)) return 'Stop asking about changes to these files in this chat.';
   return 'Stop asking about this tool in this chat.';
@@ -99,6 +103,7 @@ function alwaysMeans({ app, connector, kind }: PermissionRequest, provider: Prov
 function allowAnswers(
   request: PermissionRequest,
   provider: ProviderKind,
+  agent: string,
   respond: (outcome: PermissionOutcome) => void,
   openSettings: () => void,
 ): ApprovalAnswer[] {
@@ -135,7 +140,7 @@ function allowAnswers(
     once,
     {
       label: 'Always allow',
-      means: alwaysMeans(request, provider),
+      means: alwaysMeans(request, provider, agent),
       lasting: true,
       onPick: always,
     },
@@ -166,13 +171,15 @@ function AppSubject({
 export default function PermissionInline({ appSessionId }: { appSessionId: string }) {
   // Permission requests are session-scoped, and a session can be waiting on
   // more than one: the oldest is the one the user is asked about.
-  const { request, waiting, provider } = useStoreSelector((current) => {
+  const { request, waiting, provider, agent } = useStoreSelector((current) => {
     const sessions: Partial<AppState['sessions']> = current.sessions;
+    const { provider = 'droid', teammate } = sessions[appSessionId] ?? {};
     const pending = current.pendingPermissions[appSessionId];
     return {
       request: pending?.[0],
       waiting: (pending?.length ?? 0) - 1,
-      provider: sessions[appSessionId]?.provider,
+      provider,
+      agent: teammate?.name ?? PROVIDER_LABELS[provider],
     };
   }, shallowEqual);
   // Spec plans use the dedicated approval bar (<PlanApprovalInline />).
@@ -182,7 +189,7 @@ export default function PermissionInline({ appSessionId }: { appSessionId: strin
     <AnimatePresence mode="wait">
       {request && !plan && (
         <DockedCard key={request.requestId}>
-          <PermissionCard request={request} provider={provider ?? 'droid'} waiting={waiting} />
+          <PermissionCard request={request} provider={provider} agent={agent} waiting={waiting} />
         </DockedCard>
       )}
     </AnimatePresence>
@@ -192,15 +199,17 @@ export default function PermissionInline({ appSessionId }: { appSessionId: strin
 function PermissionCard({
   request,
   provider,
+  agent,
   waiting,
 }: {
   request: PermissionRequest;
   provider: ProviderKind;
+  /** Who asks. */
+  agent: string;
   waiting: number;
 }) {
   const dispatch = useStoreDispatch();
   const { access, app, appSessionId, connector, kind, requestId, simulatorFolder } = request;
-  const agent = PROVIDER_LABELS[provider];
   const detail = cleanDetail(request);
   const title = readableTitle(request.title);
   // One file is named under the heading; anything else is shown exactly as it will run.
@@ -211,7 +220,7 @@ function PermissionCard({
     if (!respondPermission(appSessionId, requestId, outcome)) return;
     dispatch({ type: 'CLEAR_PERMISSION', appSessionId, requestId });
   };
-  const answers = allowAnswers(request, provider, respond, () => {
+  const answers = allowAnswers(request, provider, agent, respond, () => {
     dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Computer use' } });
   });
   const deny = {

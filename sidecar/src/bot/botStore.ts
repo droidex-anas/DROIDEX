@@ -441,6 +441,8 @@ const inboxItemSchema = z
     key: z.string().min(1).optional(),
     /** The agent whose helper it is about, which hears it instead of Home. Always one at work. */
     to: z.string().uuid().optional(),
+    /** Goes along with Home's next turn, and starts none. */
+    quiet: z.literal(true).optional(),
   })
   .strict();
 
@@ -506,6 +508,30 @@ export type BotOutput = z.infer<typeof outputSchema>;
 
 const holdSchema = z.object({ until: counter, reason: z.string().min(1).optional() }).strict();
 
+const declinedTeammateSchema = z
+  .object({
+    /** The kind of work the user turned down, in plain words. */
+    kind: z.string().min(1).max(200),
+    at: counter,
+  })
+  .strict();
+
+const teammateLookSchema = z
+  .object({
+    /** When Bot was last sent a look at the user's recent chats. */
+    lastLookAt: counter.optional(),
+    /** Kinds of work the user turned down, kept for 30 days so Bot does not offer them again. */
+    declined: z.array(declinedTeammateSchema).default([]),
+  })
+  .strict();
+
+const proposalReadingSchema = z
+  .object({
+    id: z.string().min(1),
+    messageId: z.string().min(1),
+  })
+  .strict();
+
 const recordSchema = botSnapshotSchema
   .omit({
     activity: true,
@@ -555,6 +581,10 @@ const recordSchema = botSnapshotSchema
     holds: z.object({ all: holdSchema.optional(), updates: holdSchema.optional() }).strict(),
     /** The user message Home heard last, which a commitment saved in its turn answers. */
     lastUserMessageId: z.string().min(1).optional(),
+    /** When Bot last looked at recent chats for a teammate to offer, and what was turned down. */
+    teammateLook: teammateLookSchema.optional(),
+    /** The active Set-it-up reading on a proposal card, if one is running. */
+    proposalReading: proposalReadingSchema.optional(),
   })
   .strict();
 

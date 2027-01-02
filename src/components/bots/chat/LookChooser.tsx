@@ -34,7 +34,7 @@ export function LookChooser({
   look: BotLook;
   /** Looks you built before. */
   yours: BotLook[];
-  buildRef: RefObject<HTMLButtonElement | null>;
+  buildRef?: RefObject<HTMLButtonElement | null>;
   onLook: (look: BotLook, built: boolean) => void;
 }) {
   const [building, setBuilding] = useState(false);

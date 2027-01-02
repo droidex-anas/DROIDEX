@@ -6,7 +6,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { NEW_CANVAS_KEY } from '../../features/canvas/designSystemChoices';
-import { useStoreSelector } from '../../hooks/useStore';
+import { useStoreSelector, type AppState } from '../../hooks/useStore';
 import { importCanvasImage, pathForFile } from '../../lib/desktop';
 import { composerCanvasKey } from './useComposerReferences';
 
@@ -32,11 +32,14 @@ function failureMessage(error: unknown): string {
   return UNSAVED;
 }
 
-export function useCanvasImageReferences(appSessionId: string | null) {
+export function useCanvasImageReferences(
+  appSessionId: string | null,
+  draftChat: AppState['draftChat'],
+) {
   // A Design home prompt makes its canvas only once it is sent, so its images
   // stay plain attachments.
   const canvasId = useStoreSelector((state) => {
-    const key = composerCanvasKey(state, appSessionId);
+    const key = composerCanvasKey(state, appSessionId, draftChat);
     return key === NEW_CANVAS_KEY ? null : key;
   });
   const [references, setReferences] = useState(NONE);

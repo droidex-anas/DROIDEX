@@ -5,13 +5,21 @@ import { AUTONOMY_LABELS } from '../../lib/autonomy';
 import { toast } from '../../lib/toast';
 import { BypassConfirmDialog } from '../../components/AutonomySelector';
 import { Button } from '../../components/ui/Button';
-import type { TranscriptEvent, AutomationSchedule } from '@droidex/protocol';
+import {
+  automationTeammateId,
+  ownTeammateId,
+  type AutomationProposal,
+  type AutomationSchedule,
+  type TranscriptEvent,
+} from '@droidex/protocol';
 import {
   EditorRow,
   ScheduleControls,
   scheduleForKind,
   useInvalidScheduleInput,
 } from './ScheduleControls';
+import { AutomationOffer } from '../teammates/AutomationOffer';
+import { useTeammates } from '../teammates/client';
 import { AutomationModelPicker } from './AutomationModelPicker';
 import {
   confirmAutomationProposal,
@@ -19,8 +27,10 @@ import {
   useAutomationSnapshot,
 } from './client';
 import { automationModelSelectionIssue, validateAutomationModelSelection } from './modelSelection';
+import { DoneByRow } from './DoneByRow';
 import { SelectMenu } from './SelectMenu';
 import { automationProposalIdFromText } from './toolNames';
+import { useDoneBy } from './useDoneBy';
 import {
   compactError,
   draftPreviewFromToolArgs,
@@ -51,52 +61,28 @@ export function AutomationProposalCard({
   result?: TranscriptEvent;
   running: boolean;
 }) {
-  const reduceMotion = useReducedMotion();
-  const dispatch = useStoreDispatch();
   const snapshot = useAutomationSnapshot();
-  const models = useStoreSelector((state) => state.models);
-  const workspaceCwds = useStoreSelector((state) => state.workspaceCwds);
-  const [confirming, setConfirming] = useState(false);
-  const [confirmBypassIntent, setConfirmBypassIntent] = useState<
-    { kind: 'select' } | { kind: 'submit'; proposalId: string } | null
-  >(null);
-  const [acknowledgedBypassCallId, setAcknowledgedBypassCallId] = useState<string | null>(null);
-  // Local edits stay on the card until confirm; the server proposal only
-  // changes through confirmAutomationProposal, so there is one write path.
-  const [overrides, setOverrides] = useState<AutomationDraft | null>(null);
   const proposalId = automationProposalIdFromText(result?.text);
-  const fallback = useMemo(() => draftPreviewFromToolArgs(call.toolArgs), [call.toolArgs]);
+  const teammates = useTeammates((all) => all.teammates);
+  const loaded = useTeammates((all) => all.loaded);
+  const chatTeammateId = useStoreSelector(({ sessions }) =>
+    ownTeammateId(sessions[call.appSessionId]),
+  );
+  const fallback = useMemo(
+    () =>
+      draftPreviewFromToolArgs(call.toolArgs, (name) =>
+        name === undefined
+          ? chatTeammateId
+          : teammates.find((one) => one.name.toLowerCase() === name.trim().toLowerCase())?.id,
+      ),
+    [call.toolArgs, chatTeammateId, teammates],
+  );
   const proposal = useMemo(
     () => findProposalForCall(snapshot.proposals, call, fallback, proposalId),
     [call, fallback, proposalId, snapshot.proposals],
   );
-  const bypassAcknowledged = acknowledgedBypassCallId === call.id;
   const draft = proposal?.draft ?? fallback;
-  const workingDraft = overrides ?? draft;
-  const [invalidInput, setInvalidInput] = useInvalidScheduleInput(
-    workingDraft?.schedule,
-    workingDraft?.timezone,
-    call.id,
-  );
-  const selectedModel = workingDraft?.modelId
-    ? models.find((candidate) => candidate.id === workingDraft.modelId)
-    : undefined;
-  // A message into an existing session runs on that session's own model.
-  const modelDraft = workingDraft?.target.kind === 'existing-session' ? null : workingDraft;
-  const strictModelIssue = modelDraft
-    ? validateAutomationModelSelection(models, modelDraft.modelId, modelDraft.reasoningEffort)
-    : null;
-  const displayModelIssue = modelDraft
-    ? automationModelSelectionIssue(models, modelDraft.modelId, modelDraft.reasoningEffort)
-    : null;
   const toolError = result?.isError ? compactError(result.text) : null;
-  const state = proposalState({ running, proposal, toolError, modelIssue: strictModelIssue });
-  const confirmedAutomation = proposal?.automationId
-    ? snapshot.automations.find((automation) => automation.id === proposal.automationId)
-    : undefined;
-  const scheduledAutomationId =
-    state.kind === 'scheduled' ? (proposal?.automationId ?? null) : null;
-  const validation = workingDraft ? validateAutomationDraft(workingDraft, models) : null;
 
   useEffect(() => {
     if (proposal || toolError) return;
@@ -110,6 +96,90 @@ export function AutomationProposalCard({
       window.clearTimeout(retry);
     };
   }, [call.toolUseId, proposal, proposalId, toolError]);
+
+  const teammateId = draft && automationTeammateId(draft.target);
+  // Until the team is here, one that is on it would read as removed.
+  if (teammateId && !loaded) return <div className="h-24" aria-busy="true" />;
+  if (draft && teammateId)
+    return (
+      <AutomationOffer
+        teammate={teammates.find(({ id }) => id === teammateId)}
+        draft={draft}
+        proposal={proposal}
+        error={toolError}
+      />
+    );
+  return (
+    <ProposalEditor
+      callId={call.id}
+      proposal={proposal}
+      draft={draft}
+      toolError={toolError}
+      running={running}
+    />
+  );
+}
+
+function ProposalEditor({
+  callId,
+  proposal,
+  draft,
+  toolError,
+  running,
+}: {
+  callId: string;
+  proposal: AutomationProposal | undefined;
+  draft: AutomationDraft | null;
+  toolError: string | null;
+  running: boolean;
+}) {
+  const reduceMotion = useReducedMotion();
+  const dispatch = useStoreDispatch();
+  const snapshot = useAutomationSnapshot();
+  const models = useStoreSelector((state) => state.models);
+  const workspaceCwds = useStoreSelector((state) => state.workspaceCwds);
+  const [confirming, setConfirming] = useState(false);
+  const [confirmBypassIntent, setConfirmBypassIntent] = useState<
+    { kind: 'select' } | { kind: 'submit'; proposalId: string } | null
+  >(null);
+  const [acknowledgedBypassCallId, setAcknowledgedBypassCallId] = useState<string | null>(null);
+  // Local edits stay on the card until confirm; the server proposal only
+  // changes through confirmAutomationProposal, so there is one write path.
+  const [overrides, setOverrides] = useState<AutomationDraft | null>(null);
+  const bypassAcknowledged = acknowledgedBypassCallId === callId;
+  const workingDraft = overrides ?? draft;
+  const [invalidInput, setInvalidInput] = useInvalidScheduleInput(
+    workingDraft?.schedule,
+    workingDraft?.timezone,
+    callId,
+  );
+  const selectedModel = workingDraft?.modelId
+    ? models.find((candidate) => candidate.id === workingDraft.modelId)
+    : undefined;
+  const { teammateId, teammate, removed } = useDoneBy(workingDraft?.target);
+  // A message into an existing session runs on that session's own model, and a teammate on its own.
+  const modelDraft =
+    workingDraft?.target.kind === 'existing-session' || teammateId ? null : workingDraft;
+  const strictModelIssue = modelDraft
+    ? validateAutomationModelSelection(models, modelDraft.modelId, modelDraft.reasoningEffort)
+    : null;
+  const displayModelIssue = modelDraft
+    ? automationModelSelectionIssue(models, modelDraft.modelId, modelDraft.reasoningEffort)
+    : null;
+  const state = proposalState({
+    running,
+    proposal,
+    toolError,
+    modelIssue: removed ?? strictModelIssue,
+  });
+  const confirmedAutomation = proposal?.automationId
+    ? snapshot.automations.find((automation) => automation.id === proposal.automationId)
+    : undefined;
+  const scheduledAutomationId =
+    state.kind === 'scheduled' ? (proposal?.automationId ?? null) : null;
+  const validation = workingDraft
+    ? (removed ?? validateAutomationDraft(workingDraft, models))
+    : null;
 
   const updateDraft = (patch: Partial<AutomationDraft>) => {
     if (!workingDraft) return;
@@ -151,7 +221,7 @@ export function AutomationProposalCard({
 
   const confirm = async () => {
     if (!proposal || confirming || strictModelIssue || validation || invalidInput) return;
-    if (workingDraft?.autonomy === 'bypass' && !bypassAcknowledged) {
+    if (!teammateId && workingDraft?.autonomy === 'bypass' && !bypassAcknowledged) {
       setConfirmBypassIntent({ kind: 'submit', proposalId: proposal.id });
       return;
     }
@@ -210,26 +280,32 @@ export function AutomationProposalCard({
               }
             />
             <ViewRow label="Time zone" value={workingDraft.timezone} />
-            <ViewRow
-              label="Model"
-              value={
-                selectedModel
-                  ? `${selectedModel.displayName} · ${workingDraft.reasoningEffort ?? 'default'} reasoning`
-                  : (workingDraft.modelId ?? 'No model')
-              }
-            />
-            <ViewRow
-              label="Autonomy"
-              value={
-                <span
-                  className={
-                    workingDraft.autonomy === 'bypass' ? 'font-medium text-danger' : undefined
+            {teammateId ? (
+              <ViewRow label="Done by" value={teammate?.name ?? 'A teammate'} />
+            ) : (
+              <>
+                <ViewRow
+                  label="Model"
+                  value={
+                    selectedModel
+                      ? `${selectedModel.displayName} · ${workingDraft.reasoningEffort ?? 'default'} reasoning`
+                      : (workingDraft.modelId ?? 'No model')
                   }
-                >
-                  {AUTONOMY_LABELS[workingDraft.autonomy]}
-                </span>
-              }
-            />
+                />
+                <ViewRow
+                  label="Autonomy"
+                  value={
+                    <span
+                      className={
+                        workingDraft.autonomy === 'bypass' ? 'font-medium text-danger' : undefined
+                      }
+                    >
+                      {AUTONOMY_LABELS[workingDraft.autonomy]}
+                    </span>
+                  }
+                />
+              </>
+            )}
             <ViewRow
               label="Workspace"
               value={
@@ -267,58 +343,71 @@ export function AutomationProposalCard({
               <SelectMenu
                 value={workingDraft.timezone}
                 ariaLabel="Automation timezone"
+                placeholder={workingDraft.timezone}
                 searchable
                 width={340}
                 options={timeZoneOptions()}
                 onChange={updateTimezone}
               />
             </EditorRow>
-            <EditorRow label="Model">
-              <AutomationModelPicker
-                models={models}
-                modelId={workingDraft.modelId}
-                reasoningEffort={workingDraft.reasoningEffort}
-                onChange={(selection) => {
-                  updateDraft({
-                    modelId: selection.modelId,
-                    reasoningEffort: selection.reasoningEffort,
-                  });
+            {workingDraft.target.kind === 'new-session' && (
+              <DoneByRow
+                target={workingDraft.target}
+                onChange={(target) => {
+                  updateDraft({ target });
                 }}
               />
-            </EditorRow>
-            <EditorRow label="Autonomy">
-              <SelectMenu
-                value={workingDraft.autonomy}
-                ariaLabel="Automation autonomy"
-                onChange={(value) => {
-                  if (value === 'bypass' && workingDraft.autonomy !== 'bypass') {
-                    setConfirmBypassIntent({ kind: 'select' });
-                    return;
-                  }
-                  if (value !== 'bypass') setAcknowledgedBypassCallId(null);
-                  updateDraft({ autonomy: value });
-                }}
-                options={AUTOMATION_AUTONOMY_OPTIONS}
-              />
-              {confirmBypassIntent !== null && (
-                <BypassConfirmDialog
-                  scope="automation"
-                  onCancel={() => {
-                    setConfirmBypassIntent(null);
-                  }}
-                  onConfirm={() => {
-                    const intent = confirmBypassIntent;
-                    setConfirmBypassIntent(null);
-                    setAcknowledgedBypassCallId(call.id);
-                    if (intent.kind === 'submit') {
-                      void runConfirm(intent.proposalId);
-                    } else {
-                      updateDraft({ autonomy: 'bypass' });
-                    }
-                  }}
-                />
-              )}
-            </EditorRow>
+            )}
+            {!teammateId && (
+              <>
+                <EditorRow label="Model">
+                  <AutomationModelPicker
+                    models={models}
+                    modelId={workingDraft.modelId}
+                    reasoningEffort={workingDraft.reasoningEffort}
+                    onChange={(selection) => {
+                      updateDraft({
+                        modelId: selection.modelId,
+                        reasoningEffort: selection.reasoningEffort,
+                      });
+                    }}
+                  />
+                </EditorRow>
+                <EditorRow label="Autonomy">
+                  <SelectMenu
+                    value={workingDraft.autonomy}
+                    ariaLabel="Automation autonomy"
+                    onChange={(value) => {
+                      if (value === 'bypass' && workingDraft.autonomy !== 'bypass') {
+                        setConfirmBypassIntent({ kind: 'select' });
+                        return;
+                      }
+                      if (value !== 'bypass') setAcknowledgedBypassCallId(null);
+                      updateDraft({ autonomy: value });
+                    }}
+                    options={AUTOMATION_AUTONOMY_OPTIONS}
+                  />
+                  {confirmBypassIntent !== null && (
+                    <BypassConfirmDialog
+                      scope="automation"
+                      onCancel={() => {
+                        setConfirmBypassIntent(null);
+                      }}
+                      onConfirm={() => {
+                        const intent = confirmBypassIntent;
+                        setConfirmBypassIntent(null);
+                        setAcknowledgedBypassCallId(callId);
+                        if (intent.kind === 'submit') {
+                          void runConfirm(intent.proposalId);
+                        } else {
+                          updateDraft({ autonomy: 'bypass' });
+                        }
+                      }}
+                    />
+                  )}
+                </EditorRow>
+              </>
+            )}
             <EditorRow label="Workspace">
               <SelectMenu
                 value={workingDraft.workspaceCwd ?? ''}

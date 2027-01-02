@@ -1,14 +1,18 @@
+import { randomUUID } from 'node:crypto';
 import type { BotChildKind, BotDepth } from '@droidex/protocol';
+import { chatMessage } from '../sidebar/botMessage.js';
+import { teammateNamed } from '../teammates/TeammateStore.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotHomeHost } from './BotRuntime.js';
+import { activeChild, botName } from './botStore.js';
 import { branchOf } from './childBase.js';
 import { lastDelivery } from './childDeliveries.js';
 import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
 import { messageChild, type ChildMessageInput } from './childMessages.js';
 import { readChild } from './childStatus.js';
 import type { ChildToolContext } from './childTools.js';
-import { activeChild } from './botStore.js';
 import type { BotDecisions } from './decisions.js';
+import { workerAskId } from './workerAsks.js';
 
 // The agent that has a job runs helpers for it: agents on any harness, account
 // and model, each with a brief and a worktree of its own. They are children like
@@ -116,6 +120,43 @@ export function helperToolHandlers(context: HelperToolContext): Record<string, B
       const requireCurrent = currentOwner(requireRuntime);
       const { kind, depth } = input as { kind: BotChildKind; depth: BotDepth };
       return children.route({ commitmentId, kind, depth }, requireCurrent);
+    },
+    teammate_ask: async (input, requireRuntime) => {
+      const requireCurrent = currentOwner(requireRuntime);
+      const { teammate: name, text } = input as { teammate: string; text: string };
+      const target = teammateNamed(host.teammates.list(), name);
+      const askId = workerAskId(ownerChat, randomUUID());
+      const key = { actionId: askId, fingerprint: askId };
+      await service.reserveEffect(
+        key,
+        { chat: ownerChat, teammate: target.name, commitmentId },
+        () => {
+          requireCurrent();
+          context.requireDispatch();
+        },
+      );
+      const bot = service.peek(botName);
+      const prompt = chatMessage(
+        { name: `an agent of ${bot}'s`, chat: ownerChat },
+        text,
+        `It works in ${owner.workspace.cwd}. What you say last in this turn goes back to it by itself.`,
+      );
+      const at = Date.now();
+      try {
+        await host.teammates.ask(askId, target, prompt);
+      } catch (error) {
+        await service.recordEffect(key, 'queued', 'not-delivered').catch(() => undefined);
+        throw error;
+      }
+      await service.recordEvent(
+        { commitmentId, at, chat: ownerChat, kind: 'status', text: `Asked ${target.name}.` },
+        `An agent asked ${target.name}.`,
+      );
+      return {
+        teammate: target.name,
+        state: 'queued',
+        next: `${target.name} is on it. End your turn to wait for it: its answer wakes you.`,
+      };
     },
   };
 }

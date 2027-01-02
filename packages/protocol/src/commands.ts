@@ -3,6 +3,7 @@ import type { CanvasCommand } from './canvas.js';
 import type { ComputerUseCommand } from './computerUse.js';
 import type { SuggestionsCommand } from './suggestions.js';
 import type { ProjectCommand } from './projects.js';
+import type { TeammatesCommand } from './teammates.js';
 import type { AutomationBridgeCommand } from './automations.js';
 import type { BotCommand } from './bot.js';
 import type { LibraryAttachmentRef, LibraryCommand } from './library.js';
@@ -41,6 +42,7 @@ export type ClientCommand =
   | AutomationBridgeCommand
   | BotCommand
   | LibraryCommand
+  | TeammatesCommand
   | McpClientCommand
   | { type: 'connect'; apiKey?: string }
   | { type: 'runtime.status' }
@@ -76,6 +78,8 @@ export type ClientCommand =
       type: 'session.create';
       droidProfile?: DroidProfile;
       clientRef: string;
+      // Opens this teammate's own conversation, on its AI and at its level, without a folder.
+      teammateId?: string;
       // Establishes Design purpose; commit attachment before publication and the first turn.
       canvas?: { canvasId: string | null; name?: string; mutationId: string };
       cwd?: string;
@@ -134,7 +138,8 @@ export type ClientCommand =
   | { type: 'session.withdrawSteer'; appSessionId: string; steerId: string; requestId: string }
   | { type: 'session.repairApp'; appSessionId: string; error: string; source: string }
   | { type: 'session.resume'; appSessionId: string }
-  | { type: 'session.interrupt'; appSessionId: string }
+  /** `askedBy` is the chat, or `BOT_ASKER`, whose own question to this teammate is all that stops. */
+  | { type: 'session.interrupt'; appSessionId: string; askedBy?: string }
   | {
       type: 'voice.start';
       appSessionId: string;

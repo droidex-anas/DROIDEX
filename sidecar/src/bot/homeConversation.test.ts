@@ -76,9 +76,11 @@ async function talking(t: TestContext) {
 }
 
 function spoken(messages: readonly BotHomeMessage[]) {
-  return messages.map((message) =>
-    message.kind === 'divider' ? ['divider', message.segment] : [message.kind, message.text],
-  );
+  return messages.map((message) => {
+    if (message.kind === 'divider') return ['divider', message.segment];
+    if (message.kind === 'proposal') return ['proposal', message.teammate.name, message.step];
+    return [message.kind, message.text];
+  });
 }
 
 test('Home streams become whole messages in the conversation, which survives a restart', async (t) => {

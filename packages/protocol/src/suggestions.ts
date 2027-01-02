@@ -15,6 +15,8 @@ export interface SuggestionSettings {
   predictionModel: PredictionModel | null;
   /** Learns the user's habits from what they typed, and sends them along with each guess. */
   learnHabits: boolean;
+  /** Lets Bot offer a teammate when the same kind of work keeps coming back in recent chats. */
+  suggestTeammates: boolean;
   /** Shows work left open in a workspace's chats on its new chat screen. */
   tasks: boolean;
   taskSearch: TaskSearchPeriod;
@@ -132,6 +134,7 @@ export type SuggestionsCommand =
           SuggestionSettings,
           | 'predictions'
           | 'botPredictions'
+          | 'suggestTeammates'
           | 'predictionModel'
           | 'learnHabits'
           | 'tasks'

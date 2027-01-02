@@ -1,4 +1,3 @@
-import { hasModelSelection, MODEL_SELECTION_REQUIRED } from './automationInput.js';
 import { nextAutomationRun, retireWhenUnschedulable } from './schedule.js';
 import type { Automation, NormalizedAutomationInput } from '@droidex/protocol';
 import type { AutomationStore } from './types.js';
@@ -20,6 +19,8 @@ export interface AutomationSchedulerOptions {
   store: () => AutomationStore;
   now: () => number;
   isClosed: () => boolean;
+  /** Why an automation's runs cannot start, or null. */
+  setupIssue: (automation: Automation) => string | null;
   runs: ScheduledRunQueue;
   /** Queues due runs and persists them on the manager's single writer. */
   flushDue: () => Promise<void>;
@@ -56,8 +57,9 @@ export class AutomationScheduler {
     let changed = false;
     for (const automation of this.options.store().automations) {
       if (!automation.enabled) continue;
-      if (automation.target.kind === 'new-session' && !hasModelSelection(automation)) {
-        disableForMissingSelection(automation, now);
+      const issue = this.options.setupIssue(automation);
+      if (issue) {
+        turnOffForSetup(automation, issue, now);
         changed = true;
         continue;
       }
@@ -152,13 +154,13 @@ export class AutomationScheduler {
 }
 
 /**
- * An automation cannot run without a model, and DROIDEX will not pick one for
- * the user, so it stops being scheduled and says why.
+ * An automation cannot run without a model or once its teammate is gone, and
+ * DROIDEX will not pick one for the user, so it stops being scheduled and says why.
  */
-export function disableForMissingSelection(automation: Automation, now: number): void {
+function turnOffForSetup(automation: Automation, issue: string, now: number): void {
   automation.enabled = false;
   automation.nextRunAt = null;
-  automation.lastRunError = MODEL_SELECTION_REQUIRED;
+  automation.lastRunError = issue;
   automation.updatedAt = now;
 }
 

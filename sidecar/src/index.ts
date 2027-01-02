@@ -40,6 +40,7 @@ import { assertAutomationSelectionSupported } from './modelCatalog.js';
 import { UsageSessionQueue } from './usage/usageSessionQueue.js';
 import { requestFactoryApiKey } from './factoryApiKeyHandoff.js';
 import { errMsg } from './errors.js';
+import { NewPullRequests } from './teammates/NewPullRequests.js';
 import { LibraryService } from './library/LibraryService.js';
 import { windowEvent } from './ownedSession.js';
 import { captureRecentHistory } from './library/libraryHistory.js';
@@ -273,10 +274,13 @@ const prWatch = new PrWatchService(new PrWatchStore(droidexUserDataDir()), {
 const followOpened = openedPullRequests((appSessionId, prUrl) => {
   // A Project shows its workers' PRs itself, and Bot follows its writers'.
   if (manager.isBotSession(appSessionId)) return;
-  prWatch.opened(appSessionId, prUrl).catch((error: unknown) => {
+  const followed = prWatch.opened(appSessionId, prUrl).catch((error: unknown) => {
     console.error(`Could not follow the PR a chat opened: ${errMsg(error)}`);
+    return undefined;
   });
+  newPullRequests.opened(appSessionId, followed);
 });
+const newPullRequests = new NewPullRequests(() => manager);
 const secretsChannel = createSecretsChannel();
 const agentDesktop = process.env.DROIDEX_AGENT_DESKTOP;
 const cursors = import.meta.url.endsWith('.ts')
@@ -288,8 +292,11 @@ manager = new SessionManager(
     manager.chatLaunches.observe(event);
     openBot?.runtime.observe(event);
     if (event.type === 'event.appended') followOpened(event.event);
-    if (event.type === 'session.updated' && !event.session.streaming)
+    if (event.type === 'session.closed') newPullRequests.closed(event.appSessionId);
+    if (event.type === 'session.updated' && !event.session.streaming) {
       prWatch.available(event.session.appSessionId);
+      void newPullRequests.turnEnded(event.session);
+    }
     whenProjectsOpen((runtime) => {
       runtime.observe(event);
     });
@@ -312,6 +319,9 @@ manager = new SessionManager(
     importProjectImage: projectImages.importImage,
     requestBrowser: createDesktopBrowserChannel(),
     requestSimulator: process.connected ? createDesktopSimulatorChannel() : undefined,
+    tellSimulators: (news) => {
+      if (process.connected) process.send?.(news);
+    },
     secretsChannel,
     agentDesktop: agentDesktop
       ? {
@@ -603,7 +613,11 @@ function loadAutomationManager(): Promise<AutomationManager> {
           emit: (event) => {
             server.broadcast(event);
           },
-          launchSession: (command) => manager.startChat(command),
+          teammates: manager.teammates,
+          launchSession: (command, teammateId) =>
+            teammateId
+              ? manager.teammateChats.startRoutine(command, teammateId)
+              : manager.startChat(command),
           deliverMessage: (id, prompt, isCurrent) =>
             manager.lifecycle.deliverScheduled(id, prompt, isCurrent),
           closeSession: (appSessionId) => manager.handle({ type: 'session.close', appSessionId }),
@@ -636,6 +650,9 @@ configureAutomationLookup({
   isRunSession: async (appSessionId) =>
     (await loadedAutomations())?.isRunSession(appSessionId) ?? false,
   all: async () => (await (await loadedAutomations())?.snapshot())?.automations ?? [],
+  removeTeammate: async (teammateId) => {
+    await (await loadedAutomations())?.removeForTeammate(teammateId);
+  },
 });
 if (existsSync(join(droidexUserDataDir(), 'automations.json'))) {
   void loadAutomationManager().catch(() => undefined);

@@ -1,3 +1,4 @@
+import { automationTeammateId } from '@droidex/protocol';
 import { automationFilesSchema, automationTargetSchema } from '@droidex/protocol/wire';
 import { clip } from '../clipText.js';
 import { randomUUID } from 'node:crypto';
@@ -11,8 +12,10 @@ import type {
   NormalizedAutomationInput,
 } from '@droidex/protocol';
 
-export const MODEL_SELECTION_REQUIRED =
+const MODEL_SELECTION_REQUIRED =
   'Choose a model and reasoning level from the DROIDEX model selector before running this automation.';
+
+const TEAMMATE_REMOVED = 'Its teammate was removed. Choose who does it, then turn it on.';
 
 const DEFAULT_AUTONOMY: AutomationAutonomy = 'low';
 export const PAUSED_AFTER_FAILURES =
@@ -52,6 +55,8 @@ export function normalizeAutomationInput(input: AutomationInput): NormalizedAuto
   if (!isAutonomy(autonomy)) {
     throw new Error('Choose an autonomy level supported by DROIDEX.');
   }
+  // A teammate brings its own model and level, so none is kept that says otherwise.
+  const byTeammate = automationTeammateId(target) !== undefined;
   return {
     title,
     prompt,
@@ -62,9 +67,9 @@ export function normalizeAutomationInput(input: AutomationInput): NormalizedAuto
     enabled: input.enabled !== false,
     schedule: input.schedule,
     timezone,
-    modelId: trimmedOrNull(input.modelId),
-    reasoningEffort,
-    autonomy,
+    modelId: byTeammate ? null : trimmedOrNull(input.modelId),
+    reasoningEffort: byTeammate ? null : reasoningEffort,
+    autonomy: byTeammate ? DEFAULT_AUTONOMY : autonomy,
   };
 }
 
@@ -115,6 +120,17 @@ export function hasModelSelection(value: ModelSelection): value is {
   return Boolean(value.modelId && value.reasoningEffort);
 }
 
+/** What decides whether an automation's runs can start. */
+export type RunSetup = Pick<NormalizedAutomationInput, 'target' | 'modelId' | 'reasoningEffort'>;
+
+/** Why runs of this automation cannot start, or null. */
+export function setupIssue(value: RunSetup, hasTeammate: (id: string) => boolean): string | null {
+  if (value.target.kind === 'existing-session') return null;
+  const { teammateId } = value.target;
+  if (teammateId) return hasTeammate(teammateId) ? null : TEAMMATE_REMOVED;
+  return hasModelSelection(value) ? null : MODEL_SELECTION_REQUIRED;
+}
+
 /** A message into an existing chat reads as the user's own and runs at that chat's level. */
 export function assertBotMayRun({
   autonomy,
@@ -134,7 +150,7 @@ export function assertModelSelection(value: ModelSelection): asserts value is {
 }
 
 export function missingProposalFields(value: ModelSelection): AutomationProposalMissingField[] {
-  if (value.target?.kind === 'existing-session') return [];
+  if (value.target?.kind === 'existing-session' || value.target?.teammateId) return [];
   const missing: AutomationProposalMissingField[] = [];
   if (!value.modelId) missing.push('modelId');
   if (!value.reasoningEffort) missing.push('reasoningEffort');

@@ -109,6 +109,8 @@ export interface MemoryEntry {
   /** Set when an agent retired the entry: who, and the reason it gave. */
   retiredBy?: string;
   retiredReason?: string;
+  /** The one teammate that remembers it. Without it, every chat does. */
+  teammateId?: string;
   readCount: number;
   lastReadAt?: number;
   createdAt: number;

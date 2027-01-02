@@ -22,6 +22,7 @@ import { dropGoneRequests } from './decisions.js';
 import { captureArtifactOrigin } from './evidence.js';
 import { readOutput, readVersion, type OutputInput } from './outputs.js';
 import type { PrReplyInput } from './prReply.js';
+import { teammateAtWork } from './workerAsks.js';
 import { showEvent } from './timeline.js';
 import type { BotWatches } from './watches.js';
 import { readWorkspaceFile, reservedWorktree, type WorkspaceFile } from './workspaceFiles.js';
@@ -206,10 +207,17 @@ function requireHelpersDone(bot: Readonly<BotRecord>, chat: string): void {
     );
   if (!hearsFromHelper(bot, chat)) return;
   const helper = helperAtWork(bot, chat);
+  if (helper)
+    throw new Error(
+      `Your helper ${helper.appSessionId} (${helper.title}) is still at work. End your turn to wait for it, since its report wakes you, or stop it with chat_stop.`,
+    );
+  const teammate = teammateAtWork(bot, chat);
+  if (teammate)
+    throw new Error(
+      `Teammate ${teammate} is still answering. End your turn to wait for it, since its answer wakes you.`,
+    );
   throw new Error(
-    helper
-      ? `Your helper ${helper.appSessionId} (${helper.title}) is still at work. End your turn to wait for it, since its report wakes you, or stop it with chat_stop.`
-      : 'News from a helper of yours is on its way to you. End your turn: it wakes you.',
+    'News from a helper or teammate is on its way to you. End your turn: it wakes you.',
   );
 }
 

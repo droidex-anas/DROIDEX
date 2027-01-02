@@ -74,6 +74,8 @@ export function sessionOptions(
       ...(skillsOff.length
         ? { skillOverrides: Object.fromEntries(skillsOff.map((name) => [name, 'off' as const])) }
         : {}),
+      // What Bot commits and opens names no agent, and it loads no settings file that could say so.
+      ...(botToolRole(input.botTools) && { attribution: { commit: '', pr: '' } }),
     },
     ...(input.resumeId && !input.resumeUnsaved
       ? { resume: input.resumeId }
@@ -82,6 +84,8 @@ export function sessionOptions(
       type: 'preset',
       preset: 'claude_code',
       ...(guidance ? { append: guidance } : {}),
+      // Claude Code otherwise resumes with the text the conversation began with.
+      ...(input.editableGuidance ? { snapshot: false } : {}),
     },
     ...roleScope(input),
     includePartialMessages: true,

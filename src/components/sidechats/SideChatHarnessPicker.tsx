@@ -93,9 +93,8 @@ export function SideChatHarnessPicker({
             onSelectModel={(id) => {
               onChange({ provider, modelId: id });
             }}
-            onSelectReasoning={(effort) => {
-              if (!model) return;
-              onChange({ provider, modelId: model.id, reasoningEffort: effort });
+            onSelectReasoning={(effort, id) => {
+              onChange({ provider, modelId: id, reasoningEffort: effort });
             }}
           />
         </div>

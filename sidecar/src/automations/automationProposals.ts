@@ -2,18 +2,13 @@ import type { AutomationAttachments } from './automationAttachments.js';
 import { randomUUID } from 'node:crypto';
 import {
   assertEnabledScheduleHasNextRun,
-  assertModelSelection,
   createAutomationRecord,
   missingProposalFields,
   normalizeAutomationInput,
+  type RunSetup,
 } from './automationInput.js';
-import type { AutomationSessionContext } from './sessionContexts.js';
-import type {
-  Automation,
-  AutomationInput,
-  AutomationProposal,
-  AutomationReasoningEffort,
-} from '@droidex/protocol';
+import { targetFromChat, type AutomationSessionContext } from './sessionContexts.js';
+import type { Automation, AutomationInput, AutomationProposal } from '@droidex/protocol';
 import type { AutomationStore } from './types.js';
 
 /**
@@ -35,8 +30,8 @@ export interface AutomationProposalsOptions {
   commit: <T>(apply: () => T | Promise<T>) => Promise<T>;
   /** Settings a proposal inherits from the chat that asked for it. */
   sessionContext: (appSessionId: string) => Promise<AutomationSessionContext | null>;
-  /** Rejects a model and reasoning pair DROIDEX cannot run. */
-  validateSelection: (modelId: string, reasoningEffort: AutomationReasoningEffort) => Promise<void>;
+  /** Rejects a definition whose runs could not start. */
+  assertCanRun: (automation: RunSetup) => Promise<void>;
   automations: AutomationsCollection;
   attachments: AutomationAttachments;
 }
@@ -56,6 +51,7 @@ export class AutomationProposals {
     const context = await this.options.sessionContext(sourceAppSessionId);
     const draft = normalizeAutomationInput({
       ...input,
+      target: targetFromChat(input.target, context),
       workspaceCwd: input.workspaceCwd === undefined ? (context?.cwd ?? null) : input.workspaceCwd,
       executionMode: input.executionMode ?? 'local',
       timezone: input.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -123,10 +119,7 @@ export class AutomationProposals {
         return structuredClone(this.requireAutomation(proposal.automationId));
       }
       const draft = normalizeAutomationInput(input ?? proposal.draft);
-      if (draft.target.kind === 'new-session') {
-        assertModelSelection(draft);
-        await this.options.validateSelection(draft.modelId, draft.reasoningEffort);
-      }
+      await this.options.assertCanRun(draft);
       draft.files = await this.options.attachments.snapshot(draft.files);
       const now = this.options.now();
       const automation = createAutomationRecord(draft, now);

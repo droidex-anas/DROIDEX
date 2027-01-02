@@ -241,7 +241,7 @@ test('a known tool runs through approval; unknown tools, other threads, and deni
   assert.equal(state.calls(), 1);
   assert.equal(state.approvals[0].signature, 'mcp::droidex-sessions::session_send::chat-two');
   assert.deepEqual(state.approvals[0].mcpTools, [
-    { serverName: 'droidex-sessions', toolName: 'session_send' },
+    { serverName: 'droidex-sessions', toolName: 'session_send', input: { sessionId: 'chat-two' } },
   ]);
 
   state.deny();
