@@ -110,8 +110,9 @@ async function serve(link?: string, wantsService = false): Promise<void> {
     });
     stop(NEEDS_USER);
   };
+  // npx passes Ctrl+C on, so it comes twice, and the second must not cut the first short.
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
-    process.once(signal, () => {
+    process.on(signal, () => {
       stop(0);
     });
   const { parent } = pcs.list;
