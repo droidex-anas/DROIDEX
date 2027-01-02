@@ -10,6 +10,7 @@ import { pickDirectory } from '../../lib/desktop';
 import { worktreeName } from '../../lib/git';
 import { toast } from '../../lib/toast';
 import { resolveMainCheckout, type ChatExecutionMode } from '../../lib/chatWorkspace';
+import { defaultExecutionModeForCwd } from '../../lib/worktreeStartPreference';
 import { workspaceName } from '../../lib/workspaces';
 import { named } from '../../lib/lazyNamed';
 
@@ -90,10 +91,15 @@ export function StartInBar() {
     setBranchOpen(false);
   };
 
+  const defaultModeForPath = (path: string): ChatExecutionMode => {
+    if (path === repoRoot) return draft.executionMode;
+    return draft.canvas ? 'local' : defaultExecutionModeForCwd(path);
+  };
+
   const startIn = (
     path: string,
     branch?: string,
-    executionMode: ChatExecutionMode = 'worktree',
+    executionMode: ChatExecutionMode = defaultModeForPath(path),
   ) => {
     dispatch({
       type: 'SET_DRAFT_WORKSPACE',

@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import type { ArtifactRecord } from '@droidex/protocol';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { resolveNewChatCwd, type WorkspaceScope } from '../../lib/workspaces';
+import { defaultExecutionModeForCwd } from '../../lib/worktreeStartPreference';
 import { stageLibraryArtifactForNextDraft } from './stagedLibraryArtifacts';
 import { useProjects } from '../projects/client';
 import { LibraryView } from './LibraryView';
@@ -30,7 +31,7 @@ export function LibraryRoute({ workspaceScopes }: { workspaceScopes: readonly Wo
       dispatch({
         type: 'START_CHAT',
         cwd: newChatCwd,
-        executionMode: newChatCwd ? 'worktree' : 'local',
+        executionMode: defaultExecutionModeForCwd(newChatCwd),
       });
     },
     [dispatch, newChatCwd],
