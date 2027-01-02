@@ -22,7 +22,7 @@ const folder = join(
 /** The user does not want it to start with this PC. */
 const declined = join(folder, 'no-autostart');
 const MAKE_LINK = 'On your computer, add a PC in DROIDEX as a worker and use the link it shows.';
-const HELP = `Lets your computers use this PC through DROIDEX.
+const HELP = `Lets your computers use this PC through DROIDEX. Say npx droidex and one of these:
 
   serve <link>   link this PC with your computer and stay ready
   serve          go on with the computers it is linked with
@@ -56,7 +56,7 @@ async function lockFolder(waitMs = 0): Promise<() => void> {
     );
   } catch {
     const how = workerService?.isOn()
-      ? 'It starts with this PC. To stop that: autostart off'
+      ? 'It starts with this PC. To stop that: npx droidex autostart off'
       : 'Stop it there with Ctrl+C first.';
     throw new Stop(`DROIDEX already runs on this PC. ${how}`);
   }
@@ -90,7 +90,7 @@ async function serve(link?: string, wantsService = false): Promise<void> {
   ).catch((error: unknown) => {
     if (!isDamagedList(error)) throw error;
     throw new Stop(
-      `The list of your computers is damaged. Run leave, then link again. ${MAKE_LINK}`,
+      `The list of your computers is damaged. Run npx droidex leave, then link again. ${MAKE_LINK}`,
     );
   });
   const close = () => {
@@ -148,17 +148,19 @@ async function serve(link?: string, wantsService = false): Promise<void> {
   } catch (error) {
     await workerService.remove();
     throw new Stop(
-      `This PC can’t start it by itself. Run serve and keep it open. ${errMsg(error)}`,
+      `This PC can’t start it by itself. Run npx droidex serve and keep it open. ${errMsg(error)}`,
     );
   }
-  say('It runs in the background now and starts with this PC. To stop that: autostart off');
+  say(
+    'It runs in the background now and starts with this PC. To stop that: npx droidex autostart off',
+  );
   process.exit();
 }
 
 /** Asks once, and remembers a no. */
 async function askToStartWithPc(): Promise<boolean> {
   if (existsSync(declined)) return false;
-  const later = 'To start it with this PC: autostart on';
+  const later = 'To start it with this PC: npx droidex autostart on';
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     say(later);
     return false;
@@ -189,11 +191,11 @@ async function setAutostart(value: string | undefined): Promise<void> {
     await rm(declined, { force: true });
     return serve(undefined, true);
   }
-  if (value !== 'off') throw new Stop('Say autostart on or autostart off.');
+  if (value !== 'off') throw new Stop('Say npx droidex autostart on, or off.');
   await workerService.remove();
   await mkdir(folder, { recursive: true, mode: 0o700 });
   await writeFile(declined, '');
-  say('It no longer starts with this PC. To run it: serve');
+  say('It no longer starts with this PC. To run it: npx droidex serve');
 }
 
 async function leave(): Promise<void> {
