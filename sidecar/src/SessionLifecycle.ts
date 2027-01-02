@@ -423,6 +423,7 @@ export class SessionLifecycle {
   >();
   private readonly resumeOperations = new Map<string, Promise<LiveSession | undefined>>();
   private readonly pendingOpenOperations = new Map<Promise<unknown>, { cwd: string | undefined }>();
+  private readonly resumeErrors = new Map<string, string>();
   // Native forks inherit their source cwd and bypass session create/resume,
   // so they register here for the same reservation overlap and admission
   // fencing instead of spawning underneath a committed removal.
@@ -1086,6 +1087,8 @@ export class SessionLifecycle {
     automatic = false,
     isCurrent?: () => boolean,
   ): Promise<LiveSession | undefined> {
+    // Cleared here because a refusal below must not report an earlier attempt's error.
+    this.resumeErrors.delete(this.chatKey(requestedAppSessionId));
     const cwd = this.dependencies.registry.getCanonicalSummary(requestedAppSessionId)?.cwd;
     if (!this.admitWorktreeOpen(cwd)) {
       if (!automatic)
@@ -1433,13 +1436,15 @@ export class SessionLifecycle {
         pendingLiveSession,
         workerPorts,
       );
-      if (!isOpenAdmissionClosed(error))
+      if (!isOpenAdmissionClosed(error)) {
+        this.resumeErrors.set(appSessionId, errMsg(error));
         d.emitError({
           code: 'session.resume_failed',
           appSessionId,
           providerSessionId,
           message: errMsg(error),
         });
+      }
       return undefined;
     }
   }
@@ -1528,6 +1533,7 @@ export class SessionLifecycle {
           canResume: () => !automatic || this.canStartAutomaticRuntime(appSessionId),
           makeRoom: (id) => this.dependencies.releaseRuntimeForCapacity(id),
           resume: (id) => this.resume(id, automatic),
+          resumeError: (id) => this.resumeErrors.get(id),
           release: (id) => this.close(id, 'preserve-pending'),
           prepare,
           stopCount: (id) => this.stopCount(id),
@@ -2111,6 +2117,7 @@ export class SessionLifecycle {
     // A resume in flight is filed under the chat's own id.
     const appSessionId = this.chatKey(requestedId);
     this.closedAt.set(appSessionId, ++this.closeGeneration);
+    this.resumeErrors.delete(appSessionId);
     // Closing a chat for good takes back whatever was about to be sent to it,
     // and stops its exports to project, whether or not a runtime is live.
     if (mode === 'discard-pending') {
