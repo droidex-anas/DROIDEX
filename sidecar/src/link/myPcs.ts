@@ -35,11 +35,16 @@ const refusal = (reason: string, notListed = false): wire.LinkRefused => ({
   ...(notListed ? { notListed: true } : {}),
 });
 
+interface LetIn {
+  id: string;
+  /** Settles once it is on the saved list. */
+  saved: Promise<void>;
+}
 /** A PC that the user has said yes to. */
 interface Invited {
   name: string;
   kind: wire.PcKind;
-  onAdded: (id: string) => void;
+  onLetIn: (pc: LetIn) => void;
 }
 interface ShowCodeOptions {
   kind: wire.PcKind;
@@ -155,7 +160,7 @@ export class MyPcs {
       kind,
       signal: AbortSignal.any([showing.signal, this.stopping.signal]),
       onShow: show,
-      join: (invitation) => whileJoining(() => this.join(invitation)),
+      join: (invitation) => whileJoining(() => this.join(invitation, kind)),
     }).finally(() => {
       show(null);
     });
@@ -187,16 +192,20 @@ export class MyPcs {
     const { found } = this;
     if (!found) throw new Error('Type the code of the new PC first.');
     this.found = undefined;
+    // So `dropFound` and the next `find` leave this one alone.
+    this.finding = new AbortController();
     const { name, kind, pipe } = found;
     const secret = randomNonce();
     const deadline = setTimeout(pipe.close.bind(pipe), ADD_MS);
     try {
       await this.goOnline();
-      const added = new Promise<string>((resolve) => {
-        this.invited.set(secret, { name, kind, onAdded: resolve });
+      const letIn = new Promise<LetIn>((resolve) => {
+        this.invited.set(secret, { name, kind, onLetIn: resolve });
       });
       pipe.send({ id: this.store.identity.id, secret } satisfies wire.Invitation);
-      const id = await Promise.race([added, this.readRefusal(found)]);
+      // Once it is let in, this line may drop.
+      const { id, saved } = await Promise.race([letIn, this.readRefusal(found)]);
+      await saved;
       const untold = await this.tellOwn(id);
       return { id, name: this.list.get(id)?.name ?? name, kind, untold };
     } finally {
@@ -225,11 +234,11 @@ export class MyPcs {
     const { parent } = this.list;
     if (parent)
       throw new Error(
-        `${this.name} is already linked to ${parent.name}. Remove it or leave first.`,
+        `${this.name} is already linked to ${parent.name}. Remove ${parent.name} first.`,
       );
   }
   /** What it throws is read on the computer that adds this PC. */
-  private async join({ id, secret }: wire.Invitation): Promise<OtherPc> {
+  private async join({ id, secret }: wire.Invitation, shownAs: wire.PcKind): Promise<OtherPc> {
     if (id === this.store.identity.id)
       throw new Error('This PC shows that code itself. Type it on the other one.');
     this.checkMayJoin();
@@ -242,11 +251,14 @@ export class MyPcs {
     );
     const { name, kind, startId } = welcome;
     try {
+      if (kind !== shownAs) throw new Error(`${this.name} is already linked as a ${kind}.`);
       await this.list.joinAs(kind, { key, name });
     } catch (error) {
       pipe.close();
       throw error;
     }
+    // Another code may be shown since the user said yes.
+    this.hideCode();
     this.openLink(id, startId, pipe);
     if (this.kind === 'computer') void this.tellOwn(id);
     return { name, kind };
@@ -357,23 +369,25 @@ export class MyPcs {
   /** Lets a PC in that the user has just said yes to, or that is on the list already. */
   private async admitJoin(id: string, secret: string, key: wire.PcKey): Promise<void> {
     const invited = this.invited.get(secret);
-    this.invited.delete(secret);
     if (this.list.isParent(id))
       throw new Refused('This computer is already the parent of this PC.');
-    if (this.list.isChild(id)) {
-      const existing = this.list.get(id);
-      if (invited && existing && invited.kind !== existing.kind)
-        throw new Refused(
-          `${existing.name} is already linked as a ${existing.kind}. Remove it on ${this.name} first, then add it again.`,
-        );
-    } else {
-      if (!invited) throw new Refused('This code was already used. Type a new one.');
-      const { name, kind } = invited;
-      await this.list.add({ key, name, kind }).catch((error: unknown) => {
-        throw new Refused(errMsg(error));
-      });
+    const existing = this.list.isChild(id) ? this.list.get(id) : undefined;
+    if (!invited) {
+      if (existing) return;
+      throw new Refused('This code was already used. Type a new one.');
     }
-    invited?.onAdded(id);
+    const { name, kind, onLetIn } = invited;
+    if (existing && existing.kind !== kind)
+      throw new Refused(
+        `${existing.name} is already linked as a ${existing.kind}. Remove it on ${this.name} first, then add it again.`,
+      );
+    // Not before this, since a PC whose line drops before it hears a no asks again.
+    this.invited.delete(secret);
+    const saved = this.list.add({ key, name, kind }).catch((error: unknown) => {
+      throw new Refused(errMsg(error));
+    });
+    onLetIn({ id, saved });
+    await saved;
   }
   private linkTo(pcId: string, ask = true): Promise<PcLink> {
     const open = this.linksFor(pcId).at(-1);

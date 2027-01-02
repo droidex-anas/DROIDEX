@@ -173,14 +173,16 @@ interface Opts<Proven> {
   relayUrl: string;
   address: string;
   identity: remote.Identity;
-  mustBeFree?: boolean;
   signal: AbortSignal;
   /** Cuts the line of a caller when it throws. */
   prove: (pipe: PcLink) => Promise<Proven>;
   /** `letThrough` lifts the limits that the relay has for strangers. */
   admit: (proven: Proven, pipe: PcLink, letThrough: () => void) => Promise<void>;
   onConnected?: () => void;
+  /** Only after it was connected. */
   onDisconnected?: () => void;
+  /** Called when someone is there already, and it stops instead of taking their place. */
+  onTaken?: () => void;
 }
 /** One address at the relay, and the lines of those who call there. */
 export class IncomingLinks<Proven> {
@@ -190,8 +192,8 @@ export class IncomingLinks<Proven> {
   readonly relay: RelayConnection;
   private connected = false;
   constructor(private readonly opts: Opts<Proven>) {
-    const { relayUrl: origin, address: handle, identity, mustBeFree } = opts;
-    this.relay = new RelayConnection(() => ({ origin, handle, identity, mustBeFree }), this);
+    const { relayUrl: origin, address: handle, identity, onTaken } = opts;
+    this.relay = new RelayConnection(() => ({ origin, handle, identity, onTaken }), this);
   }
   async goOnline(): Promise<void> {
     const checkRunning = () => {
@@ -248,7 +250,7 @@ export class IncomingLinks<Proven> {
   }
   disconnected(): void {
     for (const peerId of [...this.callers.keys()]) this.close(peerId);
-    this.opts.onDisconnected?.();
+    if (this.connected) this.opts.onDisconnected?.();
   }
   private cut(peerId: string): void {
     if (!this.callers.has(peerId)) return;
