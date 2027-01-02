@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { z } from 'zod';
 import {
   firstNonEmpty,
   normalizeAutonomy,
@@ -14,6 +15,7 @@ import { reasoningValue } from './modelCatalog.js';
 import {
   DROID_PROFILES,
   PROJECT_TOOL_SETS,
+  PROVIDER_KINDS,
   SESSION_PURPOSES,
   botSessionMetadataValid,
   isBotStarter,
@@ -80,7 +82,7 @@ export {
 const SUMMARY_ROWS_SQL = `
   SELECT app_sessions.*, p.value_json AS droid_profile_json, t.value_json AS project_tools_json,
          COALESCE(s.value_json, o.value_json) AS started_by, w.value_json AS report_wakes, b.value_json AS bot_tools,
-         u.value_json AS ultracode, tm.value_json AS teammate_json
+         u.value_json AS ultracode, tm.value_json AS teammate_json, h.value_json AS harness_json
   FROM app_sessions
   LEFT JOIN settings p ON p.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings t ON t.scope = ? || app_sessions.app_session_id
@@ -90,6 +92,7 @@ const SUMMARY_ROWS_SQL = `
   LEFT JOIN settings b ON b.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings u ON u.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings tm ON tm.scope = ? || app_sessions.app_session_id
+  LEFT JOIN settings h ON h.scope = ? || app_sessions.app_session_id
 `;
 const SESSION_SETTING_SCOPES = Object.values(SESSION_SETTINGS);
 
@@ -450,6 +453,7 @@ function summaryPatchesFromRows(
       ...storedReportWakes(row.report_wakes),
       ...(row.ultracode === null ? {} : { ultracode: row.ultracode === 'true' }),
       ...storedTeammate(row.teammate_json),
+      ...storedHarness(row.harness_json),
       compactedFromProviderSessionIds: decodeProviderSessionIdList(
         row.compacted_from_provider_session_ids,
         historySchemaRecovery(),
@@ -486,6 +490,27 @@ function storedTeammate(value: unknown): Pick<SessionSummary, 'teammate'> {
     return { teammate: sessionTeammateSchema.parse(JSON.parse(value)) };
   } catch {
     // The chat stays, as an ordinary one.
+    return {};
+  }
+}
+
+const harnessSessionSchema = z.object({
+  provider: z.enum(PROVIDER_KINDS),
+  providerSessionId: z.string().optional(),
+  resumeId: z.string().optional(),
+  canvasTools: z.enum(['v2', 'none']).optional(),
+});
+const storedHarnessSchema = harnessSessionSchema
+  .omit({ providerSessionId: true })
+  .extend({ left: z.array(harnessSessionSchema) });
+
+function storedHarness(value: unknown): Partial<SessionSummary> {
+  if (typeof value !== 'string') return {};
+  try {
+    const { left, ...harness } = storedHarnessSchema.parse(JSON.parse(value));
+    return { ...harness, leftHarnesses: left };
+  } catch {
+    // Only a newer DROIDEX knows that harness. The chat opens on the one it began on.
     return {};
   }
 }
@@ -579,6 +604,17 @@ function hiddenProviderSessionIdsFromRows(rows: Record<string, unknown>[]): Set<
   return hidden;
 }
 
+const HARNESS_FIELDS = [
+  'resumeId',
+  'canvasTools',
+  'modelId',
+  'reasoningEffort',
+  'ultracode',
+  'fastMode',
+  'contextWindowTokens',
+  'compactionModel',
+] as const;
+
 export function applyCachedSummary(
   summary: SessionSummary,
   cached: Map<string, Partial<SessionSummary>>,
@@ -599,6 +635,10 @@ export function applyCachedSummary(
     role: defined.role ?? summary.role,
   };
   if ('droidProfile' in patch && patch.droidProfile === undefined) delete merged.droidProfile;
+  // The transcript's own start speaks of the harness the chat began on.
+  if (patch.leftHarnesses)
+    for (const field of HARNESS_FIELDS)
+      if (patch[field] === undefined) Reflect.deleteProperty(merged, field);
   return withoutUltraLevel(merged);
 }
 

@@ -1,10 +1,7 @@
 import type { InstallChannel } from './environment.js';
 import type { Autonomy, ReasoningEffort } from './sessions.js';
 
-/**
- * Every harness, in the order the pickers list them. A session is bound to one
- * when it is created and never changes afterwards.
- */
+/** Every harness, in the order the pickers list them. A session runs on one at a time. */
 export const PROVIDER_KINDS = [
   'droid',
   'claude',

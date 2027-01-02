@@ -139,6 +139,12 @@ export type ModelSwitch = z.infer<typeof modelSwitchSchema>;
 // How many reports may wake a starter before the next one waits for the user.
 export const REPORT_WAKE_LIMIT = 30;
 
+/** What a harness needs to go on with its own session of a chat. */
+export type HarnessSession = Pick<
+  SessionSummary,
+  'provider' | 'providerSessionId' | 'resumeId' | 'canvasTools'
+>;
+
 export interface SessionSummary {
   teammate?: SessionTeammate;
   startedBy?: // coPiloted: the user has written in the chat too; its reports say so.
@@ -167,8 +173,12 @@ export interface SessionSummary {
   compactedFromProviderSessionIds?: string[];
   // Fixed when the session is copied from another; absent for an original.
   lineage?: SessionLineage;
-  // Agent runtime this session is bound to, fixed at creation.
+  // The agent runtime this session is bound to.
   provider: ProviderKind;
+  // The other harnesses this chat ran on, each once. Present, even if empty, from
+  // the first change on: the chat's transcript then no longer begins with the
+  // harness it is on, so its stored row says which that is.
+  leftHarnesses?: HarnessSession[];
   // Provider-owned handle for resuming this conversation, when the provider
   // does not let us pin its session id (Codex threads). Absent for Droid.
   resumeId?: string;
