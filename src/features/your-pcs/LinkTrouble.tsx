@@ -45,7 +45,7 @@ export function RemovedElsewhere() {
   return (
     <TroubleRow
       label={`Another computer removed ${thisComputer()}`}
-      description="They no longer see each other. To link them again, make a new link there and choose Paste a link here."
+      description="They no longer see each other. To link them again, choose Connect this PC."
     />
   );
 }

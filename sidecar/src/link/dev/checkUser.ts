@@ -88,8 +88,8 @@ export class UserCheck {
     return last;
   }
 
-  /** While linux has used a link and waits. */
-  async beforeAllow(): Promise<void> {
+  /** While linux joins a computer that has not answered yet. */
+  async whileJoining(): Promise<void> {
     const mac = await this.report('mac');
     const linux = await this.report('linux');
     this.steps.report('mac counts on its own', mac?.linkedPcs === 1, JSON.stringify(mac));

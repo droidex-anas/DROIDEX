@@ -1,15 +1,10 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Laptop, Phone, Tablet, type IconComponent } from '@droidex/icons';
-import type { YourPcs } from '@droidex/protocol/wire';
 import type { RemoteState } from '../../packages/remote/src/desktop';
 import { useRemoteAccess } from '../features/remote/useRemoteAccess';
-import type { WaitingPc } from '../features/your-pcs/yourPcs';
-import { desktopApi } from '../lib/desktop';
-import { named } from '../lib/lazyNamed';
 import {
   dismissRemoteApproval,
   remoteApprovalView,
-  usePcApprovalsHeld,
   useRemoteApprovalDismissed,
   type RemoteApprovalDevice,
 } from '../lib/remoteApprovalUi';
@@ -17,8 +12,6 @@ import { thisComputer } from '../lib/thisComputer';
 import { toast } from '../lib/toast';
 import { Button } from './ui/Button';
 import { Dialog, DialogActions, DialogBody, DialogTitle } from './ui/Dialog';
-
-const AddPcDialog = lazy(named(() => import('../features/your-pcs/AddPcDialog'), 'AddPcDialog'));
 
 const DEVICE_ICON: Record<RemoteApprovalDevice, IconComponent> = {
   phone: Phone,
@@ -33,38 +26,18 @@ function firstPending(state: RemoteState | null) {
 // A pairing approval is a blocking security decision, so it is modal: a
 // centred dialog on laptop, a bottom sheet on phone. Closing it without a
 // decision is not a denial; the request stays pending and the Devices card
-// offers it again. A linked computer that waits is asked about the same way, one
-// question after the other: the one on screen stays until it is closed.
+// offers it again.
 export function RemoteApprovalPanel() {
   const { state, run } = useRemoteAccess();
   const isDismissed = useRemoteApprovalDismissed();
   const request = firstPending(state);
   const shown = request !== null && !isDismissed(request.id) ? request : null;
   const busyRef = useRef(false);
-  // Only what the engine tells by itself: asking it would make it call every linked PC.
-  const [links, setLinks] = useState<YourPcs | null>(null);
-  useEffect(() => desktopApi()?.yourPcs?.onChanged(setLinks), []);
-  const isPcHeld = usePcApprovalsHeld();
-  const [pc, setPc] = useState<WaitingPc | null>(null);
-  const nextPc = links?.waiting.find(({ id }) => !isDismissed(id));
-  if (nextPc && !pc && !shown && !isPcHeld) setPc(nextPc);
 
   useEffect(() => {
     if (!shown) busyRef.current = false;
   }, [shown]);
 
-  if (links && pc)
-    return (
-      <Suspense fallback={null}>
-        <AddPcDialog
-          state={links}
-          allow={pc}
-          onClose={() => {
-            setPc(null);
-          }}
-        />
-      </Suspense>
-    );
   if (!shown) return null;
 
   const decide = async (approved: boolean) => {

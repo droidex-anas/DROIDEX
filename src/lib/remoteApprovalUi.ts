@@ -1,11 +1,9 @@
 import { useSyncExternalStore } from 'react';
 
-// An approval closed without a decision stays pending, a phone's request and a
-// waiting computer alike: the dialog does not pop back open for it, and the
-// Devices card offers it again through its Review button. Dismissal is per id
-// and only ever client memory.
+// A pairing approval closed without a decision stays pending: the dialog does
+// not pop back open for it, and the Devices card offers it again through its
+// Review button. Dismissal is per request id and only ever client memory.
 const dismissed = new Set<string>();
-let pcHolds = 0;
 const listeners = new Set<() => void>();
 let version = 0;
 
@@ -30,20 +28,6 @@ function subscribe(onChange: () => void) {
   return () => {
     listeners.delete(onChange);
   };
-}
-
-/** Keeps a waiting computer's question from popping up while a dialog asks it itself. */
-export function holdPcApprovals() {
-  pcHolds++;
-  emit();
-  return () => {
-    pcHolds--;
-    emit();
-  };
-}
-
-export function usePcApprovalsHeld(): boolean {
-  return useSyncExternalStore(subscribe, () => pcHolds > 0);
 }
 
 export function useRemoteApprovalDismissed(): (id: string) => boolean {

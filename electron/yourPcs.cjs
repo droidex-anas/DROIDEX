@@ -5,7 +5,7 @@ const { randomUUID } = require('node:crypto');
 
 const STOPPED = { ok: false, error: 'DROIDEX’s engine stopped. Try again in a moment.' };
 
-/** Bound to one run of the sidecar. A join waits for the user at the other PC, so nothing times out. */
+/** Bound to one run of the sidecar. A code is shown until the user types it on the other PC, so nothing times out. */
 function createYourPcsChannel(child, onChange) {
   const pending = new Map();
   let closed = false;

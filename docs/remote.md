@@ -20,8 +20,8 @@ account, VPN or inbound laptop port is required.
 4. When Remote is live, scan the pairing code with your other device, or open
    the pairing link there. Enter a fresh authenticator code in the browser,
    then **Allow** it in the dialog on the laptop, or in the same dialog on a
-   phone or browser you paired earlier. It also waits under **Settings → Connections
-   → Devices** with **Review**.
+   phone or browser you paired earlier. It also waits under **Settings →
+   Connections** with **Review**.
 
 The pairing link's fragment pins the laptop identity. A username alone shows a
 locked screen and asks for the laptop's pairing link. QR generation happens
@@ -32,7 +32,7 @@ Choose how long the laptop trusts a device: 1 day, 7 days, 30 days, or
 **Ask every time**. The time counts from the last visit, so a device you keep
 using never asks for a code again, and one left unused for that long is
 forgotten. A browser approved with **Ask every time** may drop and return within
-five minutes; after that it needs a new code. It is listed under **Devices**
+five minutes; after that it needs a new code. It stays under **Connections**
 until then, with **Disconnect**. If the
 laptop declines a browser, the browser says so and can ask again. If you remove
 or disconnect a browser, the laptop stops answering it at once; the browser

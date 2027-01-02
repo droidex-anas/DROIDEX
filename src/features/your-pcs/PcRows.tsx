@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
-import { Monitor, Server, X } from '@droidex/icons';
+import { X } from '@droidex/icons';
 import type { YourPcsAnswers } from '@droidex/protocol/wire';
 import { Switch } from '../../components/Switch';
 import { Button } from '../../components/ui/Button';
@@ -11,9 +11,8 @@ import { RowCaret } from '../../components/ui/Row';
 import { StatusText } from '../../components/ui/StatusText';
 import { listed } from '../../lib/secrets';
 import { thisComputer } from '../../lib/thisComputer';
+import { DeviceTile } from '../connections/DeviceTile';
 import { yourPcsApi, type Pc, type usePcRows } from './yourPcs';
-
-const KIND_ICON = { computer: Monitor, worker: Server };
 
 /** Which way the list is read: who may control this computer, or what it controls. */
 type Side = 'here' | 'there';
@@ -24,12 +23,10 @@ export function PcRows({
   side,
   list,
   rows = list.rows,
-  isWorkerHere = false,
 }: {
   side: Side;
   list: PcRowsState;
   rows?: PcRowsState['rows'];
-  isWorkerHere?: boolean;
 }) {
   return (
     <AnimatePresence initial={false}>
@@ -38,7 +35,6 @@ export function PcRows({
           key={pc.id}
           pc={pc}
           side={side}
-          isWorkerHere={isWorkerHere}
           list={list}
           isRemoving={removal !== undefined}
           left={removal?.left ?? null}
@@ -48,14 +44,10 @@ export function PcRows({
   );
 }
 
-/** The line under the name says what the other side shows, so one PC never reads as two. */
-function relation(pc: Pc, side: Side, isWorkerHere: boolean): string {
+/** The line under the name: a computer stands on both sides, and must never read as two. */
+function relation(pc: Pc, side: Side): string {
   if (pc.kind === 'worker') return 'Worker';
-  if (!pc.canControl) return `Computer · can’t control ${thisComputer()}`;
-  if (isWorkerHere) return 'Computer';
-  return side === 'here'
-    ? 'Computer · you control it too'
-    : `Computer · controls ${thisComputer()} too`;
+  return side === 'here' ? 'You control it too' : 'Computer';
 }
 
 function explained(pc: Pc, side: Side): string | null {
@@ -82,14 +74,12 @@ function focusPast(row: HTMLElement) {
 function PcRow({
   pc,
   side,
-  isWorkerHere,
   list: { hold, tell, release },
   isRemoving,
   left,
 }: {
   pc: Pc;
   side: Side;
-  isWorkerHere: boolean;
   list: PcRowsState;
   isRemoving: boolean;
   left: YourPcsAnswers['remove'] | null;
@@ -98,7 +88,6 @@ function PcRow({
   const [isChecking, setIsChecking] = useState(false);
   const [result, setResult] = useState<{ text: string; isError: boolean } | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
-  const Icon = KIND_ICON[pc.kind];
   const isBusy = isChecking || isRemoving;
   const explanation = explained(pc, side);
 
@@ -163,11 +152,11 @@ function PcRow({
             onClick={() => {
               setIsOpen(!isOpen);
             }}
-            className="flex min-w-0 flex-1 items-center gap-3 py-3.5 pl-4 pr-3 text-left focus-visible:-outline-offset-2"
+            className="flex min-w-0 flex-1 items-center gap-4 py-3 pl-4 pr-3 text-left focus-visible:-outline-offset-2"
           >
-            <Icon
-              className="mt-0.5 size-icon-md shrink-0 self-start text-muted"
-              aria-hidden="true"
+            <DeviceTile
+              device={pc.kind}
+              isOn={side === 'here' ? pc.canControl : pc.isOn === true}
             />
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-2">
@@ -177,7 +166,7 @@ function PcRow({
                 <RowCaret open={isOpen} />
               </span>
               <span className="mt-0.5 block truncate text-caption text-muted">
-                {relation(pc, side, isWorkerHere)}
+                {relation(pc, side)}
               </span>
             </span>
             {side === 'there' &&
@@ -199,7 +188,7 @@ function PcRow({
         </div>
       )}
       <Collapse open={isOpen && !left}>
-        <div className="space-y-3 pb-4 pl-11 pr-4 pt-1">
+        <div className="space-y-3 pb-4 pl-20 pr-4 pt-1">
           {explanation && <p className="text-pretty text-caption text-muted">{explanation}</p>}
           <div className="flex flex-wrap items-center gap-3">
             <Button size="sm" loading={isChecking} disabled={isBusy} onClick={() => void check()}>
@@ -240,11 +229,10 @@ function RemovedRow({
   left: YourPcsAnswers['remove'];
   onDismiss: () => void;
 }) {
-  const Icon = KIND_ICON[pc.kind];
   const isOne = linkedThere.length === 1;
   return (
-    <div role="status" className="flex items-start gap-3 bg-elevated/70 py-3.5 pl-4 pr-3">
-      <Icon className="mt-0.5 size-icon-md shrink-0 text-muted" aria-hidden="true" />
+    <div role="status" className="flex items-center gap-4 bg-elevated/70 py-3 pl-4 pr-3">
+      <DeviceTile device={pc.kind} isOn={false} />
       <div className="min-w-0 flex-1">
         <p className="text-pretty text-body-strong text-primary [overflow-wrap:anywhere]">
           {pc.name} is removed

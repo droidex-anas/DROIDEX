@@ -147,7 +147,7 @@ export class CallDesk {
       Promise.resolve({ type: 'answer', id: call.id, ok: false, error, mayRetry });
     const from = this.list.get(callerId);
     if (!from)
-      return refuse(`This PC is not on ${this.ownName}’s list. Join again with a new link.`);
+      return refuse(`This PC is not on ${this.ownName}’s list. Add it again with a new code.`);
     if (!Object.hasOwn(LINK_CALLS, call.method))
       return refuse(`${this.ownName} can’t do “${call.method}” for another PC.`);
     const method = call.method as LinkMethod;
@@ -156,7 +156,7 @@ export class CallDesk {
       return refuse(`Only a directly linked PC may use “${call.method}” on ${this.ownName}.`);
     if (!wanted.from.includes(from.kind))
       return refuse(
-        `${from.name} is a ${from.kind}, so ${this.ownName} does nothing it asks. To change that, remove it and join it again as a computer.`,
+        `${from.name} is a ${from.kind}, so ${this.ownName} does nothing it asks. To change that, remove it, open DROIDEX on it and add it again.`,
       );
     const now = Date.now();
     const pc = this.pcs.get(callerId);

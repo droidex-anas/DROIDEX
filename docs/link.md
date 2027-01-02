@@ -24,17 +24,18 @@ the PCs an agent here can run things on. Developers can [try it](#try-it) with c
 
 ## Link a PC
 
-Choose **Control other devices → Add a PC** on a computer. It makes a link, which works once and
-holds for ten minutes.
+The new PC shows a code such as `K7M4-QX9P`. You type it on a computer you already use.
 
-- **For a computer,** open **Settings → Connections** there, choose **Paste a link** and paste it.
-  Then your first computer asks whether to allow it. Closing that question is no answer: the
-  computer goes on waiting under **Control this Mac** with **Review**.
-- **For a worker,** run the command you see there and keep it running. It is in at once.
+1. **On the new PC,** open **Settings → Connections** in DROIDEX and choose **Connect this PC**.
+   For a worker, run `npx droidex` in a terminal instead. On a Mac or Linux PC, it asks whether
+   to start with the PC from then on.
+2. **On your computer,** choose **Control other devices → Add a PC** and type the code.
+3. It shows the name of the new PC. Check it, choose **Link**, and both are linked at once.
 
-A worker gets the link as part of its command, so someone else signed in to that same PC could
-read it there and use it first. Your new PC then says that the link was already used. If you
-didn't use it yourself, remove the PC that joined with it and make a new link.
+A code works once and for ten minutes. When it has run out, or a wrong one was typed, the new PC
+shows the next one by itself. Closing its window ends the code.
+
+On a worker, `npx droidex leave` forgets your computers and deletes its copies of your projects.
 
 **Add all your PCs from the same computer.** Each PC tells only what you linked on it, and
 nobody passes that on. This has three consequences:
@@ -43,7 +44,7 @@ nobody passes that on. This has three consequences:
 - You remove a PC for everyone on the computer where you added it.
 - If you lose that computer, you link the others again.
 
-A removed PC can't come back without a new link. If a PC is off or has no internet at that moment,
+A removed PC can't come back without a new code. If a PC is off or has no internet at that moment,
 DROIDEX names it. It learns of the change within ten minutes of being back, once the computer
 you removed it on is on too, and keeps its old list until then.
 

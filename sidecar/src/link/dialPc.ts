@@ -2,9 +2,9 @@ import { EventEmitter, once } from 'node:events';
 import WebSocket from 'ws';
 import * as wire from '@droidex/protocol/wire';
 import * as remote from '../../../packages/remote/src/index.js';
-import { claimHandle, rawText, RelayConnection } from '../remote/relayConnection.js';
-import { pcAddress, type LinkStore } from './linkStore.js';
-import { PcLink, PipeClosed } from './pcLink.js';
+import { rawText, RelayConnection } from '../remote/relayConnection.js';
+import { pcAddress } from './linkStore.js';
+import { linkBudget, PcLink, PipeClosed } from './pcLink.js';
 
 const ANSWER_MS = 10_000;
 const PROVE_MS = 30_000;
@@ -27,44 +27,52 @@ interface Dial {
   to: { id: string; name: string };
   signal: AbortSignal;
   hello: (proof: string) => Promise<wire.LinkHello>;
-  onWaiting?: () => void;
 }
 export async function dialPc(dial: Dial) {
-  const { pipe, key } = await openPipe(dial);
+  const { to, signal } = dial;
+  const { pipe, key } = await openPipe({
+    relayUrl: dial.relayUrl,
+    address: pcAddress(to.id),
+    pin: to.id,
+    name: to.name,
+    nobodyThere: `${to.name} is off or has no internet. Start DROIDEX there and try again.`,
+  });
   pipe.trusted = true;
   const giveUp = pipe.close.bind(pipe);
   const deadline = setTimeout(giveUp, ANSWER_MS);
-  dial.signal.addEventListener('abort', giveUp);
-  let waiting = false;
+  signal.addEventListener('abort', giveUp);
+  let hello: wire.LinkHello | undefined;
   try {
-    const hello = await dial.hello(pipe.helloProof);
-    dial.signal.throwIfAborted();
+    hello = await dial.hello(pipe.helloProof);
+    signal.throwIfAborted();
     pipe.send(hello);
-    for (;;) {
-      const parsed = wire.linkGreetingSchema.safeParse(await pipe.next());
-      if (!parsed.success) throw new Error('Invalid greeting');
-      const greeting = parsed.data;
-      if (greeting.type === 'welcome') return { pipe, key, welcome: greeting };
-      if (greeting.type === 'refused')
-        throw new Refused(greeting.reason, Boolean(greeting.notListed));
-      // Only a first-time join with a link may wait for Allow; a listed PC must answer.
-      if (!hello.join) throw noAnswer(dial.to.name);
-      clearTimeout(deadline);
-      waiting = true;
-      dial.onWaiting?.();
-    }
+    const parsed = wire.linkGreetingSchema.safeParse(await pipe.next());
+    if (!parsed.success) throw new Error('Invalid greeting');
+    const greeting = parsed.data;
+    if (greeting.type === 'refused')
+      throw new Refused(greeting.reason, Boolean(greeting.notListed));
+    return { pipe, key, welcome: greeting };
   } catch (error) {
     pipe.close();
-    throw error instanceof PipeClosed && !waiting ? noAnswer(dial.to.name) : error;
+    // Who joins may already be on the list there, and comes back to hear it.
+    throw error instanceof PipeClosed && !hello?.join ? noAnswer(to.name) : error;
   } finally {
     clearTimeout(deadline);
-    dial.signal.removeEventListener('abort', giveUp);
+    signal.removeEventListener('abort', giveUp);
   }
 }
 
-function openPipe({ relayUrl, to }: Dial) {
+interface Place {
+  relayUrl: string;
+  address: string;
+  /** The fingerprint of the key that has to answer there. */
+  pin: string;
+  name: string;
+  /** What the user reads when nobody is there. */
+  nobodyThere: string;
+}
+export function openPipe({ relayUrl, address, pin, name, nobodyThere }: Place) {
   return new Promise<{ pipe: PcLink; key: wire.PcKey }>((resolve, reject) => {
-    const address = pcAddress(to.id);
     const url = new URL(relayUrl);
     url.pathname = `/v1/handles/${address}/socket`;
     const socket = new WebSocket(url, { maxPayload: remote.MAX_RELAY_FRAME_BYTES });
@@ -90,7 +98,7 @@ function openPipe({ relayUrl, to }: Dial) {
       silent = true;
     }, ANSWER_MS).unref();
     const accept = async (payload: unknown, relayCountsFrames: boolean) => {
-      const { channel, clientHello } = await remote.acceptHostHello(address, to.id, payload);
+      const { channel, clientHello } = await remote.acceptHostHello(address, pin, payload);
       const parsed = wire.pcKeySchema.safeParse(
         remote.isRecord(payload) ? payload.publicKey : null,
       );
@@ -116,15 +124,12 @@ function openPipe({ relayUrl, to }: Dial) {
         if (isCounted) sendRaw(JSON.stringify({ type: 'received', deliveryId: msg.deliveryId }));
         if (msg.type === 'relay-ready') {
           limits = msg.limits;
-          problem = noAnswer(to.name);
-          if (msg.laptopOnline !== true) {
-            const m = `${to.name} is off or has no internet. Start DROIDEX there and try again.`;
-            giveUp(new Unreachable(m));
-          }
+          problem = noAnswer(name);
+          if (msg.laptopOnline !== true) giveUp(new Unreachable(nobodyThere));
         } else if (msg.type === 'forward' && pipe) pipe.receive(msg.payload);
         else if (msg.type === 'forward' && !greeted) {
           greeted = true;
-          const wrong = `Something else answered in place of ${to.name}, so nothing was sent to it.`;
+          const wrong = `Something else answered in place of ${name}, so nothing was sent to it.`;
           accept(msg.payload, isCounted).catch(() => {
             giveUp(new Error(wrong));
           });
@@ -146,9 +151,17 @@ function openPipe({ relayUrl, to }: Dial) {
 export interface ProvenCaller {
   id: string;
   hello: wire.LinkHello;
-  pipe: PcLink;
-  letThrough: () => void;
 }
+/** Checks that a PC which calls has the key it names. */
+export async function readHello(pipe: PcLink): Promise<ProvenCaller> {
+  const parsed = wire.linkHelloSchema.safeParse(await pipe.next());
+  if (!parsed.success) throw new Error('Invalid hello');
+  const hello = parsed.data;
+  if (!(await remote.verifyIdentity(hello.key, pipe.helloProof, hello.signature)))
+    throw new Error('The signature is wrong');
+  return { id: await remote.fingerprint(hello.key), hello };
+}
+
 interface Caller {
   handshake: remote.HostHandshake;
   pipe?: Promise<PcLink>;
@@ -156,38 +169,34 @@ interface Caller {
 }
 const onPipe = (c: Caller, fn: (p: PcLink) => void) => void c.pipe?.then(fn, () => undefined);
 
-export class IncomingLinks {
+interface Opts<Proven> {
+  relayUrl: string;
+  address: string;
+  identity: remote.Identity;
+  mustBeFree?: boolean;
+  signal: AbortSignal;
+  /** Cuts the line of a caller when it throws. */
+  prove: (pipe: PcLink) => Promise<Proven>;
+  /** `letThrough` lifts the limits that the relay has for strangers. */
+  admit: (proven: Proven, pipe: PcLink, letThrough: () => void) => Promise<void>;
+  onConnected?: () => void;
+  onDisconnected?: () => void;
+}
+/** One address at the relay, and the lines of those who call there. */
+export class IncomingLinks<Proven> {
   private readonly callers = new Map<string, Caller>();
   private readonly events = new EventEmitter();
+  private readonly budget = linkBudget();
   readonly relay: RelayConnection;
   private connected = false;
-  constructor(
-    private readonly store: LinkStore,
-    private readonly opts: {
-      relayUrl: string;
-      budget: remote.SendBudget;
-      signal: AbortSignal;
-      admit: (caller: ProvenCaller) => Promise<void>;
-      onConnected: () => void;
-    },
-  ) {
-    this.relay = new RelayConnection(() => {
-      const { identity } = store;
-      return { origin: opts.relayUrl, handle: pcAddress(identity.id), identity };
-    }, this);
+  constructor(private readonly opts: Opts<Proven>) {
+    const { relayUrl: origin, address: handle, identity, mustBeFree } = opts;
+    this.relay = new RelayConnection(() => ({ origin, handle, identity, mustBeFree }), this);
   }
   async goOnline(): Promise<void> {
-    const { identity } = this.store;
     const checkRunning = () => {
       if (this.opts.signal.aborted) throw new Error('This PC was stopped.');
     };
-    if (!this.store.state.claimed) {
-      await claimHandle(this.opts.relayUrl, pcAddress(identity.id), identity);
-      checkRunning();
-      await this.store.change((draft) => {
-        if (!this.opts.signal.aborted) draft.claimed = true;
-      });
-    }
     checkRunning();
     this.relay.start();
     if (this.connected) return;
@@ -202,11 +211,11 @@ export class IncomingLinks {
     this.connected = status === 'connected';
     if (!this.connected) return;
     this.events.emit('connected');
-    this.opts.onConnected();
+    this.opts.onConnected?.();
   }
   async open(peerId: string, isCurrent: () => boolean): Promise<void> {
-    const { identity } = this.store;
-    const handshake = await remote.createHostHello(pcAddress(identity.id), identity);
+    const { address, identity } = this.opts;
+    const handshake = await remote.createHostHello(address, identity);
     if (!isCurrent()) return;
     this.callers.set(peerId, {
       handshake,
@@ -239,6 +248,7 @@ export class IncomingLinks {
   }
   disconnected(): void {
     for (const peerId of [...this.callers.keys()]) this.close(peerId);
+    this.opts.onDisconnected?.();
   }
   private cut(peerId: string): void {
     if (!this.callers.has(peerId)) return;
@@ -246,25 +256,20 @@ export class IncomingLinks {
     this.relay.send({ type: 'disconnect-peer', peerId });
   }
   private async seal(peerId: string, handshake: remote.HostHandshake, clientHello: unknown) {
-    const address = pcAddress(this.store.identity.id);
-    const channel = await remote.finishHostHello(address, handshake, clientHello);
+    const channel = await remote.finishHostHello(this.opts.address, handshake, clientHello);
     const write = (payload: unknown) => {
       if (this.callers.has(peerId)) this.relay.send({ type: 'forward', peerId, payload });
     };
     return new PcLink(
       channel,
       { write, close: this.cut.bind(this, peerId) },
-      { budget: this.opts.budget, relayCountsFrames: this.relay.countsFrames },
+      { budget: this.budget, relayCountsFrames: this.relay.countsFrames },
     );
   }
   private async prove(peerId: string, caller: Caller, pipe: PcLink): Promise<void> {
-    const parsed = wire.linkHelloSchema.safeParse(await pipe.next());
-    if (!parsed.success) throw new Error('Invalid hello');
-    const hello = parsed.data;
-    if (!(await remote.verifyIdentity(hello.key, pipe.helloProof, hello.signature)))
-      throw new Error('The signature is wrong');
+    const proven = await this.opts.prove(pipe);
     clearTimeout(caller.deadline);
     const letThrough = this.relay.send.bind(this.relay, { type: 'authorize-peer', peerId });
-    await this.opts.admit({ id: await remote.fingerprint(hello.key), hello, pipe, letThrough });
+    await this.opts.admit(proven, pipe, letThrough);
   }
 }

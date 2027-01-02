@@ -3,7 +3,6 @@ import type { YourPcs, YourPcsAnswers, YourPcsReply } from '@droidex/protocol/wi
 import { desktopApi } from '../../lib/desktop';
 
 export type Pc = YourPcs['pcs'][number];
-export type WaitingPc = YourPcs['waiting'][number];
 
 /** What the user can do with their linked PCs. Only DROIDEX's own window has these calls. */
 export function yourPcsApi() {
@@ -25,27 +24,6 @@ export function useYourPcs() {
     });
   }, [load]);
   return { reply, load };
-}
-
-/** Linking with a link from another computer. It goes on, and its end is kept, while its dialog is closed. */
-export function useJoin() {
-  const [error, setError] = useState('');
-  const [joined, setJoined] = useState<YourPcsAnswers['join'] | null>(null);
-  return {
-    error,
-    joined,
-    join: async (link: string) => {
-      setError('');
-      const answer = await yourPcsApi().join({ link });
-      if (answer.ok) setJoined(answer.value);
-      else setError(answer.error);
-    },
-    /** Read, so the next link starts afresh. */
-    reset: () => {
-      setError('');
-      setJoined(null);
-    },
-  };
 }
 
 interface Removal {

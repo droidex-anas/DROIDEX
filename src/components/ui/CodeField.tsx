@@ -1,17 +1,61 @@
 import { motion } from 'framer-motion';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { cn } from './cn';
 
 export const CODE_LENGTH = 6;
+const WIDTH = { md: 'max-w-64', lg: 'max-w-xs' };
 const SHAKE = { x: [0, -4, 4, -4, 4, 0] };
 
+/** What a code is made of, and how it is typed. */
+export interface CodeFormat {
+  label: string;
+  length: number;
+  /** Leaves only what the code can hold of what was typed or pasted. */
+  clean: (typed: string) => string;
+  input: Pick<
+    InputHTMLAttributes<HTMLInputElement>,
+    'inputMode' | 'autoComplete' | 'autoCapitalize' | 'pattern' | 'spellCheck'
+  >;
+}
+const AUTHENTICATOR: CodeFormat = {
+  label: 'Authenticator code',
+  length: CODE_LENGTH,
+  clean: (typed) => typed.replace(/\D/g, ''),
+  input: { inputMode: 'numeric', autoComplete: 'one-time-code', pattern: '[0-9]*' },
+};
+
+/** One character of a code, in two halves, the way people read a code out. */
+export function CodeCell({
+  isSecondHalf,
+  className,
+  children,
+}: {
+  isSecondHalf: boolean;
+  className: string;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      className={cn(
+        'grid min-w-0 flex-1 place-items-center rounded-md tabular-nums text-primary',
+        isSecondHalf && 'ml-2',
+        className,
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
 /**
- * A six-digit authenticator code shown as separate cells. One real input lies
- * over the cells, so typing, pasting and the phone's one-time-code autofill all
- * behave like a normal text field. It is drawn transparent rather than hidden:
- * iOS offers no Paste callout or code suggestion for an invisible field.
+ * A code shown as separate cells, a six-digit authenticator code unless `format`
+ * says otherwise. One real input lies over the cells, so typing, pasting and the
+ * phone's one-time-code autofill all behave like a normal text field. It is drawn
+ * transparent rather than hidden: iOS offers no Paste callout or code suggestion
+ * for an invisible field.
  */
 export function CodeField({
+  format = AUTHENTICATOR,
   value,
   onChange,
   onComplete,
@@ -19,9 +63,10 @@ export function CodeField({
   invalid,
   size = 'md',
 }: {
+  format?: CodeFormat;
   value: string;
   onChange: (value: string) => void;
-  /** The sixth digit landed: the code is ready to check without another press. */
+  /** The last character landed: the code is ready to check without another press. */
   onComplete: (code: string) => void;
   busy: boolean;
   /** The last code was refused: the cells shake once and the field takes focus back. */
@@ -31,7 +76,7 @@ export function CodeField({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
-  const activeIndex = Math.min(value.length, CODE_LENGTH - 1);
+  const activeIndex = Math.min(value.length, format.length - 1);
 
   useEffect(() => {
     if (invalid) inputRef.current?.focus();
@@ -39,22 +84,20 @@ export function CodeField({
 
   return (
     <motion.div
-      className={cn('relative w-full', size === 'lg' ? 'max-w-xs' : 'max-w-64')}
+      className={cn('relative w-full', format.length > CODE_LENGTH ? 'max-w-sm' : WIDTH[size])}
       animate={invalid ? SHAKE : { x: 0 }}
       transition={{ duration: 0.24 }}
     >
       <input
         ref={inputRef}
-        aria-label="Authenticator code"
+        aria-label={format.label}
         aria-invalid={invalid || undefined}
         value={value}
         // Read-only rather than disabled keeps focus, so a rejected code can be retyped at once.
         readOnly={busy}
         aria-busy={busy || undefined}
         autoFocus
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        pattern="[0-9]*"
+        {...format.input}
         // The cells draw the digits, caret and focus; the field only takes input.
         className="absolute inset-0 size-full cursor-text bg-transparent text-transparent caret-transparent selection:bg-transparent focus-visible:outline-none"
         onFocus={() => {
@@ -64,35 +107,34 @@ export function CodeField({
           setFocused(false);
         }}
         onChange={(event) => {
-          const digits = event.target.value.replace(/\D/g, '').slice(0, CODE_LENGTH);
-          onChange(digits);
-          if (digits.length === CODE_LENGTH) onComplete(digits);
+          const code = format.clean(event.target.value).slice(0, format.length);
+          onChange(code);
+          if (code.length === format.length) onComplete(code);
         }}
       />
       <div
         aria-hidden="true"
         className={cn('pointer-events-none flex gap-2', busy && 'animate-pulse')}
       >
-        {Array.from({ length: CODE_LENGTH }, (_, index) => {
-          const digit = value[index] ?? '';
+        {Array.from({ length: format.length }, (_, index) => {
+          const character = value[index] ?? '';
           const active = focused && !busy && index === activeIndex;
           const rest = invalid ? 'bg-danger-soft' : 'bg-field';
           return (
-            <span
+            <CodeCell
               key={index}
+              isSecondHalf={index === format.length / 2}
               className={cn(
-                'grid min-w-0 flex-1 place-items-center rounded-md text-heading tabular-nums text-primary transition-colors duration-quick ease-out',
+                'text-heading transition-colors duration-quick ease-out',
                 size === 'lg' ? 'h-14' : 'h-control-touch',
-                // Read as two threes, the way authenticator apps show a code.
-                index === CODE_LENGTH / 2 && 'ml-2',
                 active ? 'bg-active' : rest,
               )}
             >
-              {digit}
-              {active && !digit && (
+              {character}
+              {active && !character && (
                 <span className="h-4 w-0.5 animate-pulse rounded-full bg-text motion-reduce:animate-none" />
               )}
-            </span>
+            </CodeCell>
           );
         })}
       </div>

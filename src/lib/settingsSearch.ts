@@ -83,6 +83,8 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'keep awake',
     'remote control',
     'your pcs',
+    'add a pc',
+    'connect this pc',
     'computer',
     'worker',
     'server',

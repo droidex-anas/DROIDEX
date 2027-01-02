@@ -1,0 +1,129 @@
+import { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import type { YourPcs } from '@droidex/protocol/wire';
+import { Button } from '../../components/ui/Button';
+import { cn } from '../../components/ui/cn';
+import { CodeCell } from '../../components/ui/CodeField';
+import { TRANSITION } from '../../lib/motion';
+import { thisComputer } from '../../lib/thisComputer';
+import { PC_CODE } from './pcCode';
+import { PcPicture } from './PcPicture';
+import { PictureDialog, PictureWords } from './PictureDialog';
+import { yourPcsApi } from './yourPcs';
+import './pcCode.css';
+
+/** The other end of "Add a PC": shows the code to type there. The code works while this is open. */
+export function ConnectPcDialog({
+  showing,
+  onClose,
+}: {
+  showing: YourPcs['showing'];
+  onClose: () => void;
+}) {
+  const [linkedWith, setLinkedWith] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let isOpen = true;
+    void yourPcsApi()
+      .showCode()
+      .then((answer) => {
+        if (!isOpen) return;
+        if (!answer.ok) setError(answer.error);
+        else if (answer.value) setLinkedWith(answer.value.name);
+      });
+    return () => {
+      isOpen = false;
+      void yourPcsApi().hideCode();
+    };
+  }, [attempt]);
+
+  const by = showing?.by ?? null;
+  if (linkedWith !== null)
+    return (
+      <PictureDialog
+        picture={<PcPicture kind="computer" stage="linked" />}
+        step="linked"
+        onClose={onClose}
+      >
+        <PictureWords title={`${linkedWith} is linked`}>
+          Each can now control the other.
+        </PictureWords>
+        <Button variant="primary" autoFocus className="mt-6 w-48" onClick={onClose}>
+          Done
+        </Button>
+      </PictureDialog>
+    );
+  return (
+    <PictureDialog
+      picture={<PcPicture kind="computer" stage={by === null ? 'waiting' : 'asking'} />}
+      step="code"
+      onClose={onClose}
+    >
+      <div aria-live="polite">
+        <PictureWords title={by === null ? 'Connect this PC' : `Now confirm on ${by}`}>
+          {by === null
+            ? 'On your other computer, choose Add a PC and type this code.'
+            : `It asks whether to link ${thisComputer()}.`}
+        </PictureWords>
+      </div>
+      <div className="mt-6 flex h-16 w-full items-center justify-center">
+        {error ? (
+          <div className="flex items-center gap-4">
+            <p role="alert" className="text-pretty text-left text-body text-danger">
+              {error}
+            </p>
+            <Button
+              onClick={() => {
+                setError('');
+                setAttempt(attempt + 1);
+              }}
+            >
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <Code code={showing?.code ?? null} isUsed={by !== null} />
+        )}
+      </div>
+    </PictureDialog>
+  );
+}
+
+/** In the same boxes it is typed into there. Empty until there is one, and a new one fades in. */
+function Code({ code, isUsed }: { code: string | null; isUsed: boolean }) {
+  const characters = PC_CODE.clean(code ?? '');
+  return (
+    <div
+      role="img"
+      aria-label={code === null ? 'Getting a code' : `Code: ${[...characters].join(' ')}`}
+      className={cn(
+        'pc-code flex w-full select-all gap-2 transition-opacity',
+        isUsed && 'opacity-40',
+      )}
+    >
+      {Array.from({ length: PC_CODE.length }, (_, index) => (
+        <CodeCell
+          key={index}
+          isSecondHalf={index === PC_CODE.length / 2}
+          className={cn(
+            'h-16 bg-field',
+            code === null && 'animate-pulse motion-reduce:animate-none',
+          )}
+        >
+          <AnimatePresence mode="popLayout" initial={false}>
+            <motion.span
+              key={`${characters}${String(index)}`}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={TRANSITION.move}
+            >
+              {characters[index]}
+            </motion.span>
+          </AnimatePresence>
+        </CodeCell>
+      ))}
+    </div>
+  );
+}
