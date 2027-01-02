@@ -19,7 +19,7 @@ its tools, and nothing in it runs until a tool is called.
 | `session_mark` | Pins, unpins, archives or renames one chat | asks | that one mark on that one chat |
 | `task_suggest` | Leaves the user a task with a full brief, shown under new chats in the repository ([suggestions](suggestions.md)). Absent where suggested tasks are off. Bot has it too, with the folder, a summary and the steps required, and where tasks are off it is there and says so. | runs | never asks |
 | `task_withdraw` | Takes back a suggested task by its title | runs | never asks |
-| `check_limits` | Checks sign-in, usage windows and reset times for one harness or all of them, including each signed-in Droid login, with [the model guide](model-guide.md) | runs | never asks |
+| `check_limits` | Checks sign-in, usage windows and reset times for one harness or all of them, including each signed-in Droid login, with [the model guide](model-guide.md). With a harness, it also lists that harness's models and their reasoning levels | runs | never asks |
 
 Every tool runs without asking at High. Claude Code at High bypasses its
 permissions entirely, so each tool checks its own refusals whatever the
@@ -107,11 +107,11 @@ one, and a job starts none: other chats and Bot write to the teammate with
 time, so that each answer goes to the chat that asked for it. A `harness`, `profile` or
 `model` given with a job holds for that task; a `model` alone runs on whichever harness
 offers it. Otherwise it runs on the model the user picked, or on Auto on the best value
-for its work that has room left ([the model guide](model-guide.md)). On a picked
-teammate an `effort` can be lower than its own and never higher; on Auto it defaults to
-medium and caps agent asks at high. When capped, the result has the level it runs on and
-a `note`. Its autonomy is the user's setting too, so
-starting a job and writing to a teammate never ask. Only a turn Auto-fix woke below High still
+for its work that has room left ([the model guide](model-guide.md)). An `effort` can be
+any level the model has, above or below the teammate's own; without one it runs at the
+teammate's, or at medium on Auto. Codex's persistent mode is no level: naming it is like naming none.
+The result has the level it runs on. Its autonomy is the user's setting too, so starting
+a job and writing to a teammate never ask. Only a turn Auto-fix woke below High still
 does.
 
 Its instructions are read from the store each time its chat opens or reopens, so

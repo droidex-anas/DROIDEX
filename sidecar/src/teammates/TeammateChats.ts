@@ -29,7 +29,6 @@ import type { ProviderModelSettings } from '../providers/session.js';
 import { isHidden } from '../sidebar/chatOrganization.js';
 import { isReportEvent, transcriptEnding } from '../sidebar/transcriptEnding.js';
 import {
-  cappedNote,
   chatSettings,
   teammateEffort,
   teammateSettings,
@@ -49,7 +48,6 @@ type ErrorPayload = Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>;
 
 export interface PreparedProposal {
   proposed: Teammate;
-  note?: string;
 }
 
 export interface TeammateChatsHost extends ChatCatalogs {
@@ -437,7 +435,6 @@ export class TeammateChats {
     if (add !== undefined) throw new Error('add is for a new teammate; leave teammate out.');
     const before = this.store.named(teammate);
     const { id } = before;
-    const note = cappedNote(before, input.effort);
     const ai = await this.aiFor(input, before.ai);
     // Read after the wait, so what the user changed meanwhile stays.
     const current = this.named(id);
@@ -456,7 +453,6 @@ export class TeammateChats {
       ...(starters !== undefined && { starters }),
       ai: wanted.ai,
       onPullRequest: wanted.onPullRequest === true,
-      ...(note ? { note } : {}),
       ...(saved && {
         next: 'The user sees it. Say in a sentence what it does now, without ids or setting names.',
       }),
@@ -483,14 +479,13 @@ export class TeammateChats {
         name: input.name,
       };
     }
-    const note = cappedNote(base, input.effort);
     const name = existing ? (input.name ?? existing.name) : base.name;
     const proposed = this.store.checked(
       drawnUp(base, { ...input, name }, await this.aiFor(input, base.ai)),
     );
     if (!proposed.instructions.trim())
       throw new Error('instructions is required: say how it works.');
-    return { proposed, ...(note ? { note } : {}) };
+    return { proposed };
   }
 
   /** One DROIDEX comes with is offered as it is, but for what the agent says of it. */
@@ -500,7 +495,7 @@ export class TeammateChats {
     add: boolean,
   ) {
     const { habits, questions } = input;
-    const { proposed, note } = await this.prepareProposal(input);
+    const { proposed } = await this.prepareProposal(input);
     if (add) await this.save(proposed);
     return {
       ok: true,
@@ -509,7 +504,6 @@ export class TeammateChats {
       ...(habits && habits.length > 0 ? { habits } : {}),
       ...(questions && questions.length > 0 ? { questions } : {}),
       ...(start ? { start } : {}),
-      ...(note ? { note } : {}),
       next: add
         ? `${proposed.name} is on the team now and the user sees its card here. You can use it right away, or tell the user in a line.`
         : `Nothing is saved yet. The user sees ${proposed.name} on a card here and adds it with one click. Say in a sentence why it would help, then go on without it.`,

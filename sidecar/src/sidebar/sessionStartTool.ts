@@ -25,7 +25,7 @@ const startInput = z.object({
     .max(40)
     .optional()
     .describe(
-      'Only for a teammate, with its own name: a job of yours beside your conversation. Give model or harness when the user named one for this task; on Auto it starts at medium and you can ask for less on small work or up to high when it pays off (a deep review, a hard bug). Anyone else writes to a teammate with session_send.',
+      'Only for a teammate, with its own name: a job of yours beside your conversation. Give model or harness when the user named one for this task; its effort can be any level the model has, above or below your own. Anyone else writes to a teammate with session_send.',
     ),
   harness: z.enum(PROVIDER_KINDS).optional().describe("Default: this chat's harness."),
   profile: z
@@ -40,7 +40,11 @@ const startInput = z.object({
     .max(200)
     .optional()
     .describe("Model id or display name. Inherits this chat's model on the same harness."),
-  effort: reasoningSchema.optional(),
+  effort: reasoningSchema
+    .optional()
+    .describe(
+      'The reasoning level. When the user named one for this task or this kind of work, pass exactly that. check_limits with a harness lists the levels of each model.',
+    ),
   ultracode: z
     .boolean()
     .optional()
