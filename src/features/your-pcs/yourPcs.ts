@@ -29,6 +29,8 @@ export function useYourPcs() {
 interface Removal {
   pc: Pc;
   at: number;
+  /** It has left the list. On it again, it was linked again. */
+  isGone: boolean;
   /** What the removal left behind, for the user to read. Null while it is under way. */
   left: YourPcsAnswers['remove'] | null;
 }
@@ -39,6 +41,15 @@ interface Removal {
  */
 export function usePcRows(pcs: readonly Pc[]) {
   const [removals, setRemovals] = useState<Removal[]>([]);
+  useEffect(() => {
+    setRemovals((current) => {
+      const isListed = ({ pc }: Removal) => pcs.some(({ id }) => id === pc.id);
+      if (!current.some((each) => each.isGone === isListed(each))) return current;
+      return current
+        .filter((each) => !(each.isGone && isListed(each)))
+        .map((each) => ({ ...each, isGone: !isListed(each) }));
+    });
+  }, [pcs]);
   const rows: { pc: Pc; removal?: Removal | undefined }[] = pcs.map((pc) => ({
     pc,
     removal: removals.find((each) => each.pc.id === pc.id),
@@ -50,7 +61,9 @@ export function usePcRows(pcs: readonly Pc[]) {
     rows,
     hold: (pc: Pc) => {
       const at = rows.findIndex((row) => row.pc.id === pc.id);
-      setRemovals((current) => [...current, { pc, at, left: null }].sort((a, b) => a.at - b.at));
+      setRemovals((current) =>
+        [...current, { pc, at, isGone: false, left: null }].sort((a, b) => a.at - b.at),
+      );
     },
     tell: (pc: Pc, left: YourPcsAnswers['remove']) => {
       setRemovals((current) =>

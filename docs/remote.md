@@ -110,7 +110,7 @@ the browser starts from the window's projects and settings. **Keep this Mac awak
 prevents application suspension while Remote is enabled; closing the lid can
 still suspend it. The laptop checks its relay connection every 30 seconds and
 reconnects as soon as it wakes from sleep. If the relay refuses the laptop's key
-for the username, Remote settings show the error instead of retrying. Turning
+for the username, **Connections** shows the error instead of retrying. Turning
 Remote off disconnects phones immediately. **Remove** ends a device's access
 immediately. **Reset pairing** disables Remote, removes all phones and
 browsers and replaces the authenticator while preserving the laptop identity

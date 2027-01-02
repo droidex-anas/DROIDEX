@@ -77,6 +77,7 @@ function StartOverDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('');
   const startOver = async () => {
     setIsBusy(true);
+    setError('');
     const answer = await yourPcsApi().leave();
     setIsBusy(false);
     if (answer.ok) onClose();
@@ -98,7 +99,7 @@ function StartOverDialog({ onClose }: { onClose: () => void }) {
         <Button variant="ghost" disabled={isBusy} onClick={onClose}>
           Cancel
         </Button>
-        <Button variant="danger" loading={isBusy} onClick={() => void startOver()}>
+        <Button variant="danger" busy={isBusy} loading={isBusy} onClick={() => void startOver()}>
           Start over
         </Button>
       </DialogActions>

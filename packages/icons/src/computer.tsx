@@ -74,11 +74,6 @@ export const PairingCode = createIcon(
   </>,
 );
 
-export const Remote = createIcon(
-  'remote',
-  <path d="M17 7q0-4-4-4H8q-4 0-4 4v10q0 4 4 4h5q4 0 4-4m-8 .5h3M11 12h10m-3.5-3.5L21 12l-3.5 3.5" />,
-);
-
 export const Configuration = createIcon(
   'configuration',
   <>

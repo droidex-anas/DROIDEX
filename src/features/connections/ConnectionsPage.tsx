@@ -53,7 +53,7 @@ export function ConnectionsPage() {
   const pending = remote.state?.pending.filter(({ expiresAt }) => expiresAt > Date.now()) ?? [];
 
   let content: ReactNode;
-  if (!remote.error && (!remote.state || !reply))
+  if (!reply || (side === 'here' && !remote.state && !remote.error))
     content = <LoadingRows label="Loading your connections" />;
   else if (side === 'here')
     content = (

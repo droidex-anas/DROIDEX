@@ -107,6 +107,7 @@ function PcRow({
     }
   };
   const setControl = async (allowed: boolean) => {
+    setResult(null);
     const answer = await yourPcsApi().control({ id: pc.id, allowed });
     if (answer.ok) return;
     setIsOpen(true);
