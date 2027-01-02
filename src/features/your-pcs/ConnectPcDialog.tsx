@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { RefreshCw } from '@droidex/icons';
 import type { YourPcs } from '@droidex/protocol/wire';
@@ -29,6 +29,7 @@ export function ConnectPcDialog({
   const [isAskedFor, setIsAskedFor] = useState(true);
   /** It opens here and not on Close, where a stray Enter would end the code. */
   const words = useRef<HTMLDivElement>(null);
+  const close = useEffectEvent(onClose);
   useEffect(() => {
     let isOpen = true;
     void yourPcsApi()
@@ -37,6 +38,8 @@ export function ConnectPcDialog({
         if (!isOpen) return;
         if (!answer.ok) setError(answer.error);
         else if (answer.value) setLinkedWith(answer.value.name);
+        // A link accepted before this was opened again has just succeeded, and ended the code.
+        else close();
       });
     // A reload or a closed window runs no cleanup, and the code would go on working.
     const hide = () => void yourPcsApi().hideCode();

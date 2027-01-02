@@ -25,13 +25,17 @@ export function AddPcDialog({ onClose }: { onClose: () => void }) {
   const isLinking = useRef(false);
 
   // However this closes, a PC that was not linked is let go and shows a new code. Nothing here
-  // ever removes one that is linked.
-  useEffect(
-    () => () => {
+  // ever removes one that is linked. A reload or a closed window runs no cleanup.
+  useEffect(() => {
+    const letGo = () => {
       if (!isLinking.current) void yourPcsApi().dropFound();
-    },
-    [],
-  );
+    };
+    window.addEventListener('pagehide', letGo);
+    return () => {
+      window.removeEventListener('pagehide', letGo);
+      letGo();
+    };
+  }, []);
 
   const find = async (code: string) => {
     const answer = await yourPcsApi().find({ code });
