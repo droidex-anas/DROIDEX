@@ -22,9 +22,10 @@ const SERVICE_ENV = 'DROIDEX_WORKER_SERVICE';
 export const isService = process.env[SERVICE_ENV] === '1';
 
 const run = promisify(execFile);
-// fnm's folder on PATH is a temporary link to the one of this Node.
+// npx puts folders of its own on PATH, and fnm's is a temporary link to the one of this Node.
 const pathFolders = (process.env.PATH ?? '')
   .split(delimiter)
+  .filter((folder) => !/node_modules\/(\.bin|.*\/node-gyp-bin)$/.test(folder))
   .map((folder) => (folder.includes('fnm_multishells') ? dirname(process.execPath) : folder));
 const { DROIDEX_USER_DATA_DIR = '', DROIDEX_REMOTE_RELAY_URL = '' } = process.env;
 const environment = () =>

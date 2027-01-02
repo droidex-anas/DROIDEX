@@ -28,6 +28,7 @@
     "electron:check": "node tools/check-electron-syntax.mjs",
     "electron:rebuild": "electron-rebuild -f -w node-pty",
     "sidecar:build": "npm --prefix sidecar run build",
+    "worker:pack": "npm --prefix sidecar run build:worker && node tools/pack-worker.mjs",
     "sidecar:typecheck": "npm --prefix sidecar run typecheck",
     "sidecar:typecheck:incremental": "npm --prefix sidecar run typecheck:incremental",
     "test": "node tools/run-tests.mjs --changed",

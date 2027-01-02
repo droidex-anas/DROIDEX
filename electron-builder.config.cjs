@@ -134,7 +134,7 @@ module.exports = {
   extraResources: [
     // The Electron host spawns the sidecar as resources/sidecar/dist/sidecar.mjs
     // (see sidecarEntry in electron/appPaths.cjs). The bundle is self-contained.
-    { from: 'sidecar/dist', to: 'sidecar/dist', filter: ['**/*'] },
+    { from: 'sidecar/dist', to: 'sidecar/dist', filter: ['**/*', '!npm'] },
     // The Canvas compiler's own esbuild, Tailwind, PostCSS and React, staged
     // per architecture by tools/stage-canvas-runtime.mjs. The host passes the
     // parent directory to the sidecar as DROIDEX_CANVAS_RUNTIME_DIR, so a

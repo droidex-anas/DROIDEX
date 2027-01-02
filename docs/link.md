@@ -24,7 +24,15 @@ This release has no page for it in the app yet. The window's calls are there
 ## Link a PC
 
 One computer makes a link, which holds for ten minutes. The new PC opens it: a computer waits
-until you allow it, a worker is in at once.
+until you allow it, a worker is in at once. On the worker, run:
+
+```bash
+npx -y droidex serve <link>
+```
+
+On a Mac or Linux PC, it asks whether to start with the PC from then on. `npx droidex` shows the
+other commands, such as `leave`, which forgets your computers and deletes its copies of your
+projects.
 
 A worker gets the link as part of its command, so someone else signed in to that same PC could
 read it there and use it first. Your new PC then says that the link was already used. If you
