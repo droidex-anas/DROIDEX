@@ -92,6 +92,8 @@ export interface SecretsChannel {
     ms: number,
     signal: AbortSignal,
   ): Promise<SecretDecision | 'timeout'>;
+  /** Hears of each decision that is kept because nobody waits for it. */
+  onKeptDecision(listener: (requestId: string) => void): void;
 }
 
 /** The real channel to main, which also tells the endpoint for outside agents what changed. */
@@ -121,6 +123,7 @@ export function createSecretsChannel(
   // id nobody opened is dropped rather than kept forever.
   const decisions = new Map<string, DecisionSlot>();
   const outsideListeners: ((change: OutsideChange) => void)[] = [];
+  const keptListeners: ((requestId: string) => void)[] = [];
   let nextId = 0;
 
   function settle(id: string): PendingRequest | undefined {
@@ -146,7 +149,10 @@ export function createSecretsChannel(
       const slot = decisions.get(record.requestId);
       if (!decision || slot?.state !== 'open') return;
       if (slot.wake) slot.wake(decision);
-      else decisions.set(record.requestId, { state: 'decided', decision });
+      else {
+        decisions.set(record.requestId, { state: 'decided', decision });
+        for (const listener of keptListeners) listener(record.requestId);
+      }
       return;
     }
     const change = parseOutsideChange(record);
@@ -234,6 +240,10 @@ export function createSecretsChannel(
         if (signal.aborted) onAbort();
         else signal.addEventListener('abort', onAbort, { once: true });
       });
+    },
+
+    onKeptDecision(listener) {
+      keptListeners.push(listener);
     },
 
     onOutsideChange(listener) {

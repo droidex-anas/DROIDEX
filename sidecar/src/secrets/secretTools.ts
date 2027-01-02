@@ -7,7 +7,9 @@ import {
   type SecretRequest,
   type SecretRun,
   type SecretService,
+  type SessionSummary,
 } from '@droidex/protocol';
+import { chatFolder } from '../droidexPaths.js';
 import { jsonResult, safeTool } from '../mcpToolUtils.js';
 import type { SessionInteractions } from '../SessionInteractions.js';
 import { plainText, secretCards, STILL_WAITING, type CardScope } from './secretCards.js';
@@ -30,7 +32,7 @@ import type { ProgramSettings, SecretOwner, SecretsChannel } from './secretsChan
 export interface SecretToolsHost {
   channel: SecretsChannel;
   interactions: Pick<SessionInteractions, 'openSecretCard' | 'showSecretCard' | 'findSecretCard'>;
-  projectFolder: (appSessionId: string) => string | null;
+  session: (appSessionId: string) => Pick<SessionSummary, 'cwd' | 'teammate'> | undefined;
 }
 
 /**
@@ -91,9 +93,9 @@ function chatScope(chat: string, host: SecretToolsHost): SecretScope {
     openCard: (key) => host.interactions.openSecretCard(chat, key),
     findCard: (key) => host.interactions.findSecretCard(chat, key),
     runFolder: () => {
-      const folder = host.projectFolder(chat);
-      if (folder === null) throw new Error('Secret runs need a chat that has a project folder.');
-      return folder;
+      const session = host.session(chat);
+      if (!session) throw new Error('This DROIDEX chat is no longer open.');
+      return session.cwd.trim() ? session.cwd : chatFolder(session.teammate);
     },
     showRequest: (request) => {
       host.interactions.showSecretCard(chat, request.requestId, {

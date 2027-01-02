@@ -970,9 +970,9 @@ export class SessionManager {
       recordOutcome: (appSessionId, toolUseId, outcome) => {
         this.timeline.appendQuestionOutcome(appSessionId, toolUseId, outcome);
       },
-      sendAnswer: (appSessionId, message, fromUser, onUnsent) => {
-        this.lifecycle
-          .sendAnswer(appSessionId, message, fromUser, onUnsent)
+      sendAnswer: (appSessionId, ...answer) => {
+        this.runtimeRetirement
+          .holding(appSessionId, () => this.lifecycle.sendAnswer(appSessionId, ...answer))
           .catch((error: unknown) => {
             emitError({ appSessionId, message: errMsg(error) });
           });
@@ -1217,6 +1217,7 @@ export class SessionManager {
         const failure =
           error ??
           (summary.phase === 'failed' ? (turn?.reportError ?? 'The turn failed.') : undefined);
+        this.interactions.tellAnsweredSecrets(summary.appSessionId);
         this.sidebarSessions.turnEnded(summary, reply, failure);
         this.teammateChats.turnEnded(summary, reply, failure);
         if (summary.botTools) this.botTurnEnded?.(summary.appSessionId, reply, failure);
@@ -1465,10 +1466,17 @@ export class SessionManager {
     });
     const noSecrets = () => Promise.reject(new Error('Secrets need the DROIDEX desktop app.'));
     this.secretTools = {
-      channel: options.secretsChannel ?? { request: noSecrets, waitForDecision: noSecrets },
+      channel: options.secretsChannel ?? {
+        request: noSecrets,
+        waitForDecision: noSecrets,
+        onKeptDecision: () => undefined,
+      },
       interactions: this.interactions,
-      projectFolder: (appSessionId) => this.projectFolder(appSessionId),
+      session: (appSessionId) => this.registry.resolveSummary(appSessionId),
     };
+    options.secretsChannel?.onKeptDecision((requestId) => {
+      this.interactions.secretAnswered(requestId);
+    });
     this.computerUse = new SessionComputerUse(options.agentDesktop, {
       emit,
       interactionsFor: (id) => this.interactions.interactionsFor({ id }),
