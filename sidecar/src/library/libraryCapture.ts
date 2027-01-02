@@ -226,7 +226,8 @@ function* sentFiles(profile: string, since: number): Generator<FileCandidate> {
   }
 }
 
-function writePaths(name: string, args: unknown): string[] {
+/** The files a call to one of the harnesses' edit tools writes. */
+export function writePaths(name: string, args: unknown): string[] {
   if (
     !/^(?:create|write|write_file|writefile|edit|edit_file|multiedit|apply_?patch|str_replace_editor)$/i.test(
       name,

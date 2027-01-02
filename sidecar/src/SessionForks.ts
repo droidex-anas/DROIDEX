@@ -1,6 +1,8 @@
+import { setImmediate } from 'node:timers/promises';
 import { harnessNames, ULTRACODE_UNSUPPORTED } from './providers/harnessNames.js';
-import { branchConversation, BRANCH_CONTEXT_EVENTS, formatBranchPrompt } from './branchPrompt.js';
-import { loadSessionTranscriptWindow, resolveSessionChain } from './history.js';
+import { branchConversation, ChangedFiles } from './branchConversation.js';
+import { formatBranchPrompt } from './branchPrompt.js';
+import { resolveSessionChain, sessionFilePath } from './history.js';
 import {
   HARNESSES,
   type ClientCommand,
@@ -16,7 +18,11 @@ import { errMsg } from './errors.js';
 import { locateNativeDroidSessionFile } from './nativeSessionImport.js';
 import type { SessionLineageStore } from './sessionLineage.js';
 import { formatSideChatPrompt } from './sideChatPrompt.js';
-import { MAX_SESSION_BYTES, parseTranscriptLines } from './sessionTranscript.js';
+import {
+  MAX_SESSION_BYTES,
+  parseTranscriptLines,
+  SessionTranscriptReader,
+} from './sessionTranscript.js';
 import type { SessionRegistry, SessionSummaryPatch } from './SessionRegistry.js';
 import {
   forkedTranscript,
@@ -26,6 +32,8 @@ import {
 import type { Provider, ProviderForkHandle, ProviderModelSettings } from './providers/session.js';
 
 type SessionForkCommand = Extract<ClientCommand, { type: 'session.fork' }>;
+
+const SLICE_LINES = 128;
 
 export interface SessionForksDependencies {
   provider: (kind: ProviderKind) => Provider;
@@ -254,6 +262,7 @@ export class SessionForks {
       source.providerSessionId ?? source.appSessionId,
       newestLines(transcript.lines, MAX_SESSION_BYTES),
       'primary',
+      true,
     );
     const seed = branchConversation(events);
     if (!seed.trim())
@@ -291,7 +300,7 @@ export class SessionForks {
         lineage,
         prompt: formatBranchPrompt(
           firstMessage(command.lineage, request),
-          await this.sourceConversation(source),
+          await this.sourceConversation(source, command.lineage === 'side'),
         ),
       },
     );
@@ -317,19 +326,19 @@ export class SessionForks {
 
   // A chat opened this run is indexed only once it closes, so a missing
   // transcript is looked for on disk before the branch gives up.
-  private async sourceConversation(source: SessionSummary): Promise<string> {
+  private async sourceConversation(source: SessionSummary, withWork: boolean): Promise<string> {
     // Lines the source's writer still has queued are part of the conversation;
     // the read waits for them. A missing or unreadable file is found out by
     // the stored read below.
     if (source.provider !== 'droid')
       await this.d.readTranscript(source.appSessionId).catch(() => undefined);
-    let events = await storedEvents(source);
-    if (events.length === 0) {
+    let conversation = await storedConversation(source, withWork);
+    if (!conversation) {
       await this.d.indexSessionFiles(null);
-      events = await storedEvents(source);
+      conversation = await storedConversation(source, withWork);
     }
-    if (events.length === 0) throw new Error('This chat has no stored messages to fork.');
-    return branchConversation(events);
+    if (!conversation) throw new Error('This chat has no stored messages to fork.');
+    return conversation;
   }
 }
 
@@ -403,10 +412,26 @@ function newestLines(lines: string[], budgetChars: number): string[] {
   return lines.slice(Math.max(start, 0));
 }
 
-async function storedEvents(source: SessionSummary): Promise<TranscriptEvent[]> {
-  const providerSessionId = source.providerSessionId ?? source.appSessionId;
-  const chain = resolveSessionChain(source.appSessionId, providerSessionId);
-  return (
-    await loadSessionTranscriptWindow(source.appSessionId, chain, { limit: BRANCH_CONTEXT_EVENTS })
-  ).events;
+// The whole stored chat, a slice of lines at a time so that reading a long one
+// does not hold up the others. A side chat is asked about the work itself, so it
+// also gets the thinking and the tools; a fork to another harness what was said.
+async function storedConversation(source: SessionSummary, withWork: boolean): Promise<string> {
+  const { appSessionId, providerSessionId = appSessionId } = source;
+  const events = new Map<string, TranscriptEvent>();
+  const changed = new ChangedFiles();
+  for (const segment of resolveSessionChain(appSessionId, providerSessionId)) {
+    const path = sessionFilePath(segment);
+    if (!path) continue;
+    const reader = await SessionTranscriptReader.open(appSessionId, segment, path, 'primary', true);
+    for (let line = 0; line < reader.lineCount; line += SLICE_LINES) {
+      for (const event of reader.windowLineRange(line, line + SLICE_LINES - 1, 0)) {
+        changed.observe(event);
+        // A message spanning two slices comes again, whole, with the second.
+        if (withWork || (event.role === 'primary' && event.kind === 'text'))
+          events.set(event.id, event);
+      }
+      await setImmediate();
+    }
+  }
+  return branchConversation(events.values(), [...changed.paths]);
 }

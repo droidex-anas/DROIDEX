@@ -201,6 +201,7 @@ function nonAssistantBlockEvent(
   block: Record<string, unknown>,
   messageRole: string | undefined,
   textOnly: boolean,
+  fullText: boolean,
 ): TranscriptEvent | null {
   const type = stringValue(block.type);
   if (type === 'tool_result') {
@@ -225,7 +226,7 @@ function nonAssistantBlockEvent(
   }
   if (messageRole === 'user' && type === 'text') {
     const stored = unescapeVisualize(nonEmpty(stringValue(block.text)));
-    const shown = userPromptDisplay(withoutSkillBody(stored));
+    const shown = userPromptDisplay(withoutSkillBody(stored), fullText);
     if ((!shown.text && !shown.sideChatReplies) || isSystemText(shown.text)) return null;
     const sourceProviderSessionId = base.role === 'primary' ? 'user' : base.sourceProviderSessionId;
     return event({ ...base, sourceProviderSessionId }, index, 'text', { ...shown, author: 'user' });
@@ -246,7 +247,7 @@ export const CARRIED_TEXT_TAGS = /^<\/?(?:pasted-content|quoted-text|reply-to-qu
 // A stored prompt as the chat shows it: plain text, never a runnable App, and
 // without the attached files' paths, the canvas pins, the side-chat answers or
 // the branch, design, app and side-chat framing it was sent with.
-export function userPromptDisplay(storedText: string) {
+export function userPromptDisplay(storedText: string, fullText = false) {
   const outer = attachedToPrompt(
     promptWithoutWaitingReports(promptWithoutTurnAttachments(storedText)),
   );
@@ -255,7 +256,8 @@ export function userPromptDisplay(storedText: string) {
   // cut to the part the user should see before the cap could cut that off.
   const words =
     branchPromptDisplayFromText(outer.text) ?? wakeWithoutHandover(outer.text) ?? outer.text;
-  const rawText = CARRIED_BLOCK_END.test(words) ? words : trimText(words, MAX_TEXT_CHARS);
+  const rawText =
+    fullText || CARRIED_BLOCK_END.test(words) ? words : trimText(words, MAX_TEXT_CHARS);
   // Design prompts once went out inside the App frame; both frames come off.
   const designDisplay = designPromptDisplayFromText(appPromptDisplayFromText(rawText) ?? rawText);
   // An App request wraps the whole composed prompt, frames and answers included.
@@ -376,7 +378,7 @@ export function parseSessionLineEvents(
     if (!activation.prompt) return [acknowledgement];
     return [
       event({ ...base, sourceProviderSessionId: 'user', role: 'primary' }, 0, 'text', {
-        ...userPromptDisplay(activation.prompt),
+        ...userPromptDisplay(activation.prompt, fullText),
         author: 'user',
         skills: [activation.skillName],
       }),
@@ -400,7 +402,7 @@ export function parseSessionLineEvents(
     const parsed =
       messageRole === 'assistant'
         ? assistantBlockEvent(base, index, block, forkPointId, fullText)
-        : nonAssistantBlockEvent(base, index, block, messageRole, textOnly);
+        : nonAssistantBlockEvent(base, index, block, messageRole, textOnly, fullText);
     if (parsed) {
       if (parsed.author === 'user' && line.id?.startsWith(STEER_MESSAGE_PREFIX))
         parsed.steered = true;

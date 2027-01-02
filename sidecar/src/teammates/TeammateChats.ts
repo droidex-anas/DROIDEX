@@ -18,7 +18,8 @@ import {
 } from '@droidex/protocol';
 import type { LiveSession, SessionCreateCommand } from '../SessionLifecycle.js';
 import type { SessionSummaryPatch } from '../SessionRegistry.js';
-import { branchConversation, BRANCH_CONTEXT_EVENTS, formatBranchPrompt } from '../branchPrompt.js';
+import { branchConversation } from '../branchConversation.js';
+import { formatBranchPrompt } from '../branchPrompt.js';
 import { errMsg } from '../errors.js';
 import type { LibraryMemory } from '../library/LibraryMemory.js';
 import type { ChatLaunch } from '../projects/sessions.js';
@@ -40,6 +41,7 @@ import type { TeammateSaveInput } from './teammateTools.js';
 import type { TeammateStore } from './TeammateStore.js';
 
 const REPLY_TAIL_EVENTS = 200;
+const HANDED_OVER_EVENTS = 2_000;
 
 type Memory = Pick<
   LibraryMemory,
@@ -352,13 +354,11 @@ export class TeammateChats {
     if (earlier.length === 0 || isSlashCommand(goal)) return undefined;
     const pages = await Promise.all(
       earlier.map(({ appSessionId }) =>
-        this.host
-          .transcriptPage(appSessionId, { limit: BRANCH_CONTEXT_EVENTS, fullText: true })
-          .then(
-            ({ events }) => events,
-            // One that cannot be read must not keep the teammate from going on.
-            () => [],
-          ),
+        this.host.transcriptPage(appSessionId, { limit: HANDED_OVER_EVENTS, fullText: true }).then(
+          ({ events }) => events,
+          // One that cannot be read must not keep the teammate from going on.
+          () => [],
+        ),
       ),
     );
     const said = pages.flat().filter(({ role, kind }) => role === 'primary' && kind === 'text');

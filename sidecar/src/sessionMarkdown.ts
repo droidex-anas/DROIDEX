@@ -48,7 +48,8 @@ function toolResultBlock(event: TranscriptEvent): string | null {
   return `**${label}${name}**\n\n${fenced(truncate(event.text, MAX_TOOL_CHARS))}`;
 }
 
-function blockFor(event: TranscriptEvent): string | null {
+/** One event of the conversation, or null for what is not part of it. */
+export function eventMarkdown(event: TranscriptEvent): string | null {
   if (event.canvasActivity) return `**Canvas:** ${event.canvasActivity.message}`;
   switch (event.kind) {
     case 'text':
@@ -80,15 +81,9 @@ export function transcriptToMarkdown(events: TranscriptEvent[], meta: SessionMar
     ...(meta.cwd ? [`- **Directory:** \`${meta.cwd}\``] : []),
     `- **Exported:** ${exportedAt.toISOString()}`,
   ].join('\n');
-  return [header, ...(meta.note ? [`> **Note:** ${meta.note}`] : []), conversationMarkdown(events)]
-    .filter((block) => block !== '')
-    .join('\n\n');
-}
-
-// The conversation alone, without the export header.
-export function conversationMarkdown(events: TranscriptEvent[]): string {
-  return events
-    .map(blockFor)
-    .filter((block): block is string => block !== null)
-    .join('\n\n');
+  return [
+    header,
+    ...(meta.note ? [`> **Note:** ${meta.note}`] : []),
+    ...events.map(eventMarkdown).filter((block) => block !== null),
+  ].join('\n\n');
 }
