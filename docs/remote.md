@@ -29,6 +29,15 @@ locked screen and asks for the laptop's pairing link. QR generation happens
 locally; neither the authenticator secret nor the identity pin goes to a QR
 service. The authenticator secret is held by the laptop and your authenticator.
 
+A pairing link can also carry an invite, a secret that stands in for the
+authenticator code. You still **Allow** the device. An invite is good for ten
+minutes and for one device, and a new one replaces the last. The laptop keeps it
+in memory only, so turning Remote off or quitting DROIDEX ends it. The browser
+takes it out of the address bar as it opens the link and never stores it. With an
+invite that no longer works, the browser asks for the code as usual. So does a
+laptop too old to know invites. A device the laptop already trusts connects
+without using the invite up.
+
 Under **Advanced**, choose how long the laptop trusts a device: 1 day, 7 days,
 30 days, or **Ask every time**. The time counts from the last visit, so a device you keep
 using never asks for a code again, and one left unused for that long is
@@ -52,8 +61,9 @@ browser clears its storage, scan the pairing link and approve it again.
 When a new browser asks to pair, the same dialog also opens on every browser
 the laptop remembers. Only a remembered device (1, 7 or 30 days) can allow or
 deny; a browser approved with **Ask every time** never sees it, and the laptop
-refuses its decision. A waiting browser can never approve itself: until it is approved, the
-laptop accepts nothing from it but its code. Trust is transitive: a device you
+refuses its decision. Only a remembered device can make an invite, too. A
+waiting browser can never approve itself: until it is approved, the laptop accepts nothing from it
+but its code or invite. Trust is transitive: a device you
 approve from your phone with a remembered trust duration can approve others in
 turn, so keep trust durations short if you lend a device out, and revoke from
 the laptop.
@@ -196,8 +206,8 @@ oldest, so a flood can slow pairing but cannot lock out the laptop or its
 trusted browsers. The desktop allows eight authorized browsers at once and
 additionally bounds each browser's bridge sockets, terminals, in-flight calls
 and encryption queue. Five incorrect authenticator codes lock new pairing for
-fifteen minutes; trusted browsers still unlock. Used time steps, including the
-code that finished setup, cannot be replayed.
+fifteen minutes; trusted browsers still unlock and an invite still works. Used
+time steps, including the code that finished setup, cannot be replayed.
 
 Desktop keys, authenticator and trusted devices are encrypted with the operating
 system keychain in `remote-access.bin` under the Electron profile. An unavailable

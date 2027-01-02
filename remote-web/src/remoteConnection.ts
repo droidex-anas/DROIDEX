@@ -105,6 +105,7 @@ export class RemoteConnection {
   constructor(
     readonly handle: string,
     readonly pin: string,
+    private invite?: string,
   ) {
     window.addEventListener('online', this.resume);
     document.addEventListener('visibilitychange', this.resume);
@@ -137,10 +138,11 @@ export class RemoteConnection {
   }
 
   // Always asked without a code first: the laptop may trust this browser, or
-  // still hold the code it passed before its phone went to sleep.
+  // still hold the code it passed before its phone went to sleep. An invite goes
+  // along, since the laptop only uses it up for a browser it does not know.
   private async introduce(link: Link): Promise<void> {
     if (!link.channel || !link.tunnel || !this.device) return;
-    const { code, device } = this;
+    const { code, device, invite } = this;
     this.code = undefined;
     this.codeSent = code !== undefined;
     const [signature, deviceName] = await Promise.all([
@@ -153,6 +155,7 @@ export class RemoteConnection {
       signature,
       deviceName,
       ...(code ? { code } : {}),
+      ...(invite ? { invite } : {}),
     } satisfies RemoteRequest);
   }
 
@@ -491,6 +494,7 @@ export class RemoteConnection {
       throw new Error('DROIDEX on your laptop is newer than this page. Reload to update it.');
     if (!this.device) return;
     this.attempts = 0;
+    this.invite = undefined;
     this.device = { ...this.device, expiresAt: message.expiresAt };
     // The app opens without waiting for storage.
     writeDevice(this.device).catch((error: unknown) => {
@@ -518,6 +522,7 @@ export class RemoteConnection {
 
   private async locked(): Promise<void> {
     if (!this.device) return;
+    this.invite = undefined;
     if (this.device.expiresAt > 0) this.wasTrusted = true;
     this.disconnectChannels('Unlock this browser to continue.');
     this.device = { ...this.device, expiresAt: 0 };

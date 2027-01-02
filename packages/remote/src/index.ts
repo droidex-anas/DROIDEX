@@ -1,4 +1,5 @@
 export * from './crypto';
+export * from './pairingLink';
 export * from './profile';
 export * from './totp';
 export * from './tunnel';

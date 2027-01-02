@@ -10,6 +10,7 @@ import {
   fingerprint,
   isRecord,
   publicKey,
+  readPairingLink,
   SendBudget,
   signIdentity,
   totpCode,
@@ -95,7 +96,7 @@ async function relayWithBrowser(laptopKey: JsonWebKey, browser: Identity, autoAu
       if (authenticate) void auth();
       settle();
     }
-    async function auth(count = 1, code?: string) {
+    async function auth(count = 1, code?: string, invite?: string) {
       await until(() => channel !== undefined);
       assert.ok(channel && tunnel);
       const request = {
@@ -104,6 +105,7 @@ async function relayWithBrowser(laptopKey: JsonWebKey, browser: Identity, autoAu
         signature: await signIdentity(identity.privateKey, channel.challenge),
         deviceName: 'Phone',
         ...(code ? { code } : {}),
+        ...(invite ? { invite } : {}),
       };
       for (let index = 0; index < count; index++) tunnel.send(request);
       await tunnel.flush();
@@ -490,6 +492,7 @@ test(
     ]);
     assert.ok(!refused.ok);
     assert.equal(refused.error, 'Approve new devices from a trusted device or your laptop.');
+    assert.equal((await call(ephemeral.browser, 'createRemoteInvite')).ok, false);
     assert.equal(host.snapshot().pending.length, 1);
 
     const approved = await call(relay, 'decideRemoteRequest', [newcomer.requestId, true]);
@@ -674,6 +677,38 @@ for (const trustDays of [0, 7] as const)
       await relay.until(() => removed.received.includes('locked'));
     },
   );
+
+test(
+  'an invite lets one browser ask without a code, until it is used, replaced or runs out',
+  { timeout: 10_000 },
+  async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const { host, relay } = await hostWithRememberedBrowser(t);
+    const scan = async (peerId: string, { url }: { url: string }) => {
+      const browser = relay.addBrowser(peerId, await createIdentity(), false);
+      await browser.auth(1, undefined, readPairingLink(url)?.invite);
+      await relay.until(() => browser.received.length > 0);
+      return browser;
+    };
+
+    const replaced = host.createInvite();
+    const live = host.createInvite();
+    assert.deepEqual((await scan('replaced', replaced)).received, ['locked']);
+    const invited = await scan('invited', live);
+    assert.deepEqual((await scan('second', live)).received, ['locked']);
+
+    // It only asks: the laptop still has to allow it.
+    assert.deepEqual(invited.received, ['pairing']);
+    const [request, ...others] = host.snapshot().pending;
+    assert.equal(others.length, 0);
+    await host.decide(request.id, true);
+    await relay.until(() => invited.received.includes('authorized'));
+
+    const late = host.createInvite();
+    t.mock.timers.setTime(late.expiresAt);
+    assert.deepEqual((await scan('late', late)).received, ['locked']);
+  },
+);
 
 test('a declined browser needs a new code', { timeout: 10_000 }, async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });

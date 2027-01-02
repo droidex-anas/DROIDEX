@@ -1,8 +1,12 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { HANDLE_PATTERN, isRecord } from '../../packages/remote/src/index';
+import {
+  HANDLE_PATTERN,
+  isRecord,
+  pairingLink,
+  readPairingLink,
+} from '../../packages/remote/src/index';
 import { LAST_HANDLE_KEY, readDevice } from './deviceStore';
-import { PIN_PATTERN } from './pairingLink';
 import { RemoteApp } from './RemoteApp';
 import { RemoteConnection } from './remoteConnection';
 import { createRemoteBrowserControls, createRemoteDesktopApi } from './remoteDesktopApi';
@@ -17,9 +21,14 @@ import '../../src/index.css';
 export async function startRemote(container: HTMLElement, requested: string): Promise<void> {
   applySystemTheme();
   trackVisibleViewport();
+  // An invite opened in this same tab only changes the fragment, which does not reload the page.
+  window.addEventListener('hashchange', () => {
+    if (readPairingLink(window.location.href)?.invite) window.location.reload();
+  });
   const root = createRoot(container);
   let handle = HANDLE_PATTERN.test(requested) ? requested : '';
-  let pin: string | null = null;
+  let pin: string | undefined;
+  let invite: string | undefined;
   let error = '';
   try {
     if (!requested) {
@@ -30,9 +39,16 @@ export async function startRemote(container: HTMLElement, requested: string): Pr
       }
     }
     if (handle) {
-      // A pairing link carries the laptop's key in its fragment, which never reaches a server.
-      const linked = new URLSearchParams(window.location.hash.slice(1)).get('key');
-      pin = linked && PIN_PATTERN.test(linked) ? linked : ((await readDevice(handle))?.pin ?? null);
+      const link = readPairingLink(window.location.href);
+      // The key may stay in the address bar and history, an invite may not.
+      if (link?.pin)
+        window.history.replaceState(
+          null,
+          '',
+          pairingLink(window.location.origin, handle, link.pin),
+        );
+      invite = link?.invite;
+      pin = link?.pin ?? (await readDevice(handle))?.pin;
     }
   } catch (reason) {
     error = reason instanceof Error ? reason.message : 'Browser storage is unavailable.';
@@ -42,7 +58,7 @@ export async function startRemote(container: HTMLElement, requested: string): Pr
     return;
   }
 
-  const connection = new RemoteConnection(handle, pin);
+  const connection = new RemoteConnection(handle, pin, invite);
   preloadApp();
   const controls = createRemoteBrowserControls(connection);
   window.droidex = createRemoteDesktopApi(connection, controls);

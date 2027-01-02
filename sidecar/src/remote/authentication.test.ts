@@ -55,6 +55,19 @@ test('five wrong pairing codes lock new pairing but not trusted devices', async 
   const { request: pairing } = await authRequest(channel, correct);
   assert.equal((await authenticateDevice(state, channel, pairing, () => true)).kind, 'locked');
 
+  // Only codes lock, so an invite still lets a browser ask.
+  const invite = { secret: 'the live invite', expiresAt: Date.now() + 60_000 };
+  const { request } = await authRequest(channel);
+  const invited = await authenticateDevice(
+    state,
+    channel,
+    { ...request, invite: invite.secret },
+    () => true,
+    undefined,
+    invite,
+  );
+  assert.equal(invited.kind, 'new');
+
   const trusted = await authRequest(channel);
   const device: RemoteDevice = {
     id: await fingerprint(trusted.browser.publicKey),

@@ -100,6 +100,7 @@ function createDesktopApi({ invoke, on }) {
     configureRemote: (patch) => invoke('remote-configure', patch),
     setupRemoteAuthenticator: () => invoke('remote-setup'),
     confirmRemoteAuthenticator: (code) => invoke('remote-confirm', code),
+    createRemoteInvite: () => invoke('remote-invite'),
     decideRemoteRequest: (id, approved) => invoke('remote-decide', { id, approved }),
     revokeRemoteDevice: (id) => invoke('remote-revoke', id),
     resetRemotePairing: () => invoke('remote-reset'),

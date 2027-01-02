@@ -97,6 +97,7 @@ export type RemoteDesktopEvent = (typeof REMOTE_DESKTOP_EVENTS)[number];
 const REMOTE_HOST_METHODS = [
   'getRemoteState',
   'decideRemoteRequest',
+  'createRemoteInvite',
   'editProfile',
   'readPendingNotificationSession',
   'ackNotificationActivate',
@@ -116,6 +117,8 @@ interface RemoteAuth {
   signature: string;
   deviceName: string;
   code?: string;
+  /** Older laptops ignore it and ask for the code. */
+  invite?: string;
 }
 
 /** Browser to laptop, inside the tunnel. */
@@ -163,7 +166,8 @@ export function remoteRequest(value: unknown): RemoteRequest {
         isRecord(value.publicKey) &&
         typeof value.signature === 'string' &&
         typeof value.deviceName === 'string' &&
-        (value.code === undefined || typeof value.code === 'string')
+        (value.code === undefined || typeof value.code === 'string') &&
+        (value.invite === undefined || typeof value.invite === 'string')
       )
         return {
           type: 'auth',
@@ -171,6 +175,7 @@ export function remoteRequest(value: unknown): RemoteRequest {
           signature: value.signature,
           deviceName: value.deviceName,
           ...(typeof value.code === 'string' ? { code: value.code } : {}),
+          ...(typeof value.invite === 'string' ? { invite: value.invite } : {}),
         };
       break;
     case 'ping':

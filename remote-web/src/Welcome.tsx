@@ -1,10 +1,10 @@
 import { useState, type SyntheticEvent } from 'react';
 import { ArrowRight } from '@droidex/icons';
+import { pairingLink, readPairingLink } from '../../packages/remote/src/index';
 import { Button } from '../../src/components/ui/Button';
 import { Field, Input } from '../../src/components/ui/Field';
 import { GateLayout, GateScreen } from './GateLayout';
 import { isStandalone } from './homeScreen';
-import { pastedPairingPath } from './pairingLink';
 
 /** Shown until this browser holds the pairing key of the laptop it should open. */
 export function Welcome({ handle, error }: { handle: string; error: string }) {
@@ -32,16 +32,19 @@ export function Welcome({ handle, error }: { handle: string; error: string }) {
           onSubmit={(event: SyntheticEvent<HTMLFormElement>) => {
             event.preventDefault();
             const input = new FormData(event.currentTarget).get('address');
-            const path = typeof input === 'string' ? pastedPairingPath(input) : null;
-            if (!path) {
+            const link = typeof input === 'string' ? readPairingLink(input) : null;
+            if (!link) {
               setFormError(
                 'Paste the pairing link from Settings → Connections on your laptop, or a username this browser already paired.',
               );
               return;
             }
             // A link to this same page only changes the fragment, which does not reload it.
-            const samePage = path.split('#')[0] === window.location.pathname;
-            window.location.assign(path);
+            const path = `/${link.handle}`;
+            const samePage = path === window.location.pathname;
+            window.location.assign(
+              link.pin ? pairingLink('', link.handle, link.pin, link.invite) : path,
+            );
             if (samePage) window.location.reload();
           }}
         >

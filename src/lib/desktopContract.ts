@@ -1,5 +1,10 @@
 import type { PublishedProfile } from '../../packages/remote/src/profile';
-import type { RemoteState, RemoteSettings, RemoteSetup } from '../../packages/remote/src/desktop';
+import type {
+  RemoteInvite,
+  RemoteSettings,
+  RemoteSetup,
+  RemoteState,
+} from '../../packages/remote/src/desktop';
 import type { ProfileUsageSnapshot } from '../features/profile/profileShare';
 import type {
   NativeBrowserDesignEvent,
@@ -545,6 +550,8 @@ export interface DroidexApi {
   configureRemote: (patch: Partial<RemoteSettings>) => Promise<RemoteState>;
   setupRemoteAuthenticator: () => Promise<RemoteSetup>;
   confirmRemoteAuthenticator: (code: string) => Promise<RemoteState>;
+  /** A pairing link that stands in for the authenticator code once. It ends the one before it. */
+  createRemoteInvite: () => Promise<RemoteInvite>;
   decideRemoteRequest: (id: string, approved: boolean) => Promise<RemoteState>;
   revokeRemoteDevice: (id: string) => Promise<RemoteState>;
   resetRemotePairing: () => Promise<RemoteState>;

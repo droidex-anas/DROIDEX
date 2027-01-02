@@ -1,19 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { pairingLink, pastedPairingPath } from '../remote-web/src/pairingLink';
+import { pairingLink, readPairingLink } from '../packages/remote/src/pairingLink';
 
 const PIN = 'a'.repeat(21) + '-' + 'B'.repeat(20) + '_';
+const INVITE = 'C'.repeat(43);
 
-test('a pasted pairing link from any Remote origin opens on this origin with its key', () => {
+test('a pasted or scanned pairing link gives its key, and its invite if it has one', () => {
   const link = pairingLink('https://droidex.vercel.app', 'ada', PIN);
-  assert.equal(pastedPairingPath(link), `/ada#key=${PIN}`);
-  assert.equal(pastedPairingPath(`  https://remote.example/ada#key=${PIN}\n`), `/ada#key=${PIN}`);
+  assert.deepEqual(readPairingLink(link), { handle: 'ada', pin: PIN });
+  const invited = pairingLink('https://remote.example', 'ada', PIN, INVITE);
+  assert.deepEqual(readPairingLink(`  ${invited}\n`), { handle: 'ada', pin: PIN, invite: INVITE });
 });
 
 test('a bare username opens the laptop this browser already paired', () => {
-  assert.equal(pastedPairingPath('ada'), '/ada');
-  assert.equal(pastedPairingPath('@ada'), '/ada');
+  assert.deepEqual(readPairingLink('ada'), { handle: 'ada' });
+  assert.deepEqual(readPairingLink('@ada'), { handle: 'ada' });
 });
 
 test('links without a valid username or laptop key are refused', () => {
@@ -27,5 +29,5 @@ test('links without a valid username or laptop key are refused', () => {
     `https://droidex.vercel.app/api#key=${PIN}`,
     `javascript:/ada#key=${PIN}`,
   ])
-    assert.equal(pastedPairingPath(input), null, input);
+    assert.equal(readPairingLink(input), null, input);
 });

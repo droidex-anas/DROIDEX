@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { authenticatorUri, createTotpSecret } from '../../../packages/remote/src/index.js';
 import { privateKeySchema } from './hostState.js';
 import { createPushIdentity } from './push.js';
@@ -12,10 +13,16 @@ import {
 import type { RemoteDevice } from '../../../packages/remote/src/desktop.js';
 import type { Stored } from './hostState.js';
 
+/** Lets one browser ask for approval without a code. Lives in memory only. */
+export interface Invite {
+  secret: string;
+  expiresAt: number;
+}
+
 type Authentication =
   | { kind: 'trusted'; device: RemoteDevice }
   | { kind: 'returning'; id: string }
-  | { kind: 'new'; id: string; key: JsonWebKey; name: string }
+  | { kind: 'new'; id: string; key: JsonWebKey; name: string; invite: Invite | null }
   | { kind: 'locked' };
 
 export async function authenticateDevice(
@@ -24,6 +31,7 @@ export async function authenticateDevice(
   value: unknown,
   isActive: () => boolean,
   isReturning: (id: string) => boolean = () => false,
+  invite: Invite | null = null,
 ): Promise<Authentication> {
   if (
     !isRecord(value) ||
@@ -47,6 +55,10 @@ export async function authenticateDevice(
   }
   // Its key already passed a code, which cannot be used twice.
   if (isReturning(id)) return { kind: 'returning', id };
+  const name = value.deviceName.trim() || 'Phone';
+  // Ahead of the lock: wrong codes must not stop an invite, nor an old invite count as one.
+  if (invite && invite.expiresAt > Date.now() && isSecret(value.invite, invite.secret))
+    return { kind: 'new', id, key, name, invite };
   if (
     state.lockedUntil > Date.now() ||
     typeof value.code !== 'string' ||
@@ -68,7 +80,14 @@ export async function authenticateDevice(
   state.lastStep = step;
   state.failures = 0;
   state.lockedUntil = 0;
-  return { kind: 'new', id, key, name: value.deviceName.trim() || 'Phone' };
+  return { kind: 'new', id, key, name, invite: null };
+}
+
+function isSecret(value: unknown, secret: string): boolean {
+  if (typeof value !== 'string') return false;
+  const given = Buffer.from(value);
+  const expected = Buffer.from(secret);
+  return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
 /** Trust counts from a device's last visit, so one in regular use never needs a new code. */

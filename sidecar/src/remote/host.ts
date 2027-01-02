@@ -3,6 +3,7 @@ import {
   identityKey,
   renewTrust,
   setupAuthenticator,
+  type Invite,
 } from './authentication.js';
 import { settingsSchema, importIdentity, validateUrls, loadHostState } from './hostState.js';
 import { claimHandle, RelayConnection } from './relayConnection.js';
@@ -13,6 +14,8 @@ import {
   HOST_SEND_LIMITS,
   isRecord,
   MAX_WAITING_FRAMES,
+  pairingLink,
+  randomNonce,
   SendBudget,
   Tunnel,
   verifyTotp,
@@ -30,6 +33,7 @@ import {
 } from '../../../packages/remote/src/application.js';
 import type {
   RemoteDevice,
+  RemoteInvite,
   RemotePending,
   RemoteSettings,
   RemoteState,
@@ -71,6 +75,7 @@ const MAX_WAITING_PEERS = 16;
 const DISMISS_FLUSH_MS = 2_000;
 // Longer than one relay socket lives unapproved, so the browser may come and go.
 const APPROVAL_MS = 10 * 60_000;
+const INVITE_MS = 10 * 60_000;
 // A phone that sleeps loses its socket. One approved for this connection only
 // may pick it up again within this long.
 const RETURN_MS = 5 * 60_000;
@@ -99,6 +104,7 @@ export async function createRemoteHost(options: {
   const peers = new Map<string, Peer>();
   const pending = new Map<string, Pending>();
   const away = new Map<string, { device: RemoteDevice; until: number }>();
+  let invite: Invite | null = null;
   // The session the laptop's latest notification was about. Push only reaches
   // remembered devices, so only they read it and follow it to that session.
   let attention: { appSessionId: string; expiresAt: number } | null = null;
@@ -177,7 +183,7 @@ export async function createRemoteHost(options: {
     },
   );
   function snapshot(): RemoteState {
-    const clientUrl = state.settings.clientUrl.replace(/\/$/, '');
+    const url = pairingUrl();
     return {
       ...state.settings,
       status,
@@ -187,10 +193,20 @@ export async function createRemoteHost(options: {
       pending: [...pending.values()].map((item) => item.view),
       usernameClaimed: state.usernameClaimed,
       authenticatorReady: state.authenticatorReady,
-      ...(pin && state.settings.profile.username
-        ? { pairingUrl: `${clientUrl}/${state.settings.profile.username}#key=${pin}` }
-        : {}),
+      ...(url ? { pairingUrl: url } : {}),
     };
+  }
+  function pairingUrl(secret?: string): string | null {
+    const { clientUrl, profile } = state.settings;
+    if (!pin || !profile.username) return null;
+    return pairingLink(clientUrl.replace(/\/$/, ''), profile.username, pin, secret);
+  }
+  function createInvite(): RemoteInvite {
+    const next = { secret: randomNonce(), expiresAt: Date.now() + INVITE_MS };
+    const url = pairingUrl(next.secret);
+    if (!state.settings.enabled || !url) throw new Error('Turn on Remote first');
+    invite = next;
+    return { url, expiresAt: next.expiresAt };
   }
   function temporaryDevices(): RemoteDevice[] {
     const connected = new Map<string, RemoteDevice>();
@@ -329,6 +345,7 @@ export async function createRemoteHost(options: {
     relay.stop();
     pending.clear();
     away.clear();
+    invite = null;
     options.keepAwake(false);
     status = 'off';
     changed();
@@ -451,6 +468,10 @@ export async function createRemoteHost(options: {
           throw new Error('Approve new devices from a trusted device or your laptop.');
         await decide(args[0], args[1], peer);
         return browserState(peer);
+      case 'createRemoteInvite':
+        if (!remembered(peer))
+          throw new Error('Add new devices from a trusted device or your laptop.');
+        return createInvite();
       case 'readPendingNotificationSession':
         if (attention && attention.expiresAt <= Date.now()) attention = null;
         return attention && remembered(peer) ? { appSessionId: attention.appSessionId } : null;
@@ -526,6 +547,7 @@ export async function createRemoteHost(options: {
       value,
       () => active(peer),
       (id) => pendingFrom(id) !== undefined || (away.get(id)?.until ?? 0) > Date.now(),
+      invite,
     );
     if (!active(peer)) return;
     if (result.kind === 'trusted') {
@@ -539,11 +561,13 @@ export async function createRemoteHost(options: {
     }
     await persist();
     if (!active(peer)) return;
-    if (result.kind === 'locked') {
+    // The invite may have been replaced while this was saved.
+    if (result.kind === 'locked' || (result.invite && result.invite !== invite)) {
       send(peer, { type: 'locked' });
       return;
     }
     if (pending.size >= 20) return;
+    if (result.invite) invite = null;
     const { id, key, name } = result;
     const pendingId = crypto.randomUUID();
     const expiresAt =
@@ -761,6 +785,7 @@ export async function createRemoteHost(options: {
         return snapshot();
       });
     },
+    createInvite,
     decide(id: unknown, approved: unknown) {
       return decide(id, approved);
     },

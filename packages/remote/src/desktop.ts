@@ -39,6 +39,10 @@ export interface RemoteState extends RemoteSettings {
   usernameClaimed: boolean;
   authenticatorReady: boolean;
 }
+export interface RemoteInvite {
+  url: string;
+  expiresAt: number;
+}
 export interface RemoteSetup {
   secret: string;
   uri: string;

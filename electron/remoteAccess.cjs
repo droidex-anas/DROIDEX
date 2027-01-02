@@ -81,6 +81,7 @@ function createRemoteAccess(options) {
       'remote-configure': async (patch) => (await host()).configure(patch),
       'remote-setup': async () => (await host()).setup(),
       'remote-confirm': async (code) => (await host()).confirm(code),
+      'remote-invite': async () => (await host()).createInvite(),
       'remote-decide': async (value) => (await host()).decide(value?.id, value?.approved),
       'remote-revoke': async (id) => (await host()).revoke(id),
       'remote-reset': async () => (await host()).reset(),
