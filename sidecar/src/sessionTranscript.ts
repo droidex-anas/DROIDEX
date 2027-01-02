@@ -102,6 +102,7 @@ export function parseTranscriptLines(
   providerSessionId: string,
   lines: readonly string[],
   role: SessionRole,
+  fullText = false,
 ): TranscriptEvent[] {
   const events: TranscriptEvent[] = [];
   const canvas = new CanvasToolPresentation(readCanvasToolBindings(appSessionId));
@@ -111,7 +112,10 @@ export function parseTranscriptLines(
     try {
       const stored = JSON.parse(trimmed) as StoredMessageLine | StoredSessionStart;
       events.push(
-        ...parseSessionLineEvents(appSessionId, providerSessionId, role, stored, { canvas }),
+        ...parseSessionLineEvents(appSessionId, providerSessionId, role, stored, {
+          fullText,
+          canvas,
+        }),
       );
     } catch {
       /* skip partial/corrupt JSONL rows */

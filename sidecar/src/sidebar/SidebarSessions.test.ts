@@ -154,16 +154,19 @@ function harness(options: {
 }
 
 test('Project chats are indistinguishable from missing ids for every sidebar tool', async () => {
+  const lineage = { kind: 'fork' as const, sourceAppSessionId: 'source', forkedAt: 1 };
   const { sidebar, calls } = harness({
-    sessions: [summary('caller'), summary('lead'), summary('worker')],
+    sessions: [summary('caller', { lineage }), summary('lead'), summary('worker')],
     projects: ['lead', 'worker'],
   });
   assert.deepEqual((await sidebar.list('caller')).sessions, []);
+  assert.equal((await sidebar.ownHistory('caller', 'source')).sessionId, 'source');
   for (const id of ['lead', 'worker', 'missing']) {
     const refusal = { message: 'No sidebar chat has that id. Use session_list.' };
     await assert.rejects(sidebar.read('caller', id), refusal);
     await assert.rejects(sidebar.send('caller', id, 'hi'), refusal);
     await assert.rejects(sidebar.stop('caller', id), refusal);
+    await assert.rejects(sidebar.ownHistory('caller', id), /only this chat and the one/);
   }
   assert.deepEqual(calls, []);
 });

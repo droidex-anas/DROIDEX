@@ -14,6 +14,7 @@ import test, { type TestContext } from 'node:test';
 
 import type { ProviderKind, ServerEvent, SessionSummary } from '@droidex/protocol';
 import type { Provider, ProviderForkSource, ProviderSession } from './providers/session.js';
+import { mcpSwitches } from './mcpSwitches.js';
 import { CodexProvider } from './providers/codex/CodexProvider.js';
 import {
   ProviderTranscriptFile,
@@ -43,7 +44,7 @@ test.after(() => {
 
 function storeTranscript(
   providerSessionId: string,
-  assistantText: string,
+  messages: readonly { role: 'user' | 'assistant'; content: readonly object[] }[],
   provider: 'droid' | 'codex' = 'droid',
 ): void {
   const dir =
@@ -60,12 +61,12 @@ function storeTranscript(
       cwd: home,
       sessionTitle: 'Source chat',
     },
-    {
+    ...messages.map((message, index) => ({
       type: 'message',
-      id: 'a1',
+      id: `m${String(index)}`,
       timestamp: '2026-06-12T00:00:00.000Z',
-      message: { role: 'assistant', content: [{ type: 'text', text: assistantText }] },
-    },
+      message,
+    })),
   ];
   writeFileSync(path, `${lines.map((line) => JSON.stringify(line)).join('\n')}\n`);
   const stat = statSync(path);
@@ -94,6 +95,10 @@ function storeTranscript(
   } finally {
     index.close();
   }
+}
+
+function said(role: 'user' | 'assistant', text: string) {
+  return { role, content: [{ type: 'text', text }] };
 }
 
 function summary(overrides: Partial<SessionSummary> & { appSessionId: string }): SessionSummary {
@@ -573,7 +578,7 @@ test('a fork that cannot run is refused with its client ref and copies nothing',
 
 test('a side chat on a chat with a turn in progress branches from its stored transcript', async (t) => {
   const h = harness(t, { streaming: true });
-  storeTranscript('source', 'Step one moves the schema.');
+  storeTranscript('source', [said('assistant', 'Step one moves the schema.')]);
 
   await h.forks.fork({
     type: 'session.fork',
@@ -599,6 +604,50 @@ test('a side chat on a chat with a turn in progress branches from its stored tra
   assert.equal(branch.lineage.sourceAppSessionId, 'source');
   assert.match(branch.prompt, /Is step one safe\?/);
   assert.match(branch.prompt, /Step one moves the schema\./);
+});
+
+test('a fork to another harness is told the first request and the newest messages, none of them cut', async (t) => {
+  const h = harness(t);
+  const long = (name: string, chars: number) => `<${name}>${'x'.repeat(chars)}</${name}>`;
+  storeTranscript('source', [
+    said('user', long('first', 20_000)),
+    {
+      role: 'assistant',
+      content: [{ type: 'tool_use', id: 't1', name: 'Edit', input: { file_path: '/repo/a.ts' } }],
+    },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'Edited.' }] },
+    ...Array.from({ length: 300 }, (_, index) =>
+      said(index % 2 ? 'user' : 'assistant', long(`m${String(index)}`, index > 296 ? 13_000 : 400)),
+    ),
+  ]);
+
+  const fork = async () => {
+    await h.forks.fork({
+      type: 'session.fork',
+      clientRef: 'ref-6',
+      appSessionId: 'source',
+      lineage: 'fork',
+      title: 'Fork',
+      provider: 'codex',
+      prompt: 'Go on',
+    });
+    return h.created[h.created.length - 1].branch.prompt;
+  };
+  const prompt = await fork();
+
+  assert.deepEqual(h.errors, []);
+  const opened = Array.from(prompt.matchAll(/<(\w+)>/g), ([, name]) => name);
+  const closed = Array.from(prompt.matchAll(/<\/(\w+)>/g), ([, name]) => name);
+  assert.deepEqual(opened, closed);
+  assert.deepEqual([opened[0], ...opened.slice(-3)], ['first', 'm297', 'm298', 'm299']);
+  assert.ok(opened.length < 300 && prompt.length < 61_000);
+  assert.match(prompt, /<\/first>\n\n\[Earlier messages are left out\. .*sessionId "source"/);
+  assert.match(prompt, /Files changed:\n- \/repo\/a\.ts$/);
+
+  const tools = { owner: 'droidex', harness: 'codex', name: 'droidex-sessions' } as const;
+  t.after(() => mcpSwitches.set([tools], true));
+  await mcpSwitches.set([tools], false);
+  assert.match(await fork(), /<\/first>\n\n\[Earlier messages are left out\.\]/);
 });
 
 test('a settled Codex side chat natively forks and runs on one app-server', async (t) => {
@@ -670,7 +719,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   const source = h.stored.get('source');
   assert.ok(source);
   h.stored.set('source', { ...source, cwd: h.dir });
-  storeTranscript('source', 'Step one moves the schema.', 'codex');
+  storeTranscript('source', [said('assistant', 'Step one moves the schema.')], 'codex');
 
   await h.forks.fork({
     type: 'session.fork',

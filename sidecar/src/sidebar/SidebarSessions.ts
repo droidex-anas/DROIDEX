@@ -335,6 +335,24 @@ export class SidebarSessions {
   async history(caller: string, target: string, before?: string) {
     const current = this.capture(caller, target);
     const { chat } = await this.target(caller, target, true);
+    const page = await this.historyPage(target, before);
+    if (!current()) throw new Error(NOT_IN_SIDEBAR);
+    return { ...this.entry(chat), ...page };
+  }
+
+  /** The same for an ordinary chat, which reads only itself and the chat it was branched from. */
+  async ownHistory(caller: string, target: string, before?: string) {
+    const { lineage } = this.admit(caller);
+    const isDeleted = this.host.organization(target)?.deletedAt !== undefined;
+    if (isDeleted || (target !== caller && target !== lineage?.sourceAppSessionId))
+      throw new Error('session_history reads only this chat and the one it was branched from.');
+    const current = this.capture(caller, caller);
+    const page = await this.historyPage(target, before);
+    if (!current()) throw new Error('Session is no longer available.');
+    return { sessionId: target, ...page };
+  }
+
+  private async historyPage(target: string, before?: string) {
     let limit = TAIL_EVENTS;
     const read = () => this.host.transcriptPage(target, { cursor: before, limit });
     let page = await read();
@@ -345,9 +363,7 @@ export class SidebarSessions {
       limit = Math.max(1, Math.floor((limit * PAGE_CHARS) / length));
       page = await read();
     }
-    if (!current()) throw new Error(NOT_IN_SIDEBAR);
     return {
-      ...this.entry(chat),
       messages: messagesOf(page.events),
       ...(page.olderCursor ? { before: page.olderCursor } : {}),
     };

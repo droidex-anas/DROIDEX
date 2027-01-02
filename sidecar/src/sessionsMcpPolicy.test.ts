@@ -8,7 +8,7 @@ import {
 } from './sessionsMcpPolicy.js';
 
 const LEVELS = ['off', 'low', 'medium', 'high'] as const;
-const FREE = ['check_limits', 'session_list', 'session_read'];
+const FREE = ['check_limits', 'session_list', 'session_read', 'session_history'];
 const ASKS_BELOW_HIGH = ['session_start', 'session_send', 'session_stop', 'teammate_save'];
 
 test('reading the sidebar never asks; acting on another chat asks below High', () => {

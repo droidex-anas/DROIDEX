@@ -568,8 +568,12 @@ are provider identities resolved to app-owned logical children. Child text,
 thinking, tools and completion summaries use child-owned transcripts, including
 between parent turns; approvals remain parent-scoped and retain the native tool
 context. Model-less child observations await exact model metadata before admission.
-Conversation copies use the same 2,000-event / 60,000-character transcript context
-budget as cross-provider branches. They start idle, without sending a prompt.
+Conversation copies are seeded with the same transcript context as a chat branched to
+another harness (`branchConversation`): up to 60,000 characters holding the first
+request and the newest messages, none of them cut, with a note where earlier ones are
+left out. In a branch the note names the source for `session_history`, where the
+harness has the session tools, and the files the chat's edits changed follow. Copies
+start idle, without sending a prompt.
 Primary Devin turns stamp a shared fork point on their text, thinking and tool
 records, so a selected answer includes the entire turn and excludes later turns.
 The provider creates a persisted ACP session with `cognition.ai/persistOnCreate`
