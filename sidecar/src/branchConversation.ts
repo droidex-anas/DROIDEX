@@ -8,11 +8,16 @@ import { eventMarkdown } from './sessionMarkdown.js';
 const MAX_CHARS = 60_000;
 const MAX_FILES_CHARS = 6_000;
 const SEPARATOR = '\n\n';
-const LEFT_OUT = '[Earlier messages are left out.]';
+
+interface BranchDetails {
+  changedFiles?: readonly string[];
+  /** The chat whose earlier messages the receiver can read with session_history. */
+  historyOf?: string;
+}
 
 export function branchConversation(
   events: Iterable<TranscriptEvent>,
-  changedFiles: readonly string[] = [],
+  { changedFiles = [], historyOf }: BranchDetails = {},
 ): string {
   const blocks: string[] = [];
   let firstRequest = -1;
@@ -23,7 +28,10 @@ export function branchConversation(
     blocks.push(block);
   }
   const files = changedFilesBlock(changedFiles);
-  const space = MAX_CHARS - files.length - LEFT_OUT.length - 2 * SEPARATOR.length;
+  const leftOut = historyOf
+    ? `[Earlier messages are left out. session_history reads them, newest first, with sessionId "${historyOf}".]`
+    : '[Earlier messages are left out.]';
+  const space = MAX_CHARS - files.length - leftOut.length - 2 * SEPARATOR.length;
   const request =
     firstRequest < 0
       ? []
@@ -34,7 +42,7 @@ export function branchConversation(
     SEPARATOR,
   );
   const isWhole = request.length + newest.length === blocks.length;
-  return [...request, isWhole ? '' : LEFT_OUT, ...newest, files].filter(Boolean).join(SEPARATOR);
+  return [...request, isWhole ? '' : leftOut, ...newest, files].filter(Boolean).join(SEPARATOR);
 }
 
 /** The files a conversation's own edits wrote, the last one written last. */

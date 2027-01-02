@@ -571,8 +571,9 @@ context. Model-less child observations await exact model metadata before admissi
 Conversation copies are seeded with the same transcript context as a chat branched to
 another harness (`branchConversation`): up to 60,000 characters holding the first
 request and the newest messages, none of them cut, with a note where earlier ones are
-left out. A branch also lists the files the chat's edits changed. Copies start idle,
-without sending a prompt.
+left out. In a branch the note names the source for `session_history`, where the
+harness has the session tools, and the files the chat's edits changed follow. Copies
+start idle, without sending a prompt.
 Primary Devin turns stamp a shared fork point on their text, thinking and tool
 records, so a selected answer includes the entire turn and excludes later turns.
 The provider creates a persisted ACP session with `cognition.ai/persistOnCreate`

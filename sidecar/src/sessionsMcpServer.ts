@@ -18,7 +18,12 @@ import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
 import { MODEL_GUIDE } from './sidebar/modelGuide.js';
 import type { OutsideCaller } from './sidebar/sessionCaller.js';
 import { outsideSessionStartTool, sessionStartTool } from './sidebar/sessionStartTool.js';
-import { sidebarHistoryTools, sidebarTools, type BotSends } from './sidebar/sidebarMcpTools.js';
+import {
+  ownHistoryTool,
+  sidebarHistoryTools,
+  sidebarTools,
+  type BotSends,
+} from './sidebar/sidebarMcpTools.js';
 import { worktreeTools, type WorktreeHost } from './sidebar/worktreeTools.js';
 import type { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { SpawnedChats } from './sidebar/spawnedChats.js';
@@ -81,6 +86,7 @@ export function createSessionsMcpServer(
     teammateSaveTool(appSessionId, teammates),
     checkLimitsTool(limits),
     ...sidebarTools(appSessionId, sidebar),
+    ownHistoryTool(appSessionId, sidebar),
     ...(watches ? prWatchTools(appSessionId, sidebar, watches) : []),
     ...secretTools(appSessionId, secrets),
     ...(tasks ? taskTools(appSessionId, tasks) : []),

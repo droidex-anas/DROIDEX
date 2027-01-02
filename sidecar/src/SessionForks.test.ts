@@ -14,6 +14,7 @@ import test, { type TestContext } from 'node:test';
 
 import type { ProviderKind, ServerEvent, SessionSummary } from '@droidex/protocol';
 import type { Provider, ProviderForkSource, ProviderSession } from './providers/session.js';
+import { mcpSwitches } from './mcpSwitches.js';
 import { CodexProvider } from './providers/codex/CodexProvider.js';
 import {
   ProviderTranscriptFile,
@@ -620,25 +621,33 @@ test('a fork to another harness is told the first request and the newest message
     ),
   ]);
 
-  await h.forks.fork({
-    type: 'session.fork',
-    clientRef: 'ref-6',
-    appSessionId: 'source',
-    lineage: 'fork',
-    title: 'Fork',
-    provider: 'codex',
-    prompt: 'Go on',
-  });
+  const fork = async () => {
+    await h.forks.fork({
+      type: 'session.fork',
+      clientRef: 'ref-6',
+      appSessionId: 'source',
+      lineage: 'fork',
+      title: 'Fork',
+      provider: 'codex',
+      prompt: 'Go on',
+    });
+    return h.created[h.created.length - 1].branch.prompt;
+  };
+  const prompt = await fork();
 
   assert.deepEqual(h.errors, []);
-  const { prompt } = h.created[0].branch;
   const opened = Array.from(prompt.matchAll(/<(\w+)>/g), ([, name]) => name);
   const closed = Array.from(prompt.matchAll(/<\/(\w+)>/g), ([, name]) => name);
   assert.deepEqual(opened, closed);
   assert.deepEqual([opened[0], ...opened.slice(-3)], ['first', 'm297', 'm298', 'm299']);
   assert.ok(opened.length < 300 && prompt.length < 61_000);
-  assert.match(prompt, /<\/first>\n\n\[Earlier messages are left out\.\]/);
+  assert.match(prompt, /<\/first>\n\n\[Earlier messages are left out\. .*sessionId "source"/);
   assert.match(prompt, /Files changed:\n- \/repo\/a\.ts$/);
+
+  const tools = { owner: 'droidex', harness: 'codex', name: 'droidex-sessions' } as const;
+  t.after(() => mcpSwitches.set([tools], true));
+  await mcpSwitches.set([tools], false);
+  assert.match(await fork(), /<\/first>\n\n\[Earlier messages are left out\.\]/);
 });
 
 test('a settled Codex side chat natively forks and runs on one app-server', async (t) => {

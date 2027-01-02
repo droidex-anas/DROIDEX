@@ -14,6 +14,7 @@ its tools, and nothing in it runs until a tool is called.
 | `teammate_save` | Adds a new [teammate](#teammates) with `add: true`, proposes one on a card without it, or changes one on the user's request. With only its name it returns what is saved | asks for a change or `add: true`, with everything it would save (runs when it proposes or only reads) | nothing, on OpenCode too |
 | `session_list` | Lists the sidebar's chats, workspace folders, saved teammates with what each is doing `now` (`teammates`, excluding the caller itself), and what the chats the caller started wait on the user for. `nestedUnder` gives the id and title of the chat one is nested under. `show` and `limit` narrow the chat list (30 chats by default, at most 100). | runs | never asks |
 | `session_read` | Reads one chat: its status, the approval or questions it waits on word for word with the question's id, its settings, up to 12,000 characters (start and end) of its latest reply, and `nestedUnder` | runs | never asks |
+| `session_history` | Reads what was said in the chat itself or in the one it was branched from, and in no other, a page at a time from the newest. A chat branched from a long one is told in its first message to use it for what was left out | runs | never asks |
 | `session_send` | Sends one chat, or a saved teammate by its name, a message, with `images` by absolute path if any, `answers` to the question `questionId` names, or for a teammate `report_back: false` so its answer shows to the user without waking this chat | asks (runs for a saved teammate, its own conversation, and a teammate chat this caller started) | that one chat |
 | `session_stop` | Stops the turn one chat is running and drops its queued messages | asks | that one chat |
 | `session_mark` | Pins, unpins, archives or renames one chat | asks | that one mark on that one chat |
@@ -190,7 +191,7 @@ These are Bot's alone:
 
 | Tool | What it does |
 | --- | --- |
-| `session_history` | Reads what the user and the agent said in one chat, a page at a time from the newest |
+| `session_history` | Reads what the user and the agent said in any one chat, a page at a time from the newest |
 | `session_search` | Finds up to 25 chats by the words in their messages, archived ones too, with the lines that match |
 | `session_archived` | Lists the chats the user archived. `session_read` and `session_history` read them |
 | `session_restore` | Puts an archived chat back in the sidebar |

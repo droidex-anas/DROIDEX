@@ -2,6 +2,7 @@ import { setImmediate } from 'node:timers/promises';
 import { harnessNames, ULTRACODE_UNSUPPORTED } from './providers/harnessNames.js';
 import { branchConversation, ChangedFiles } from './branchConversation.js';
 import { formatBranchPrompt } from './branchPrompt.js';
+import { hasSessionTools } from './chatMcpServers.js';
 import { resolveSessionChain, sessionFilePath } from './history.js';
 import {
   HARNESSES,
@@ -300,7 +301,7 @@ export class SessionForks {
         lineage,
         prompt: formatBranchPrompt(
           firstMessage(command.lineage, request),
-          await this.sourceConversation(source, command.lineage === 'side'),
+          await this.sourceConversation(source, provider, command.lineage === 'side'),
         ),
       },
     );
@@ -326,16 +327,20 @@ export class SessionForks {
 
   // A chat opened this run is indexed only once it closes, so a missing
   // transcript is looked for on disk before the branch gives up.
-  private async sourceConversation(source: SessionSummary, withWork: boolean): Promise<string> {
+  private async sourceConversation(
+    source: SessionSummary,
+    receiver: ProviderKind,
+    withWork: boolean,
+  ): Promise<string> {
     // Lines the source's writer still has queued are part of the conversation;
     // the read waits for them. A missing or unreadable file is found out by
     // the stored read below.
     if (source.provider !== 'droid')
       await this.d.readTranscript(source.appSessionId).catch(() => undefined);
-    let conversation = await storedConversation(source, withWork);
+    let conversation = await storedConversation(source, receiver, withWork);
     if (!conversation) {
       await this.d.indexSessionFiles(null);
-      conversation = await storedConversation(source, withWork);
+      conversation = await storedConversation(source, receiver, withWork);
     }
     if (!conversation) throw new Error('This chat has no stored messages to fork.');
     return conversation;
@@ -415,7 +420,11 @@ function newestLines(lines: string[], budgetChars: number): string[] {
 // The whole stored chat, a slice of lines at a time so that reading a long one
 // does not hold up the others. A side chat is asked about the work itself, so it
 // also gets the thinking and the tools; a fork to another harness what was said.
-async function storedConversation(source: SessionSummary, withWork: boolean): Promise<string> {
+async function storedConversation(
+  source: SessionSummary,
+  receiver: ProviderKind,
+  withWork: boolean,
+): Promise<string> {
   const { appSessionId, providerSessionId = appSessionId } = source;
   const events = new Map<string, TranscriptEvent>();
   const changed = new ChangedFiles();
@@ -433,5 +442,8 @@ async function storedConversation(source: SessionSummary, withWork: boolean): Pr
       await setImmediate();
     }
   }
-  return branchConversation(events.values(), [...changed.paths]);
+  return branchConversation(events.values(), {
+    changedFiles: [...changed.paths],
+    ...(hasSessionTools(receiver) ? { historyOf: appSessionId } : {}),
+  });
 }

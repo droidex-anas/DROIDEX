@@ -149,6 +149,10 @@ export function withoutUnusableMemory<T extends { systemPromptAppend?: string }>
   return isOff && context ? { ...context, systemPromptAppend: undefined } : context;
 }
 
+/** Whether ordinary chats on this harness get the session tools. */
+export const hasSessionTools = (kind: ProviderKind) =>
+  !mcpSwitches.isOff({ owner: 'droidex', harness: kind, name: SESSIONS_MCP_SERVER_NAME });
+
 /** The design system note asks for a Canvas tool, so it goes with Canvas. */
 export const hasCanvas = (kind: ProviderKind, purpose: SessionPurpose | undefined) =>
   purpose === 'design' ||
