@@ -76,7 +76,7 @@ export function ConnectionsPage() {
               >
                 Connect this PC
               </Button>
-              {list.rows.length > 0 && (
+              {(side === 'here' || list.rows.length > 0) && (
                 <Button icon={Plus} onClick={add}>
                   Add a PC
                 </Button>

@@ -153,11 +153,7 @@ export function Devices({
         {trouble && <FoldingRow key="trouble">{trouble}</FoldingRow>}
       </AnimatePresence>
       <PcRows side="here" list={list} rows={computers} />
-      {isEmpty && (
-        <p className="px-4 py-3.5 text-body text-muted">
-          No devices yet. Scan the code with your phone to add it.
-        </p>
-      )}
+      {isEmpty && <p className="px-4 py-3.5 text-body text-muted">No devices yet.</p>}
     </Card>
   );
 }

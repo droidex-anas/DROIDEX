@@ -205,6 +205,17 @@ html[data-theme='dark'] .macbook-deck img {
   height: 100%;
   background: var(--app-phone) 50% 8px / 100% auto no-repeat;
 }
+.horizon .scene-phone-screen::after {
+  position: absolute;
+  inset: 0;
+  background: #0a0a0a;
+  content: '';
+  opacity: 0;
+  transition: opacity 700ms var(--ease-smooth-out);
+}
+.horizon[data-stage='waiting'] .scene-phone-screen::after {
+  opacity: 1;
+}
 
 /* One device in a list: lit by day while it is connected, in the dark while it is not. */
 .device-tile {

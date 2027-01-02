@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { RefreshCw } from '@droidex/icons';
 import type { YourPcs } from '@droidex/protocol/wire';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../components/ui/cn';
 import { CodeCell } from '../../components/ui/CodeField';
+import { Tooltip } from '../../components/ui/Tooltip';
 import { TRANSITION } from '../../lib/motion';
 import { thisComputer } from '../../lib/thisComputer';
 import { PC_CODE } from './pcCode';
 import { PcPicture } from './PcPicture';
-import { PictureDialog, PictureWords } from './PictureDialog';
+import { PictureDialog, PictureWords } from '../connections/PictureDialog';
 import { yourPcsApi } from './yourPcs';
 import './pcCode.css';
 
@@ -41,6 +43,10 @@ export function ConnectPcDialog({
   }, [attempt]);
 
   const by = showing?.by ?? null;
+  const renew = () => {
+    setError('');
+    setAttempt(attempt + 1);
+  };
   if (linkedWith !== null)
     return (
       <PictureDialog
@@ -74,10 +80,10 @@ export function ConnectPcDialog({
       <div className="mt-6 flex h-16 w-full items-center justify-center">
         {error ? (
           <Button
+            icon={RefreshCw}
             className="w-48"
             onClick={() => {
-              setError('');
-              setAttempt(attempt + 1);
+              renew();
               words.current?.focus({ preventScroll: true });
             }}
           >
@@ -86,6 +92,18 @@ export function ConnectPcDialog({
         ) : (
           <Code code={showing?.code ?? null} isUsed={by !== null} />
         )}
+      </div>
+      <div className={cn('mt-3', error && 'invisible')}>
+        <Tooltip label="New code" placement="bottom">
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={RefreshCw}
+            aria-label="New code"
+            disabled={by !== null}
+            onClick={renew}
+          />
+        </Tooltip>
       </div>
     </PictureDialog>
   );

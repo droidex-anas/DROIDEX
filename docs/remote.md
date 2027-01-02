@@ -17,8 +17,9 @@ account, VPN or inbound laptop port is required.
    HTTPS client and WSS relay origins.
 3. **Link an authenticator**: scan the QR with an authenticator app and enter
    its current code.
-4. When Remote is live, scan the pairing code with your other device, or open
-   the pairing link there. Enter a fresh authenticator code in the browser,
+4. When Remote is live, **Add a phone** opens. Scan its code with your other
+   device, or choose **Copy link** and open the pairing link there. Enter a fresh
+   authenticator code in the browser,
    then **Allow** it in the dialog on the laptop, or in the same dialog on a
    phone or browser you paired earlier. It also waits under **Settings →
    Connections** with **Review**.
@@ -28,8 +29,8 @@ locked screen and asks for the laptop's pairing link. QR generation happens
 locally; neither the authenticator secret nor the identity pin goes to a QR
 service. The authenticator secret is held by the laptop and your authenticator.
 
-Choose how long the laptop trusts a device: 1 day, 7 days, 30 days, or
-**Ask every time**. The time counts from the last visit, so a device you keep
+Under **Advanced**, choose how long the laptop trusts a device: 1 day, 7 days,
+30 days, or **Ask every time**. The time counts from the last visit, so a device you keep
 using never asks for a code again, and one left unused for that long is
 forgotten. A browser approved with **Ask every time** may drop and return within
 five minutes; after that it needs a new code. It stays under **Connections**
@@ -93,7 +94,7 @@ In a paired browser, **Settings → Connections** offers **Install on Home Scree
 where the browser supports it (Chrome and Android). On iPhone and iPad, use
 Safari's Share → Add to Home Screen. A Home Screen app on iOS keeps its own
 storage, so it pairs once on its own: choose **Copy pairing link** in Safari
-(on the laptop, the same link stands under **Settings → Connections → Remote access**),
+(on the laptop, **Settings → Connections → Add a phone** has the same link),
 open the app, paste the link, enter an authenticator code and approve it from
 the laptop or from Safari.
 

@@ -1,10 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Copy, ExternalLink } from '@droidex/icons';
-import type { RemoteState } from '../../packages/remote/src/desktop';
+import { Copy } from '@droidex/icons';
 import { CheckSwap } from '../features/remote/CheckSwap';
-import { remoteClientHost } from '../features/remote/remoteAddress';
-import { useRemoteQr } from '../features/remote/useRemoteQr';
-import { openExternal } from '../lib/onboarding';
 import { Button } from './ui/Button';
 import { cn } from './ui/cn';
 
@@ -86,58 +82,5 @@ export function CopyButton({
     >
       {showLabel ? label : null}
     </Button>
-  );
-}
-
-/**
- * The one link to this laptop, under the switch that lets phones in: open it
- * here, copy it, or scan it with a phone. It carries the laptop's public key
- * fingerprint, so it pairs a new browser and reopens a paired one alike.
- */
-export function RemoteLink({
-  state,
-  url,
-  setError,
-}: {
-  state: RemoteState;
-  url: string;
-  setError: (message: string) => void;
-}) {
-  const qr = useRemoteQr(url, setError);
-  return (
-    <div className="flex items-center gap-6 px-4 pb-4 pt-1">
-      <div className="flex min-w-0 flex-1 flex-col items-start">
-        <h3 className="text-label text-muted">Your link</h3>
-        <button
-          type="button"
-          title={url}
-          className="mt-1 max-w-full truncate rounded-md text-heading text-primary underline-offset-4 hover:underline"
-          onClick={() => {
-            void openExternal(url);
-          }}
-        >
-          {remoteClientHost(state)}/{state.profile.username}
-        </button>
-        <p className="mt-2 text-pretty text-body text-muted">
-          Open it in any browser, or scan the code with your phone. A new device needs your
-          authenticator code and your approval here.
-        </p>
-        <div className="mt-4 flex gap-2">
-          <Button
-            variant="primary"
-            icon={ExternalLink}
-            onClick={() => {
-              void openExternal(url);
-            }}
-          >
-            Open
-          </Button>
-          <CopyButton value={url} label="Copy link" showLabel onError={setError} />
-        </div>
-      </div>
-      <div className="phone:hidden">
-        <QrTile image={qr} alt="QR code of your Remote link" compact />
-      </div>
-    </div>
   );
 }

@@ -8,7 +8,7 @@ import { thisComputer } from '../../lib/thisComputer';
 import { newDraft } from '../tabs/tabStrip';
 import { PC_CODE } from './pcCode';
 import { PcPicture } from './PcPicture';
-import { PictureDialog, PictureWords } from './PictureDialog';
+import { PictureDialog, PictureWords } from '../connections/PictureDialog';
 import { yourPcsApi } from './yourPcs';
 import './pcCode.css';
 

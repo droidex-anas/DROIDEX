@@ -1,20 +1,12 @@
 import { Button } from '../../components/ui/Button';
 import { PictureCard } from '../connections/PictureCard';
-import { ScenePhone } from '../scenes/Devices';
-import { Horizon, MacBook } from '../scenes/Machines';
+import { PhonePicture } from './PhonePicture';
 
 /** What Settings shows before Remote is set up, and the way in. */
 export function RemoteIntro({ onStart }: { onStart: () => void }) {
   return (
     <PictureCard
-      picture={
-        <Horizon stage="linked" wide>
-          <MacBook shows="new" />
-          <ScenePhone width={84}>
-            <div className="machine-phone" />
-          </ScenePhone>
-        </Horizon>
-      }
+      picture={<PhonePicture stage="linked" wide />}
       title="Your chats, on your phone"
       line="Open DROIDEX from any phone or browser."
     >

@@ -11,7 +11,7 @@ The picture on top of everything that links this computer with another device. I
 **The machines**
 - This computer is the MacBook on the left. The other one is a display, a Mac mini for a worker, or an iPhone.
 - On their screens is the real app with sample content. Take the pictures again when the app's look changes.
-- A screen that is off, or the Mac mini's dark light, means it was not heard from or is not linked yet.
+- A screen that is off, or the Mac mini's dark light, means it was not heard from or is not linked yet. A phone's screen comes on the same way.
 
 **With words**
 - `PictureDialog` and `PictureCard` put it on top, over one centred title, one line and one thing to do. The steps of a dialog change under the same picture.

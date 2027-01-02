@@ -1,15 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { RemoteState, TrustDays } from '../../packages/remote/src/desktop';
-import { CheckSwap } from '../features/remote/CheckSwap';
 import type { RunRemote } from '../features/remote/useRemoteAccess';
 import { thisComputer } from '../lib/thisComputer';
-import { RemoteLink } from './RemotePairing';
 import { RelayRow } from './RemoteRelay';
-import { SettingRow } from './settingsKit';
+import { SettingFold, SettingRow } from './settingsKit';
 import { Switch } from './Switch';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
-import { Collapse } from './ui/Collapse';
 import { Dialog, DialogActions, DialogTitle } from './ui/Dialog';
 import { Select } from './ui/Select';
 import { StatusText } from './ui/StatusText';
@@ -41,34 +38,16 @@ export function RemoteManagement({
   error,
   run,
   setError,
-  arriving,
-  onArrived,
 }: {
   state: RemoteState;
   busy: boolean;
   error: string;
   run: RunRemote;
   setError: (message: string) => void;
-  /** Setup just switched Remote on: the status confirms once it is live. */
-  arriving: boolean;
-  onArrived: () => void;
 }) {
   const api = window.droidex;
   const status = STATUS[state.status];
-  const [landed, setLanded] = useState(false);
-  const landing = arriving && state.status === 'connected';
-  useEffect(() => {
-    if (!landing) return;
-    setLanded(true);
-    const timer = window.setTimeout(() => {
-      setLanded(false);
-      onArrived();
-    }, 1200);
-    return () => {
-      window.clearTimeout(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per arrival: onArrived ends it
-  }, [landing]);
+  const [showsAdvanced, setShowsAdvanced] = useState(false);
   if (!api) return null;
   const keepAwake = `Keep ${thisComputer()} awake`;
   return (
@@ -80,39 +59,13 @@ export function RemoteManagement({
       )}
       <Card>
         <SettingRow switchControl label="Remote access" description={connectionDetail(state)}>
-          <CheckSwap swapped={landed} checkClassName="size-icon-md text-success">
-            <StatusText tone={status.tone}>{status.label}</StatusText>
-          </CheckSwap>
+          <StatusText tone={status.tone}>{status.label}</StatusText>
           <Switch
             label="Remote access"
             checked={state.enabled}
             disabled={busy}
             onChange={(enabled) => {
               void run(() => api.configureRemote({ enabled }));
-            }}
-          />
-        </SettingRow>
-        {state.pairingUrl && (
-          <Collapse open={state.enabled}>
-            <RemoteLink state={state} url={state.pairingUrl} setError={setError} />
-          </Collapse>
-        )}
-      </Card>
-      <Card>
-        <SettingRow
-          label="Trust devices for"
-          description="Counts from the last visit. After that, a device needs a new code."
-        >
-          <Select
-            label="Device trust duration"
-            value={String(state.trustDays)}
-            options={TRUST_OPTIONS.map((option) => ({
-              value: String(option.value),
-              label: option.label,
-            }))}
-            onChange={(value) => {
-              const choice = TRUST_OPTIONS.find((option) => String(option.value) === value);
-              if (choice) void run(() => api.configureRemote({ trustDays: choice.value }));
             }}
           />
         </SettingRow>
@@ -130,13 +83,38 @@ export function RemoteManagement({
             }}
           />
         </SettingRow>
-        <RelayRow state={state} busy={busy} run={run} />
-        <ResetPairing
-          busy={busy}
-          error={error}
-          setError={setError}
-          reset={() => run(() => api.resetRemotePairing())}
-        />
+        <SettingFold
+          label="Advanced"
+          open={showsAdvanced}
+          onToggle={() => {
+            setShowsAdvanced(!showsAdvanced);
+          }}
+        >
+          <SettingRow
+            label="Trust devices for"
+            description="Counts from the last visit. After that, a device needs a new code."
+          >
+            <Select
+              label="Device trust duration"
+              value={String(state.trustDays)}
+              options={TRUST_OPTIONS.map((option) => ({
+                value: String(option.value),
+                label: option.label,
+              }))}
+              onChange={(value) => {
+                const choice = TRUST_OPTIONS.find((option) => String(option.value) === value);
+                if (choice) void run(() => api.configureRemote({ trustDays: choice.value }));
+              }}
+            />
+          </SettingRow>
+          <RelayRow state={state} busy={busy} run={run} />
+          <ResetPairing
+            busy={busy}
+            error={error}
+            setError={setError}
+            reset={() => run(() => api.resetRemotePairing())}
+          />
+        </SettingFold>
       </Card>
     </>
   );

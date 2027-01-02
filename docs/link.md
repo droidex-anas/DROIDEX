@@ -33,7 +33,8 @@ The new PC shows a code such as `K7M4-QX9P`. You type it on a computer you alrea
 3. It shows the name of the new PC. Check it, choose **Link**, and both are linked at once.
 
 A code works once and for ten minutes. When it has run out, or a wrong one was typed, the new PC
-shows the next one by itself. Closing its window ends the code.
+shows the next one by itself. The arrows under the code do the same at once. Closing its window
+ends the code.
 
 On a worker, `npx droidex leave` forgets your computers and deletes its copies of your projects.
 

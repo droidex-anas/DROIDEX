@@ -1,5 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
+import { Plus } from '@droidex/icons';
 import { useState } from 'react';
+import { AddPhoneDialog } from '../features/remote/AddPhoneDialog';
 import { RemoteIntro } from '../features/remote/RemoteIntro';
 import { isRemoteSetUp, type useRemoteAccess } from '../features/remote/useRemoteAccess';
 import { useStoreSelector } from '../hooks/useStore';
@@ -7,6 +9,7 @@ import { EASE_SMOOTH_OUT, TRANSITION } from '../lib/motion';
 import { RemoteManagement } from './RemoteManagement';
 import { RemoteOnboarding } from './RemoteOnboarding';
 import { RelayRow } from './RemoteRelay';
+import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import { SectionHeader } from './ui/SectionHeader';
 
@@ -21,9 +24,8 @@ export function RemoteSettings({
   /** Nothing else is on the tab, so the introduction needs no heading. */
   isAlone: boolean;
 }) {
-  // Set when setup's last step switches Remote on, so the management view can
-  // confirm that it went live.
-  const [arriving, setArriving] = useState(false);
+  // Setup's last step opens it too: the first phone is what Remote was set up for.
+  const [isAdding, setIsAdding] = useState(false);
   const deepLinked = useStoreSelector(
     ({ settingsRequest }) =>
       settingsRequest?.tab === 'Connections' && settingsRequest.start === true,
@@ -34,9 +36,28 @@ export function RemoteSettings({
   let view: RemoteView = 'setup';
   if (state && isRemoteSetUp(state)) view = 'management';
   else if (!started && !state?.usernameClaimed) view = 'intro';
+  const link = state?.enabled ? state.pairingUrl : undefined;
   return (
     <section className="relative">
-      {!(isAlone && view === 'intro') && <SectionHeader title="Phones and browsers" />}
+      {!(isAlone && view === 'intro') && (
+        <SectionHeader
+          title="Phones and browsers"
+          action={
+            view === 'management' && (
+              <Button
+                size="sm"
+                icon={Plus}
+                disabled={!link}
+                onClick={() => {
+                  setIsAdding(true);
+                }}
+              >
+                Add a phone
+              </Button>
+            )
+          }
+        />
+      )}
       {!state && (
         <p role="alert" className="text-body text-danger">
           {error}
@@ -65,10 +86,6 @@ export function RemoteSettings({
                 error={error}
                 run={run}
                 setError={setError}
-                arriving={arriving}
-                onArrived={() => {
-                  setArriving(false);
-                }}
               />
             )}
             {view === 'setup' && (
@@ -80,7 +97,7 @@ export function RemoteSettings({
                   run={run}
                   setError={setError}
                   onTurnOn={() => {
-                    setArriving(true);
+                    setIsAdding(true);
                   }}
                 />
                 <Card>
@@ -90,6 +107,15 @@ export function RemoteSettings({
             )}
           </motion.div>
         </AnimatePresence>
+      )}
+      {state && link && isAdding && (
+        <AddPhoneDialog
+          state={state}
+          url={link}
+          onClose={() => {
+            setIsAdding(false);
+          }}
+        />
       )}
     </section>
   );
