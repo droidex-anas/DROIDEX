@@ -48,6 +48,7 @@ In code this is `usePopoverPosition` (`src/components/ui/usePopoverPosition.ts`)
 - **Something new gets an `Announcement`** ([Announcement](components/Announcement.md)): the thing itself on top, a few words and one button under it. It is the only way the app advertises anything.
 - **Blur on its own layer.** Wherever blur is used, put `backdrop-filter` on a `::before` pseudo-layer behind the content, not on the element itself. The content then repaints without re-running the blur, which keeps animations smooth. The translucent sidebar has no CSS blur: macOS blurs the desktop behind the window, which a backdrop filter cannot see.
 - **Exits need no wrapper.** A `Dialog` fades a copy of its last frame when it unmounts, so it closes the same way however the caller mounts it. Don't wrap it in `AnimatePresence`.
+- **Steps grow.** A `Dialog` that goes through steps names each one in `step`, and its panel grows into the next instead of jumping.
 
 ## Motion tokens
 

@@ -6,11 +6,13 @@ import { Button } from '../../components/ui/Button';
 import { Dialog, DialogActions, DialogBody, DialogTitle } from '../../components/ui/Dialog';
 import { Input } from '../../components/ui/Field';
 import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
+import { dismissRemoteApproval, holdPcApprovals } from '../../lib/remoteApprovalUi';
 import { listed } from '../../lib/secrets';
+import { thisComputer } from '../../lib/thisComputer';
 import { CheckSwap } from '../remote/CheckSwap';
 import { newDraft } from '../tabs/tabStrip';
 import { Machine, PcPicture } from './PcPicture';
-import { yourPcsApi } from './yourPcs';
+import { yourPcsApi, type WaitingPc } from './yourPcs';
 
 /** As long as the link holds: JOIN_MS in sidecar/src/link/myPcs.ts. */
 const LINK_MS = 10 * 60_000;
@@ -25,7 +27,7 @@ interface LinkStep {
 }
 interface AllowStep {
   at: 'allow';
-  pc: YourPcs['waiting'][number];
+  pc: WaitingPc;
 }
 interface LinkedStep {
   at: 'linked';
@@ -43,19 +45,45 @@ function whoCame({ kind, before }: LinkStep, { pcs, waiting }: YourPcs) {
   return joined && ({ at: 'linked', kind, name: joined.name, untold: [] } satisfies LinkedStep);
 }
 
-/** From the pick of what it is to the linked PC. Closing it leaves the link as it is. */
-export function AddPcDialog({ state, onClose }: { state: YourPcs; onClose: () => void }) {
-  const [step, setStep] = useState<{ at: 'pick' } | LinkStep | AllowStep | LinkedStep>({
-    at: 'pick',
-  });
+/**
+ * From the pick of what it is to the linked PC, or from a computer that waits. Closing it
+ * leaves the link, and the computer waiting, as they are.
+ */
+export function AddPcDialog({
+  state,
+  allow: waiting,
+  onClose,
+}: {
+  state: YourPcs;
+  /** Opens on this computer's question. */
+  allow?: WaitingPc;
+  onClose: () => void;
+}) {
+  const [step, setStep] = useState<{ at: 'pick' } | LinkStep | AllowStep | LinkedStep>(
+    waiting ? { at: 'allow', pc: waiting } : { at: 'pick' },
+  );
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState('');
+  useEffect(holdPcApprovals, []);
 
   const came = step.at === 'link' && whoCame(step, state);
   if (came) {
     setStep(came);
     setError('');
   }
+
+  const close = () => {
+    if (step.at === 'allow') dismissRemoteApproval(step.pc.id);
+    onClose();
+  };
+  const isGone =
+    step.at === 'allow' &&
+    !isBusy &&
+    error === '' &&
+    !state.waiting.some(({ id }) => id === step.pc.id);
+  useEffect(() => {
+    if (isGone) onClose();
+  }, [isGone, onClose]);
 
   const makeLink = async (kind: PcKind) => {
     const before = new Set([...state.pcs, ...state.waiting].map(({ id }) => id));
@@ -66,24 +94,26 @@ export function AddPcDialog({ state, onClose }: { state: YourPcs; onClose: () =>
     if (answer.ok) setStep({ at: 'link', kind, before, ...answer.value });
     else setError(answer.error);
   };
-  const allow = async ({ id, name }: AllowStep['pc']) => {
+  const allow = async ({ id, name }: WaitingPc) => {
     setIsBusy(true);
+    setError('');
     const answer = await yourPcsApi().allow({ id });
     setIsBusy(false);
     if (answer.ok) setStep({ at: 'linked', kind: 'computer', name, untold: answer.value.untold });
     else setError(answer.error);
   };
-  const turnAway = async ({ id }: AllowStep['pc']) => {
+  const turnAway = async ({ id }: WaitingPc) => {
     setIsBusy(true);
+    setError('');
     const answer = await yourPcsApi().remove({ id });
     setIsBusy(false);
-    if (answer.ok) onClose();
+    if (answer.ok) close();
     else setError(answer.error);
   };
 
   // Each step is a component of its own, so a focused button never turns into "Allow".
   return (
-    <Dialog size="form" onClose={onClose} dismissible={!isBusy}>
+    <Dialog size="form" step={step.at} onClose={close} dismissible={!isBusy}>
       {step.at === 'pick' && (
         <PickKind isBusy={isBusy} onPick={(kind) => void makeLink(kind)} onClose={onClose} />
       )}
@@ -141,7 +171,7 @@ function PickKind({
         <KindCard
           kind="worker"
           label="Worker"
-          description="It needs no DROIDEX and no screen, like a server. It only runs commands."
+          description="It needs no app and no screen, like a server. It only runs commands."
           disabled={isBusy}
           onPick={onPick}
         />
@@ -175,7 +205,7 @@ function KindCard({
       onClick={() => {
         onPick(kind);
       }}
-      className="flex select-none flex-col rounded-lg bg-elevated p-2 text-left transition-colors duration-150 ease-out enabled:hover:bg-active"
+      className="flex select-none flex-col rounded-lg bg-elevated p-2 text-left transition duration-150 ease-out enabled:hover:bg-active enabled:active:scale-97"
     >
       <span className="flex w-full justify-center rounded-md bg-bg py-6">
         <Machine kind={kind} />
@@ -221,7 +251,9 @@ function UseLink({
             number={1}
             title={isWorker ? 'Get the other PC ready' : 'On the other computer, open DROIDEX'}
           >
-            {isWorker ? 'It needs Git and Node 22.13 or newer.' : 'Go to Settings, then Your PCs.'}
+            {isWorker
+              ? 'It needs Git and Node 22.13 or newer.'
+              : 'Go to Settings, Connections, and choose Paste a link.'}
           </Step>
           <Step
             number={2}
@@ -229,7 +261,7 @@ function UseLink({
           >
             <LinkField
               key={link}
-              value={isWorker ? `npx droidex serve ${link}` : link}
+              value={isWorker ? `npx -y droidex serve ${link}` : link}
               isCommand={isWorker}
               isRenewing={isBusy}
               onRenew={onRenew}
@@ -348,8 +380,8 @@ function AllowComputer({
           <PcPicture here={here} there={name} kind="computer" stage="asking" />
         </div>
         <p className="mt-4 text-pretty text-body text-secondary">
-          It used your link. Once allowed, it can control this computer: it can run anything here,
-          as you. You can turn that off later.
+          It used your link. Once allowed, it can control {thisComputer()}: it can run anything
+          here, as you. You can turn that off later.
         </p>
       </DialogBody>
       <DialogActions>
@@ -378,8 +410,9 @@ function Linked({
   const example = `Run the tests on ${name}`;
   const startChat = () => {
     onClose();
-    dispatch({ type: 'TOGGLE_SETTINGS' });
-    dispatch({ type: 'START_CHAT', ...newDraft(getState(), 'chat') });
+    const state = getState();
+    if (state.settingsOpen) dispatch({ type: 'TOGGLE_SETTINGS' });
+    dispatch({ type: 'START_CHAT', ...newDraft(state, 'chat') });
     dispatch({ type: 'SEED_COMPOSER', text: example });
   };
   return (

@@ -1,4 +1,4 @@
-import { RemoteSettings } from './RemoteSettings';
+import { ConnectionsPage } from '../features/connections/ConnectionsPage';
 import { RemoteBrowserSettings } from './RemoteBrowserSettings';
 import { PersonalisationSettings } from '../features/library/PersonalisationSettings';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
@@ -10,7 +10,7 @@ import {
   Settings,
   CircleArrowUp,
   Personalisation,
-  Remote,
+  ConnectedNodes,
   Palette,
   Bell,
   Configuration,
@@ -89,7 +89,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { label: 'General', icon: Settings },
       { label: 'Setup & updates', icon: CircleArrowUp },
       { label: 'Personalisation', icon: Personalisation },
-      { label: 'Remote', icon: Remote },
+      { label: 'Connections', icon: ConnectedNodes },
       { label: 'Appearance', icon: Palette },
       { label: 'Notifications', icon: Bell },
       { label: 'Suggestions', icon: Lightbulb },
@@ -121,7 +121,7 @@ const TAB_ICONS: ReadonlyMap<SettingsTab, IconComponent> = new Map(
   NAV.flatMap(({ items }) => items.map(({ label, icon }) => [label, icon] as const)),
 );
 // Notifications are the laptop's desktop banners; a paired browser turns on its
-// own alerts under Remote. Secrets are typed and managed only where the Keychain
+// own alerts under Connections. Secrets are typed and managed only where the Keychain
 // holding them is, and only the laptop can grant control of itself.
 const LAPTOP_ONLY_TABS: ReadonlySet<SettingsTab> = new Set([
   'Notifications',
@@ -289,8 +289,8 @@ export default function SettingsPanel() {
     case 'Personalisation':
       content = <PersonalisationSettings />;
       break;
-    case 'Remote':
-      content = remote ? <RemoteBrowserSettings /> : <RemoteSettings />;
+    case 'Connections':
+      content = remote ? <RemoteBrowserSettings /> : <ConnectionsPage />;
       break;
     case 'Appearance':
       content = <AppearanceSection />;

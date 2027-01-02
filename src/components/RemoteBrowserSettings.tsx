@@ -30,7 +30,7 @@ function trustLabel(trustedUntil: number): string {
   return `Trusted until ${until}`;
 }
 
-/** Settings → Remote inside a paired browser: this browser's own pairing. */
+/** Settings → Connections inside a paired browser: this browser's own pairing. */
 export function RemoteBrowserSettings() {
   const controls = remoteBrowser();
   const [notifications, setNotifications] = useState<RemoteNotificationState | null>(null);
@@ -86,7 +86,7 @@ export function RemoteBrowserSettings() {
   };
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Remote" description="This browser runs DROIDEX from your laptop." />
+      <PageHeader title="Connections" description="This browser runs DROIDEX from your laptop." />
       {error !== '' && !confirmingForget && (
         <p role="alert" className="text-caption text-danger">
           {error}
@@ -189,7 +189,7 @@ export function RemoteBrowserSettings() {
           <DialogTitle>Forget this browser?</DialogTitle>
           <p id="remote-forget-description" className="mt-3 text-body text-secondary">
             This browser’s key is deleted and the connection closes. To come back, pair it again
-            from Settings → Remote on your laptop.
+            from Settings → Connections on your laptop.
           </p>
           {error && (
             <p role="alert" className="mt-3 text-label text-danger">

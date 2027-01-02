@@ -25,5 +25,5 @@ console.log(`
 A phone needs HTTPS. Keep one address, so it stays paired between runs:
   tailscale serve --bg 1421      private to your own devices
   cloudflared tunnel run <name>  a named tunnel; quick tunnels change address each run
-Then put that address in Settings > Remote > Self-host Remote > Web client URL,
+Then put that address in Settings > Connections > Relay > Change… > Web client URL,
 and allow it at your relay (WEB_ORIGIN takes a comma-separated list).`);

@@ -274,7 +274,7 @@ export function ProfilePage() {
           blocker={browser ? null : publishBlocker(usage, publication, remoteReady)}
           onOpenRemote={() => {
             closeDialog();
-            dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Remote' } });
+            dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Connections' } });
           }}
           onClose={closeDialog}
         />

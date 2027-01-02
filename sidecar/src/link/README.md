@@ -79,7 +79,7 @@ removals around. Anas chose the one-step page design instead, accepting three co
 
 - A computer that may control a PC owns it, also when hacked, until it is removed,
   and can put any PC on its page or take it off.
-- "Can control this computer" is about this one computer. A computer that is off here
+- The switch under "Control this computer" is about this one computer. A computer that is off here
   may still control the user's other PCs, and those may control this one. To cut it
   off everywhere, remove it.
 - A PC that is off learns of a removal when it next reaches the computer that removed

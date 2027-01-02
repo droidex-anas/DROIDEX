@@ -18,7 +18,7 @@ export default function RemoteAnnouncement({ onClose }: { onClose: () => void })
             onClose();
             dispatch({
               type: 'OPEN_SETTINGS',
-              request: { tab: 'Remote', start: true },
+              request: { tab: 'Connections', start: true },
             });
           }}
         >

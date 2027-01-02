@@ -13,13 +13,13 @@ export function Welcome({ handle, error }: { handle: string; error: string }) {
   // A Home Screen app on iPhone starts with storage of its own, so it pairs once from a pasted link.
   const installed = isStandalone();
   let line =
-    'Pair it once: on your laptop, open Settings → Remote and scan the code. Then every project, chat and terminal is here too.';
+    'Pair it once: on your laptop, open Settings → Connections and scan the code. Then every project, chat and terminal is here too.';
   if (handle)
     line =
-      'On your laptop, open Settings → Remote and scan its pairing code with this device, or open its pairing link here.';
+      'On your laptop, open Settings → Connections and scan its pairing code with this device, or open its pairing link here.';
   else if (installed)
     line =
-      'This app pairs once, separately from your browser. On your laptop, open Settings → Remote, copy the pairing link and paste it below.';
+      'This app pairs once, separately from your browser. On your laptop, open Settings → Connections, copy the pairing link and paste it below.';
   return (
     <GateLayout handle={handle || undefined} scene="pair">
       <GateScreen
@@ -35,7 +35,7 @@ export function Welcome({ handle, error }: { handle: string; error: string }) {
             const path = typeof input === 'string' ? pastedPairingPath(input) : null;
             if (!path) {
               setFormError(
-                'Paste the pairing link from Settings → Remote on your laptop, or a username this browser already paired.',
+                'Paste the pairing link from Settings → Connections on your laptop, or a username this browser already paired.',
               );
               return;
             }

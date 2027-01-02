@@ -18,13 +18,19 @@ There is no port to open and no SSH to set up. The PCs meet at the relay that
 - A **worker** has no window and only does what it is asked. It needs Git and Node 22.13 or
   newer, and no sign-in to GitHub or an AI.
 
-This release has no page for it in the app yet. The window's calls are there
-(`window.droidex.yourPcs`), and developers can [try it](#try-it) with copies on one PC.
+Everything about it stands under **Settings → Connections**. **Control this Mac** lists what
+may control this one, together with your phones and browsers. **Control other devices** lists
+the PCs an agent here can run things on. Developers can [try it](#try-it) with copies on one PC.
 
 ## Link a PC
 
-One computer makes a link, which holds for ten minutes. The new PC opens it: a computer waits
-until you allow it, a worker is in at once.
+Choose **Control other devices → Add a PC** on a computer. It makes a link, which works once and
+holds for ten minutes.
+
+- **For a computer,** open **Settings → Connections** there, choose **Paste a link** and paste it.
+  Then your first computer asks whether to allow it. Closing that question is no answer: the
+  computer goes on waiting under **Control this Mac** with **Review**.
+- **For a worker,** run the command you see there and keep it running. It is in at once.
 
 A worker gets the link as part of its command, so someone else signed in to that same PC could
 read it there and use it first. Your new PC then says that the link was already used. If you
@@ -41,9 +47,10 @@ A removed PC can't come back without a new link. If a PC is off or has no intern
 DROIDEX names it. It learns of the change within ten minutes of being back, once the computer
 you removed it on is on too, and keeps its old list until then.
 
-**Can control this computer** is about that one computer. Turning it off refuses new commands
-there, and one that already runs finishes. The other PC can still use the rest of yours, and
-those can use this computer. To cut a PC off everywhere, remove it, which also stops what it runs.
+The switch next to a PC under **Control this Mac** is about this one computer. Turning it off
+refuses new commands here, and one that already runs finishes. The other PC can still use the
+rest of yours, and those can use this computer. To cut a PC off everywhere, remove it, which also
+stops what it runs.
 
 A computer that may control a PC can run anything there as you. Link only PCs that are yours.
 

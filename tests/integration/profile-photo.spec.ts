@@ -45,6 +45,8 @@ async function asPairedBrowser(page: Page): Promise<void> {
         setNotifications: pending,
         forget: pending,
       },
+      // Linked PCs belong to DROIDEX's own window; a paired browser has no such calls.
+      yourPcs: undefined,
       getRemoteState: () => Promise.resolve(state),
       onRemoteState: (listener: (next: unknown) => void) => {
         listeners.add(listener);

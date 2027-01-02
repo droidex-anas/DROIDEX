@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown } from '@droidex/icons';
 import { cn } from './ui/cn';
+import { Card } from './ui/Card';
 import { Collapse, FoldChevron } from './ui/Collapse';
 import { useFound } from './ui/found';
 import { PickedMark } from './ui/PickedMark';
@@ -57,6 +58,23 @@ export function SettingRow({
       </div>
       {children}
     </div>
+  );
+}
+
+/* ── stands in for a list of rows on their way ── */
+export function LoadingRows({ label }: { label: string }) {
+  return (
+    <Card role="status" aria-label={label} className="skeleton-delayed">
+      {(['34%', '42%'] as const).map((width) => (
+        <div key={width} className="flex items-center gap-2.5 px-4 py-3.5">
+          <div className="skeleton-block size-4 shrink-0 rounded-md" aria-hidden />
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="skeleton-block h-3.5" style={{ width }} aria-hidden />
+            <div className="skeleton-block h-2.5 w-40" aria-hidden />
+          </div>
+        </div>
+      ))}
+    </Card>
   );
 }
 

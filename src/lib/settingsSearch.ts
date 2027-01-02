@@ -14,7 +14,7 @@ export type SettingsTab =
   | 'General'
   | 'Setup & updates'
   | 'Personalisation'
-  | 'Remote'
+  | 'Connections'
   | 'Appearance'
   | 'Notifications'
   | 'Suggestions'
@@ -73,7 +73,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'library',
   ]),
   e('Personalisation', 'Memory upkeep', ['learn', 'finished chats', 'tidy', 'small model']),
-  e('Remote', 'Remote', [
+  e('Connections', 'Connections', [
     'remote access',
     'phone',
     'pair',
@@ -82,6 +82,12 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'relay',
     'keep awake',
     'remote control',
+    'your pcs',
+    'computer',
+    'worker',
+    'server',
+    'link',
+    'run tests',
   ]),
 
   // ── Notifications (shared control definitions) ───────────────────────────

@@ -164,7 +164,7 @@ export class CallDesk {
     if (known) return known;
     if (wanted.needsControl && !this.list.mayControl(callerId))
       return refuse(
-        `${from.name} may not control ${this.ownName}. Turn “Can control this computer” on for it on ${this.ownName}.`,
+        `${from.name} may not control ${this.ownName}. Turn its switch on under Settings → Connections on ${this.ownName}.`,
       );
     if (this.isStale(call, pc, wanted.isList, now))
       return refuse(

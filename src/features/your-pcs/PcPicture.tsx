@@ -1,5 +1,9 @@
+import { motion } from 'framer-motion';
 import type { PcKind } from '@droidex/protocol/wire';
 import { cn } from '../../components/ui/cn';
+import { TRANSITION } from '../../lib/motion';
+import { thisComputer } from '../../lib/thisComputer';
+import { capitalise } from '../projects/projectNames';
 
 /** A monitor with a small DROIDEX on it, or a server with no screen: the shapes of the rows' icons. */
 export function Machine({ kind, dim = false }: { kind: PcKind; dim?: boolean }) {
@@ -75,7 +79,12 @@ export function PcPicture({
       <NamedMachine name={here} kind="computer" />
       <div className="-mx-8 flex h-20 w-32 shrink-0 items-center justify-center gap-3">
         {stage === 'linked' ? (
-          <span className="h-0.5 w-full rounded-full bg-text" />
+          <motion.span
+            initial={{ scaleX: 0 }}
+            animate={{ scaleX: 1 }}
+            transition={TRANSITION.move}
+            className="h-0.5 w-full origin-left rounded-full bg-text"
+          />
         ) : (
           [0, 1, 2, 3, 4].map((dot) => (
             <span
@@ -98,6 +107,39 @@ function NamedMachine({ name, kind, dim }: { name: string; kind: PcKind; dim?: b
       <span className="max-w-full truncate text-caption text-secondary" title={name}>
         {name}
       </span>
+    </div>
+  );
+}
+
+/** What linking a PC is for, before there is one. */
+export function AskedHereRunThere() {
+  return (
+    <div
+      role="img"
+      aria-label={`A chat on ${thisComputer()} asks for the tests, and another PC runs them`}
+      className="flex select-none items-center gap-3 text-left phone:flex-col"
+    >
+      <figure className="w-56">
+        <div className="flex h-28 flex-col justify-between rounded-lg bg-surface p-3 shadow-sm">
+          <p className="ml-auto w-fit rounded-lg bg-prompt-bubble px-3 py-1.5 text-caption text-primary">
+            Run the tests on build-box
+          </p>
+          <p className="text-caption text-primary">All 248 tests pass.</p>
+        </div>
+        <figcaption className="mt-2 text-center text-caption text-muted">
+          {capitalise(thisComputer())}
+        </figcaption>
+      </figure>
+      <span aria-hidden="true" className="mb-6 h-0.5 w-8 rounded-full bg-active phone:hidden" />
+      <figure className="w-56">
+        <div className="h-28 rounded-lg bg-surface p-3 font-mono text-code-sm text-muted shadow-sm">
+          <p className="text-primary">$ npm test</p>
+          <p className="mt-1.5">api 96 passed</p>
+          <p>web 152 passed</p>
+          <p className="mt-1.5 text-secondary">Done in 41 s</p>
+        </div>
+        <figcaption className="mt-2 text-center text-caption text-muted">build-box</figcaption>
+      </figure>
     </div>
   );
 }

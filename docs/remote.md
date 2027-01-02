@@ -7,19 +7,20 @@ account, VPN or inbound laptop port is required.
 
 ## Set up
 
-1. Open **Settings → Remote** (or the Remote card in the sidebar) and choose
-   **Get started**.
+1. Open **Settings → Connections** (or the Remote card in the sidebar) and choose
+   **Set up Remote**. Once another computer is linked, it stands under **Phones and
+   browsers**.
 2. **Claim your username**: enter your name and a public username. The laptop
    registers the username with the relay before saving it, so a name another
    laptop owns is refused here. The official client and relay are already
-   configured. To run your own, open **Self-host Remote** and enter your HTTPS
-   client and WSS relay origins.
+   configured. To run your own, choose **Change…** next to **Relay** and enter your
+   HTTPS client and WSS relay origins.
 3. **Link an authenticator**: scan the QR with an authenticator app and enter
    its current code.
 4. When Remote is live, scan the pairing code with your other device, or open
    the pairing link there. Enter a fresh authenticator code in the browser,
    then **Allow** it in the dialog on the laptop, or in the same dialog on a
-   phone or browser you paired earlier. It also waits under **Settings → Remote
+   phone or browser you paired earlier. It also waits under **Settings → Connections
    → Devices** with **Review**.
 
 The pairing link's fragment pins the laptop identity. A username alone shows a
@@ -31,9 +32,9 @@ Choose how long the laptop trusts a device: 1 day, 7 days, 30 days, or
 **Ask every time**. The time counts from the last visit, so a device you keep
 using never asks for a code again, and one left unused for that long is
 forgotten. A browser approved with **Ask every time** may drop and return within
-five minutes; after that it needs a new code. It is listed under **Trusted
-devices** until then, with **Disconnect**. If the
-laptop declines a browser, the browser says so and can ask again. If you revoke
+five minutes; after that it needs a new code. It is listed under **Devices**
+until then, with **Disconnect**. If the
+laptop declines a browser, the browser says so and can ask again. If you remove
 or disconnect a browser, the laptop stops answering it at once; the browser
 shows that it was removed and does not reconnect until it is unlocked and
 approved again. When the laptop goes offline, paired browsers say so at once
@@ -88,11 +89,11 @@ and Remote pairing settings.
 
 ## Home Screen and notifications
 
-In a paired browser, **Settings → Remote** offers **Install on Home Screen**
+In a paired browser, **Settings → Connections** offers **Install on Home Screen**
 where the browser supports it (Chrome and Android). On iPhone and iPad, use
 Safari's Share → Add to Home Screen. A Home Screen app on iOS keeps its own
 storage, so it pairs once on its own: choose **Copy pairing link** in Safari
-(on the laptop, the same link sits at the top of **Settings → Remote**),
+(on the laptop, the same link stands under **Settings → Connections → Remote access**),
 open the app, paste the link, enter an authenticator code and approve it from
 the laptop or from Safari.
 
@@ -104,14 +105,14 @@ you to that chat. Push services belong to the browser platform and do not
 execute agents or store app history.
 
 The laptop must remain on, awake and running DROIDEX with its window open, since
-the browser starts from the window's projects and settings. **Keep laptop awake**
+the browser starts from the window's projects and settings. **Keep this Mac awake**
 prevents application suspension while Remote is enabled; closing the lid can
 still suspend it. The laptop checks its relay connection every 30 seconds and
 reconnects as soon as it wakes from sleep. If the relay refuses the laptop's key
 for the username, Remote settings show the error instead of retrying. Turning
-Remote off disconnects phones immediately. **Revoke** removes a device
-immediately. **Reset pairing** disables Remote, revokes all
-devices and replaces the authenticator while preserving the laptop identity
+Remote off disconnects phones immediately. **Remove** ends a device's access
+immediately. **Reset pairing** disables Remote, removes all phones and
+browsers and replaces the authenticator while preserving the laptop identity
 that owns the username. There is no account recovery for a lost laptop key.
 
 ## Profile
@@ -166,7 +167,7 @@ Deploy the [relay](../relay/README.md) and [static client](../remote-web/README.
 under origins you control. Set the relay's `WEB_ORIGIN` to the client's exact
 origin (several are separated by commas) and the client's `VITE_REMOTE_RELAY_URL` to the relay's WSS origin.
 Set `DROIDEX_REMOTE_RELAY_URL` and `DROIDEX_REMOTE_CLIENT_URL` for development;
-the same addresses can be saved in Settings → Remote.
+the same addresses can be saved in Settings → Connections.
 
 The official site keeps marketing and Remote in separate Vercel projects. Ordered
 project routes on `droidex.vercel.app` proxy valid `/<username>` and
