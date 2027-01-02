@@ -36,9 +36,13 @@ export function ConnectPcDialog({
         if (!answer.ok) setError(answer.error);
         else if (answer.value) setLinkedWith(answer.value.name);
       });
+    // A reload or a closed window runs no cleanup, and the code would go on working.
+    const hide = () => void yourPcsApi().hideCode();
+    window.addEventListener('pagehide', hide);
     return () => {
       isOpen = false;
-      void yourPcsApi().hideCode();
+      window.removeEventListener('pagehide', hide);
+      hide();
     };
   }, [attempt]);
 
