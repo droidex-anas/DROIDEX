@@ -263,6 +263,12 @@ export class ClaudeSession implements ProviderSession {
     return { pid, isAlive: () => child.exitCode === null && !child.killed };
   }
 
+  // Claude Code keeps git's file watcher running, under a shell of its own, for
+  // as long as the session is open.
+  isHarnessProcess(command: string): boolean {
+    return command.endsWith(' fsmonitor--daemon run');
+  }
+
   catalogItems(): Promise<SkillInfo[]> {
     return this.catalog.catalogItems();
   }
