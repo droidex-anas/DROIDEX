@@ -56,7 +56,7 @@ function mentionForRow(provider: ProviderKind, row: SkillInfo): ProviderMention 
   // The sidecar rejects a mention whose path the harness cannot resolve: an
   // absolute file for a skill, the catalog's own scheme for an app or plugin.
   if (row.kind === 'skill') {
-    return row.filePath.startsWith('/')
+    return /^(?:\/|\\\\|[a-z]:[\\/])/i.test(row.filePath)
       ? { kind: 'skill', name: row.name, path: row.filePath }
       : null;
   }

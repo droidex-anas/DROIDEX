@@ -1,5 +1,6 @@
 import { IpcDaemonClientTransport, type DaemonIpcMessageChannel } from '@factory/droid-sdk/node';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { wrapDroidInvocation } from './Environment.js';
 import { applyBackgroundPriority, backgroundInvocation } from './processes/subprocessPriority.js';
 
 const READY_TIMEOUT_MS = 30_000;
@@ -8,7 +9,6 @@ const MAX_STDERR_BYTES = 8 * 1024;
 
 export interface DroidDaemonSpawnOptions {
   droidExecPath: string;
-  droidExecExtraArgs?: string[];
   env?: Record<string, string>;
 }
 
@@ -26,19 +26,17 @@ export async function spawnDroidDaemon(
   options: DroidDaemonSpawnOptions,
 ): Promise<SpawnedDroidDaemon> {
   const spawnEnv = buildDaemonEnv(options.env);
-  const daemonArgs = [
-    ...(options.droidExecExtraArgs ?? []),
+  const { execPath, execArgs, ...invocation } = wrapDroidInvocation(options.droidExecPath, [
     'daemon',
     '--listen',
     'ipc',
     '--parent-pid',
     String(process.pid),
-  ];
-  const wrapped = backgroundInvocation(options.droidExecPath, daemonArgs, {
-    env: spawnEnv,
-  });
+  ]);
+  const wrapped = backgroundInvocation(execPath, execArgs, { env: spawnEnv });
 
   const child = spawn(wrapped.command, wrapped.args, {
+    ...invocation,
     env: spawnEnv,
     stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
   });

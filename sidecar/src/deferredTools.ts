@@ -35,7 +35,9 @@ export const MCP_SERVER_DESCRIPTIONS = new Map([
   ],
   [
     COMPUTER_USE_MCP_SERVER_NAME,
-    "DROIDEX computer use: read, click and type in the user's Mac apps in the background. Use it, not osascript or a computer use tool of your own, unless the user asks for that one.",
+    process.platform === 'win32'
+      ? "DROIDEX computer use: read, click and type in the user's Windows apps. Typing and some clicks bring the app to the front. Use it, not PowerShell or a computer use tool of your own, unless the user asks for that one."
+      : "DROIDEX computer use: read, click and type in the user's Mac apps in the background. Use it, not osascript or a computer use tool of your own, unless the user asks for that one.",
   ],
   [
     SIMULATOR_MCP_SERVER_NAME,

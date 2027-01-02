@@ -3,19 +3,25 @@ const http = require('node:http');
 const path = require('node:path');
 
 const electron = require('electron');
+const { spawnCommand } = require('./executable.cjs');
 const startUrl = process.env.ELECTRON_START_URL || 'http://127.0.0.1:1420';
 const viteTarget = new URL(startUrl);
 const childEnv = { ...process.env };
 delete childEnv.ELECTRON_RUN_AS_NODE;
-const vite = spawn(
-  npmCmd(),
-  ['run', 'dev', '--', '--host', viteTarget.hostname, '--port', viteTarget.port || '1420'],
-  {
-    cwd: path.resolve(__dirname, '..'),
-    stdio: 'inherit',
-    env: childEnv,
-  },
-);
+const npm = spawnCommand(process.platform === 'win32' ? 'npm.cmd' : 'npm', [
+  'run',
+  'dev',
+  '--',
+  '--host',
+  viteTarget.hostname,
+  '--port',
+  viteTarget.port || '1420',
+]);
+const vite = spawn(npm.file, npm.args, {
+  cwd: path.resolve(__dirname, '..'),
+  stdio: 'inherit',
+  env: childEnv,
+});
 
 let electronProcess = null;
 
@@ -69,8 +75,4 @@ function waitFor(url, timeoutMs = 30_000) {
     };
     poll();
   });
-}
-
-function npmCmd() {
-  return process.platform === 'win32' ? 'npm.cmd' : 'npm';
 }

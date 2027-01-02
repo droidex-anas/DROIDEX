@@ -87,15 +87,62 @@ const USER_ONLY = new Set([
   'com.apple.usernotificationcenter',
 ]);
 
-export function isUserOnlyApp(bundleId: string): boolean {
+// The same on Windows, where an app goes by its program's name. UAC shows consent.
+const WINDOWS_BROWSERS: ComputerUseApp[] = [
+  { bundleId: 'chrome', name: 'Google Chrome', level: 'read' },
+  { bundleId: 'firefox', name: 'Firefox', level: 'read' },
+  { bundleId: 'msedge', name: 'Microsoft Edge', level: 'read' },
+  { bundleId: 'arc', name: 'Arc', level: 'read' },
+  { bundleId: 'brave', name: 'Brave', level: 'read' },
+];
+const WINDOWS_SYSTEM_APPS: ComputerUseApp[] = [
+  { bundleId: 'systemsettings', name: 'Settings', level: 'ask' },
+  { bundleId: 'control', name: 'Control Panel', level: 'ask' },
+  { bundleId: 'taskmgr', name: 'Task Manager', level: 'ask' },
+  { bundleId: 'regedit', name: 'Registry Editor', level: 'ask' },
+  { bundleId: 'cmd', name: 'Command Prompt', level: 'ask' },
+  { bundleId: 'powershell', name: 'Windows PowerShell', level: 'ask' },
+  { bundleId: 'pwsh', name: 'PowerShell', level: 'ask' },
+  { bundleId: 'windowsterminal', name: 'Windows Terminal', level: 'ask' },
+];
+const WINDOWS_SYSTEM_PARTS = new Set([
+  // Frames every Store app, and stands in for one that Windows has suspended.
+  'applicationframehost',
+  'powershell_ise',
+  'searchhost',
+  'shellexperiencehost',
+  'startmenuexperiencehost',
+]);
+const WINDOWS_USER_ONLY = new Set([
+  'consent',
+  'credentialuibroker',
+  'droidex',
+  'electron',
+  'lockapp',
+  'logonui',
+]);
+
+function builtIn(platform: NodeJS.Platform) {
+  return platform === 'win32'
+    ? {
+        browsers: WINDOWS_BROWSERS,
+        systemApps: WINDOWS_SYSTEM_APPS,
+        systemParts: WINDOWS_SYSTEM_PARTS,
+      }
+    : { browsers: BROWSERS, systemApps: SYSTEM_APPS, systemParts: SYSTEM_PARTS };
+}
+
+export function isUserOnlyApp(bundleId: string, platform = process.platform): boolean {
   const id = bundleId.toLowerCase();
+  if (platform === 'win32' && WINDOWS_USER_ONLY.has(id)) return true;
   return id === 'app.droidex' || id.startsWith('app.droidex.') || USER_ONLY.has(id);
 }
 
-/** Whether an app is a part of macOS that asks unless a card or Settings says otherwise. */
-export function isPartOfMacOs(bundleId: string): boolean {
+/** Whether an app is a part of macOS or Windows that asks unless a card or Settings says otherwise. */
+export function isPartOfSystem(bundleId: string, platform = process.platform): boolean {
   const id = bundleId.toLowerCase();
-  return SYSTEM_PARTS.has(id) || SYSTEM_APPS.some((app) => app.bundleId.toLowerCase() === id);
+  const { systemApps, systemParts } = builtIn(platform);
+  return systemParts.has(id) || systemApps.some((app) => app.bundleId.toLowerCase() === id);
 }
 
 export function levelAllows(level: ComputerUseLevel, needed: ComputerUseLevel): boolean {
@@ -114,7 +161,10 @@ export class AppLevels {
   private saved: Saved | null = null;
   private writes: Promise<void> = Promise.resolve();
 
-  constructor(private readonly file = join(droidexUserDataDir(), 'computer-use.json')) {}
+  constructor(
+    private readonly file = join(droidexUserDataDir(), 'computer-use.json'),
+    private readonly platform = process.platform,
+  ) {}
 
   get others(): ComputerUseLevel {
     return this.load().others;
@@ -132,8 +182,11 @@ export class AppLevels {
   /** The apps with a level of their own: the user's, or the one they start with. */
   list(): ComputerUseApp[] {
     const { apps } = this.load();
-    const browsers = BROWSERS.filter(({ name }) => existsSync(`/Applications/${name}.app`));
-    const untouched = [...browsers, ...SYSTEM_APPS].filter(
+    const { browsers, systemApps } = builtIn(this.platform);
+    const present = browsers.filter(
+      ({ name }) => this.platform === 'win32' || existsSync(`/Applications/${name}.app`),
+    );
+    const untouched = [...present, ...systemApps].filter(
       ({ bundleId }) => !apps.has(bundleId.toLowerCase()),
     );
     return [...apps.values(), ...untouched].sort((a, b) => a.name.localeCompare(b.name));
@@ -142,10 +195,11 @@ export class AppLevels {
   of(bundleId: string): ComputerUseLevel {
     const id = bundleId.toLowerCase();
     const { apps, others } = this.load();
+    const { browsers, systemApps, systemParts } = builtIn(this.platform);
     const app =
       apps.get(id) ??
-      [...BROWSERS, ...SYSTEM_APPS].find(({ bundleId: known }) => known.toLowerCase() === id);
-    return app?.level ?? (SYSTEM_PARTS.has(id) ? 'ask' : others);
+      [...browsers, ...systemApps].find(({ bundleId: known }) => known.toLowerCase() === id);
+    return app?.level ?? (systemParts.has(id) ? 'ask' : others);
   }
 
   /** Applies at once; resolves when it is saved. */

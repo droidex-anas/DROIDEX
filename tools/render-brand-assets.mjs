@@ -3,6 +3,7 @@
 //   electron/assets/icon.png           1024 master (non-darwin window icon)
 //   electron/assets/icon-dark.png      1024 dark runtime icon
 //   electron/assets/icon.icns          macOS icon (via iconutil, darwin only)
+//   electron/assets/icon.ico           Windows icon
 //   electron/assets/menuBarTemplate.png and @2x  macOS menu bar item
 //   assets/brand/dmg-background.png    DMG window background @1x
 //   assets/brand/dmg-background@2x.png DMG window background @2x
@@ -12,7 +13,7 @@
 // editing a brand SVG:  node tools/render-brand-assets.mjs
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
@@ -35,11 +36,32 @@ async function renderSvg(browser, svgPath, size, outPath) {
          </style>
        </head><body>${svg}</body></html>`,
     );
-    await page.screenshot({ path: outPath, omitBackground: true });
+    const png = await page.screenshot({ path: outPath, omitBackground: true });
+    if (outPath)
+      console.log(`rendered ${path.relative(repoRoot, outPath)} (${size.width}x${size.height})`);
+    return png;
   } finally {
     await page.close();
   }
-  console.log(`rendered ${path.relative(repoRoot, outPath)} (${size.width}x${size.height})`);
+}
+
+/** An ICO file holding each square PNG as it is, which Windows reads since Vista. */
+function encodeIco(frames) {
+  const header = Buffer.alloc(6 + 16 * frames.length);
+  header.writeUInt16LE(1, 2); // an icon, not a cursor
+  header.writeUInt16LE(frames.length, 4);
+  let offset = header.length;
+  for (const [index, { size, png }] of frames.entries()) {
+    const entry = 6 + 16 * index;
+    header.writeUInt8(size % 256, entry); // 0 stands for 256
+    header.writeUInt8(size % 256, entry + 1);
+    header.writeUInt16LE(1, entry + 4); // colour planes
+    header.writeUInt16LE(32, entry + 6); // bits per pixel
+    header.writeUInt32LE(png.length, entry + 8);
+    header.writeUInt32LE(offset, entry + 12);
+    offset += png.length;
+  }
+  return Buffer.concat([header, ...frames.map(({ png }) => png)]);
 }
 
 const ICONSET_SIZES = [
@@ -54,6 +76,7 @@ const ICONSET_SIZES = [
   ['icon_512x512.png', 512],
   ['icon_512x512@2x.png', 1024],
 ];
+const ICO_SIZES = [16, 32, 48, 64, 128, 256];
 
 async function main() {
   const browser = await chromium.launch();
@@ -83,6 +106,12 @@ async function main() {
     } else {
       console.log('not darwin: iconset kept at electron/assets/icon.iconset, iconutil skipped');
     }
+
+    const icoFrames = [];
+    for (const size of ICO_SIZES)
+      icoFrames.push({ size, png: await renderSvg(browser, iconSvg, { width: size, height: size }) });
+    writeFileSync(path.join(electronAssets, 'icon.ico'), encodeIco(icoFrames));
+    console.log('rendered electron/assets/icon.ico');
 
     // 1024 master PNG (window icon on non-darwin platforms).
     await renderSvg(

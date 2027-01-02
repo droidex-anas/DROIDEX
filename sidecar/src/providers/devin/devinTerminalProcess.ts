@@ -1,6 +1,8 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { Duplex } from 'node:stream';
 import type { WaitForTerminalExitResponse } from '@agentclientprotocol/sdk';
+import { streamingInvocation } from '../../CliInstaller.js';
+import { resolveOnPathSync } from '../../Environment.js';
 import { tolerantCommandRunner } from '../../processes/processTree.js';
 import {
   applyBackgroundPriority,
@@ -60,6 +62,26 @@ function spawnGroupLeader(
   });
 }
 
+function spawnOnWindows(
+  command: string,
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): ChildProcess {
+  const shell = args.length === 0;
+  const invocation = shell
+    ? { command, args }
+    : streamingInvocation({ command: resolveOnPathSync(command) ?? command, args });
+  return spawn(invocation.command, invocation.args, {
+    cwd,
+    env,
+    shell,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+    windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+  });
+}
+
 export class DevinTerminalProcess {
   private stopping?: Promise<void>;
   private ended = false;
@@ -83,13 +105,7 @@ export class DevinTerminalProcess {
     // Windows has no process groups to own: the command runs directly.
     const child =
       process.platform === 'win32'
-        ? spawn(command, args, {
-            cwd,
-            env,
-            shell: args.length === 0,
-            stdio: ['ignore', 'pipe', 'pipe'],
-            windowsHide: true,
-          })
+        ? spawnOnWindows(command, args, cwd, env)
         : spawnGroupLeader(command, args, cwd, env);
     applyBackgroundPriority(child);
     this.child = child;
@@ -171,8 +187,26 @@ export class DevinTerminalProcess {
 
   private async stopGroup(): Promise<void> {
     if (!this.watcher) {
-      this.child.kill();
+      if (this.child.exitCode === null && this.child.signalCode === null) {
+        if (process.platform === 'win32' && this.child.pid !== undefined) {
+          execFile(
+            'taskkill',
+            ['/T', '/F', '/PID', String(this.child.pid)],
+            { windowsHide: true },
+            () => {
+              this.child.kill();
+            },
+          );
+        } else {
+          this.child.kill();
+        }
+      }
+      const dropOutput = setTimeout(() => {
+        this.child.stdout?.destroy();
+        this.child.stderr?.destroy();
+      }, 1000);
       await this.closed;
+      clearTimeout(dropOutput);
       return;
     }
     this.watcher.end();

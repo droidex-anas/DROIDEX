@@ -10,7 +10,7 @@ const {
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-function harness({ latest = '1.3.0', packaged = true, confirms = true } = {}) {
+function harness({ latest = '1.3.0', packaged = true, platform = 'darwin', confirms = true } = {}) {
   const calls = [];
   const feed = { latest };
   const sparkle = {
@@ -22,7 +22,7 @@ function harness({ latest = '1.3.0', packaged = true, confirms = true } = {}) {
   };
   const updater = createAppUpdater({
     app: { getVersion: () => '1.2.3', getName: () => 'DROIDEX', isPackaged: packaged },
-    platform: 'darwin',
+    platform,
     installMode: 'sparkle',
     sparkleFeedUrl: 'https://updates.example/appcast.xml',
     fetchText: async () => {
@@ -184,10 +184,14 @@ test('the electron-updater engine follows the same steps', async () => {
   assert.equal(updater.state().error, 'The signature does not match.');
 });
 
-test('development builds never contact the production update feed', async () => {
-  const { updater, calls } = harness({ packaged: false });
-  assert.equal(await updater.check(), 'current');
-  assert.deepEqual(calls, []);
+test('development and Windows builds never contact the production update feed', async () => {
+  for (const options of [{ packaged: false }, { platform: 'win32' }]) {
+    const { updater, calls } = harness(options);
+    assert.equal(await updater.checkAndDownload(), 'current');
+    updater.download();
+    await updater.restart();
+    assert.deepEqual(calls, []);
+  }
 });
 
 test('versions compare numerically and Sparkle appcast versions are parsed explicitly', () => {

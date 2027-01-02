@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 
 import { HARNESSES } from '@droidex/protocol';
 import { childEnv } from '../../childEnv.js';
+import { windowsLocalAppData } from '../../droidexPaths.js';
 import { isExecutable, resolveCliExecutable, resolveOnPathSync } from '../../Environment.js';
 
 // The ChatGPT desktop app ships its own Codex CLI and keeps it current. It is
@@ -16,7 +17,15 @@ const CHATGPT_BUNDLED_CLIS = ['/Applications', join(homedir(), 'Applications')].
 export function resolveCodexPath(): string | undefined {
   const { command, pathEnv } = HARNESSES.codex.cli;
   const find = (canRun: (path: string) => boolean) =>
-    resolveCliExecutable(command, pathEnv, { after: CHATGPT_BUNDLED_CLIS, canRun });
+    resolveCliExecutable(command, pathEnv, {
+      // Where Codex's own Windows installer puts it.
+      afterLocalBin:
+        process.platform === 'win32'
+          ? [join(windowsLocalAppData(), 'Programs', 'OpenAI', 'Codex', 'bin', command)]
+          : [],
+      after: CHATGPT_BUNDLED_CLIS,
+      canRun,
+    });
   // With no complete install, the incomplete one still says how to repair it.
   return find(isCompleteInstall) ?? find(isExecutable);
 }

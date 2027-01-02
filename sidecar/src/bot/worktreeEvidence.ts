@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, open, readdir, readlink, realpath } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { runControlledGit } from './checkoutGit.js';
 
 const GIT_LIST_BUFFER = 32 * 1024 * 1024;
@@ -87,9 +87,11 @@ async function readTree(cwd: string, branch?: string): Promise<WorktreeEvidence 
     ]);
   const before = await metadata();
   const [location, ref, index, status] = before;
-  const [root, head] = location?.trimEnd().split('\n') ?? [];
+  const [root, head] = location?.trimEnd().split(/\r?\n/) ?? [];
   if (
-    root !== cwd ||
+    !root ||
+    // Git prints forward slashes on Windows.
+    resolve(root) !== cwd ||
     !head ||
     ref?.trim() !== branch ||
     index === undefined ||

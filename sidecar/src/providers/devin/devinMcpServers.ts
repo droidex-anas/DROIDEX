@@ -1,6 +1,3 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-
 import { childEnv } from '../../childEnv.js';
 import {
   EVERY_TRANSPORT,
@@ -11,13 +8,11 @@ import {
   type HarnessMcp,
   type ListedMcpServer,
 } from '../mcpListing.js';
-import { resolveDevinPath } from './DevinProvider.js';
-
-const exec = promisify(execFile);
+import { resolveDevinPath, runDevin } from './DevinProvider.js';
 
 // Devin reads these from the repository whatever its config folder says, and
 // takes no other setting that would turn one of their servers off.
-const PROJECT_FILE = /(^|\/)(\.mcp\.json|\.devin\/[^/]+)$/;
+const PROJECT_FILE = /(^|[\\/])(\.mcp\.json|\.devin[\\/][^\\/]+)$/;
 
 export const devinMcp: HarnessMcp = {
   list: listDevinMcpServers,
@@ -33,7 +28,7 @@ async function listDevinMcpServers(
 ): Promise<ListedMcpServer[] | undefined> {
   const executable = resolveDevinPath();
   if (!executable) return undefined;
-  const { stdout } = await exec(executable, ['mcp', 'list'], {
+  const { stdout } = await runDevin(executable, ['mcp', 'list'], {
     cwd,
     env: childEnv(),
     signal,
@@ -45,7 +40,7 @@ async function listDevinMcpServers(
 /** Reads `devin mcp list`: a line with each server's name, then its details indented below. */
 export function parseDevinMcpList(output: string): ListedMcpServer[] {
   const servers: ListedMcpServer[] = [];
-  for (const line of output.split('\n')) {
+  for (const line of output.split(/\r?\n/)) {
     const heading = /^ {2}([•✗]) (.+?)(?: {2}\(disabled\))?$/u.exec(line.trimEnd());
     if (heading) {
       const [, mark, name] = heading;

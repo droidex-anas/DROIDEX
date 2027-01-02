@@ -147,7 +147,7 @@ async function readCheckout(child: BotChildLaunch) {
     run(['status', '--porcelain=v1']),
   ]);
   if (head === undefined || commits === undefined || status === undefined) return UNREADABLE;
-  const changed = status.split('\n').filter(Boolean);
+  const changed = status.split(/\r?\n/).filter(Boolean);
   return {
     base,
     head: head.trim(),

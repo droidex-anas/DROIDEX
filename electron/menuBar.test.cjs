@@ -175,7 +175,7 @@ const {
 const { registerNotificationIpc } = require('./notificationIpc.cjs');
 const { createRemoteDesktop } = require('./remoteDesktop.cjs');
 
-function start(t, saved) {
+function start(t, saved, platform = 'darwin') {
   const dir = fs.mkdtempSync(path.join(profile, 'case-'));
   const preferencePath = path.join(dir, 'menu-bar.json');
   if (saved !== undefined) fs.writeFileSync(preferencePath, saved);
@@ -194,7 +194,7 @@ function start(t, saved) {
     openSession: (id) => opened.push(id),
     installWebviewAttachment: () => {},
     isRestartingToUpdate: () => isRestarting,
-    platform: 'darwin',
+    platform,
   });
   const desktopIpc = createDesktopIpc({ ipcMain: electron.ipcMain, assertRenderer: () => {} });
   registerNotificationIpc({
@@ -490,5 +490,11 @@ test('turning the bot off takes its item and window away, and quitting takes eve
   assert.equal(trays.length, 2);
   assert.equal(trays.at(-1).toolTip, 'Anne, Working', 'macOS hides all but the newest item first');
   menuBar.close();
+  assert.deepEqual([trays.length, panels.length, menuBar.hasBot()], [0, 0, false]);
+});
+
+test('Windows gets no menu bar items, whatever the preference', async (t) => {
+  const { menuBar } = start(t, undefined, 'win32');
+  await menuBar.setPreference({ bot: true, botSize: 'expanded' });
   assert.deepEqual([trays.length, panels.length, menuBar.hasBot()], [0, 0, false]);
 });

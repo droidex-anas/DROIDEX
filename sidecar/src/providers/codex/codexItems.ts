@@ -378,7 +378,7 @@ export function changesDiff(changes: FileUpdateChange[]): string {
 function changeBody(change: FileUpdateChange): string {
   const added = change.kind.type === 'add';
   if (!added && change.kind.type !== 'delete') return change.diff;
-  const lines = change.diff.replace(/\n$/, '').split('\n');
+  const lines = change.diff.replace(/\r?\n$/, '').split(/\r?\n/);
   const count = String(lines.length);
   const hunk = added ? `@@ -0,0 +1,${count} @@` : `@@ -1,${count} +0,0 @@`;
   return [hunk, ...lines.map((line) => (added ? '+' : '-') + line)].join('\n');

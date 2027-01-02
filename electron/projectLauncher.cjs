@@ -8,6 +8,7 @@ const path = require('node:path');
 // terminal, and both go on to run shells, so neither gets the app's variables.
 const { childEnv } = require('./childEnv.cjs');
 const editorApps = require('./editorApps.cjs');
+const { spawnCommand } = require('./executable.cjs');
 const { projectRoot } = require('./gitRepository.cjs');
 const { workingTreeDiff } = require('./gitDiff.cjs');
 
@@ -56,12 +57,16 @@ async function openPathOrThrow(targetPath) {
 // On macOS the target is the bundle the picker found (so a VSCodium-only
 // machine opens VSCodium under the vscode entry), falling back to the app name
 // when detection has nothing to say.
-function openApp(editor, macAppName, command, targetPath) {
+async function openApp(editor, macAppName, command, targetPath) {
   if (process.platform === 'darwin') {
     const bundle = editorApps.macBundlePath(editor) ?? macAppName;
     return spawnDetached('open', ['-a', bundle, targetPath]);
   }
-  return spawnDetached(command, [targetPath]);
+  // On Windows both editors put a batch file on PATH.
+  const { file, args } = spawnCommand(process.platform === 'win32' ? `${command}.cmd` : command, [
+    targetPath,
+  ]);
+  return spawnDetached(file, args);
 }
 
 function openTerminal(root) {

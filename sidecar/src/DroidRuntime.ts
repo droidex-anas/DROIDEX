@@ -854,11 +854,9 @@ export class DroidRuntime implements FactoryRuntime {
 
   // Droid renews its login as it starts, before it says it is ready.
   private async renewLogin(home: string, droidProfile?: DroidProfile): Promise<DroidLogin> {
-    const { execPath, execArgs } = buildDroidInvocation([]);
     try {
       const daemon = await spawnDroidDaemon({
-        droidExecPath: execPath,
-        droidExecExtraArgs: execArgs,
+        droidExecPath: resolveDroidPath(),
         env: this.env(droidProfile),
       });
       await daemon.close();
@@ -1228,11 +1226,9 @@ export class DroidRuntime implements FactoryRuntime {
     const home = droidProfile ? droidHome(droidProfile) : homedir();
     const apiKey = droidProfile ? undefined : this.explicitApiKey || undefined;
     if (extraEnv?.FACTORY_REQUIRE_FOLDER_TRUST) await requireDroidRunsBot();
-    const { execPath, execArgs } = buildDroidInvocation([]);
 
     const daemon = await spawnDroidDaemon({
-      droidExecPath: execPath,
-      droidExecExtraArgs: execArgs,
+      droidExecPath: resolveDroidPath(),
       env: this.env(droidProfile, extraEnv),
     });
     if (this.disposed) {
@@ -1569,9 +1565,10 @@ function installedDroidBuild(): string | undefined {
 }
 
 async function checkDroidVersion(): Promise<string | undefined> {
-  const { execPath, execArgs } = buildDroidInvocation(['--version']);
+  const { execPath, execArgs, ...invocation } = buildDroidInvocation(['--version']);
   const stdout = await new Promise<string | undefined>((done) => {
-    execFile(execPath, execArgs, { timeout: VERSION_TIMEOUT_MS, env: childEnv() }, (error, out) => {
+    const options = { ...invocation, timeout: VERSION_TIMEOUT_MS, env: childEnv() };
+    execFile(execPath, execArgs, options, (error, out) => {
       done(error ? undefined : out);
     });
   });

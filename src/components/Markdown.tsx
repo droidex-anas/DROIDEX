@@ -44,6 +44,7 @@ import { TranscriptImage } from './media/TranscriptImage';
 import { ImageStrip, type StripPicture } from './media/ImageStrip';
 import { MermaidBlock, SvgCodeBlock } from './MarkdownDiagrams';
 import { isVideoPath, localImageFilePath } from '../lib/localImage';
+import { pathFileName } from '../lib/pathDisplay';
 import { headingSlug } from '../lib/markdownHeadings';
 import {
   markdownFileLinkPath,
@@ -292,7 +293,7 @@ function MarkdownAnchor({
         }}
       >
         <FileIcon aria-hidden className="size-icon-sm shrink-0 text-muted" />
-        <span className="truncate">{localFilePath.split('/').at(-1)}</span>
+        <span className="truncate">{pathFileName(localFilePath)}</span>
         {lines ? <span className="shrink-0 text-muted">({lines})</span> : null}
       </a>
     );

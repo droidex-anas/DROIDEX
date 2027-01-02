@@ -55,7 +55,7 @@ test('streamingInvocation never enables a generic shell', () => {
       windowsVerbatimArguments: true,
     },
   );
-  assert.deepEqual(streamingInvocation({ command: 'npm', args: ['install', '-g'] }, 'win32'), {
+  assert.deepEqual(streamingInvocation({ command: 'npm', args: ['install', '-g'] }, 'win32', ''), {
     command: 'cmd.exe',
     args: ['/d', '/s', '/c', String.raw`"npm ^"install^" ^"-g^""`],
     windowsVerbatimArguments: true,
@@ -74,7 +74,7 @@ test('runStreaming forwards verbatim Windows arguments to spawn', async (t) => {
     options: SpawnOptionsWithoutStdio,
   ) => {
     verbatim = options.windowsVerbatimArguments;
-    return spawn('/bin/sh', ['-c', 'exit 0']);
+    return spawn(process.execPath, ['-e', 'process.exit(0)']);
   };
 
   const exitCode = await runStreaming(

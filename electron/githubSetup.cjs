@@ -350,7 +350,7 @@ function runAuthenticationProcess(executable, operation, options = {}) {
           '--clipboard',
           '--skip-ssh-key',
         ],
-        { stdio: ['ignore', 'pipe', 'pipe'], env: childEnv() },
+        { stdio: ['ignore', 'pipe', 'pipe'], env: childEnv(), windowsHide: true },
       );
     } catch {
       finish({ ok: false, reason: 'auth_failed', message: 'GitHub sign-in could not start.' });

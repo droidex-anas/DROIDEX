@@ -42,7 +42,7 @@ export async function readDroidLogin(home: string): Promise<DroidLogin> {
   const keychainSealed = join(factory, 'auth.v2.loginkeychain');
   const fileSealed = join(factory, 'auth.v2.file');
   let parts: Promise<[sealed: string, key: string]>;
-  if (existsSync(keychainSealed))
+  if (process.platform === 'darwin' && existsSync(keychainSealed))
     parts = Promise.all([readFile(keychainSealed, 'utf8'), keychainKey()]);
   else if (existsSync(fileSealed))
     parts = Promise.all([

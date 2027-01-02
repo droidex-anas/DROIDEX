@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { childEnv } from '../../childEnv.js';
+import { streamingInvocation } from '../../CliInstaller.js';
 import { HARNESSES, type ModelInfo, type ProviderStatus, type SkillInfo } from '@droidex/protocol';
 import type {
   ProviderForkHandle,
@@ -29,7 +30,16 @@ const exec = promisify(execFile);
 const INSTALL_HINT = 'Install Devin CLI from https://cli.devin.ai, then run devin auth login.';
 export const resolveDevinPath = () => resolveHarnessCli(HARNESSES.devin.cli);
 
+export function runDevin(executable: string, args: string[], options: DevinCommandOptions) {
+  const invocation = streamingInvocation({ command: executable, args });
+  return exec(invocation.command, invocation.args, {
+    ...options,
+    windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+  });
+}
+
 interface DevinCommandOptions {
+  cwd?: string | undefined;
   env: Record<string, string>;
   signal: AbortSignal;
   timeout: number;
@@ -120,7 +130,7 @@ export class DevinProvider implements ProbedProvider {
         signal: catalogAbort,
         timeout: 45_000,
       };
-      const reported = await exec(executable, ['--version'], options);
+      const reported = await runDevin(executable, ['--version'], options);
       version = /devin\s+(\S+)/i.exec(reported.stdout)?.[1];
       if (!(await readDevinLogin()))
         return unavailableStatus(
@@ -305,7 +315,7 @@ async function readDevinModelCatalog(
   options: DevinCommandOptions,
 ): Promise<DevinModelCatalog | undefined> {
   try {
-    const listed = await exec(executable, ['models', 'list', '--format', 'json'], options);
+    const listed = await runDevin(executable, ['models', 'list', '--format', 'json'], options);
     return parseDevinModelListing(listed.stdout);
   } catch {
     return undefined;

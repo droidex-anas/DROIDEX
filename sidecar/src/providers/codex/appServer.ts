@@ -6,6 +6,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { streamingInvocation } from '../../CliInstaller.js';
 import { errMsg } from '../../errors.js';
 import { CODEX_APPS_SERVER, codexServers } from './codexMcpServers.js';
 import { mcpSwitches } from '../../mcpSwitches.js';
@@ -63,14 +64,15 @@ export class AppServerClient {
   // variables: Codex reads its home, login and config from it, and a relocated
   // home would report the user as signed out.
   constructor(executable: string, cwd: string, extraEnv?: Readonly<Record<string, string>>) {
-    const invocation = wrapCodexInvocation(executable, [
+    const codex = wrapCodexInvocation(executable, [
       // Codex offers its plan tool only when asked; its updates feed the plan card.
       '-c',
       'tools.update_plan.enabled=true',
       ...HARNESSES.codex.cli.launchArgs,
     ]);
-    const env = { ...invocation.env, ...extraEnv };
-    const launch = backgroundInvocation(invocation.execPath, invocation.execArgs, {
+    const env = { ...codex.env, ...extraEnv };
+    const invocation = streamingInvocation({ command: codex.execPath, args: codex.execArgs });
+    const launch = backgroundInvocation(invocation.command, invocation.args, {
       cwd,
       env,
     });
@@ -78,6 +80,7 @@ export class AppServerClient {
       cwd,
       env,
       stdio: ['pipe', 'pipe', 'pipe'],
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     });
     applyBackgroundPriority(this.child);
     this.child.stdout.setEncoding('utf8');

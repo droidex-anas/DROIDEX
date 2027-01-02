@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { descendantsOf, parseElapsedSeconds, parsePsTable } from './processTree.js';
+import { listWorkingDirectories } from './processWorkingDirectories.js';
 
 // `etime` values are real macOS `ps` shapes: mm:ss, hh:mm:ss, and one
 // multi-day dd-hh:mm:ss.
@@ -34,4 +35,12 @@ test('parseElapsedSeconds parses mm:ss, hh:mm:ss and dd-hh:mm:ss, and nothing el
   assert.equal(parseElapsedSeconds('21:12:36'), 76_356);
   assert.equal(parseElapsedSeconds('1-02:03:04'), 93_784);
   assert.equal(parseElapsedSeconds('not-a-time'), null);
+});
+
+test('Windows, which has no lsof, reports no working directories', async (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  if (!platform) throw new Error('process.platform cannot be controlled');
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  t.after(() => Object.defineProperty(process, 'platform', platform));
+  assert.deepEqual(await listWorkingDirectories([process.pid]), new Map());
 });

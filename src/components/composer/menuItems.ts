@@ -11,6 +11,7 @@ import {
   rankMenuCandidates,
 } from '../../lib/composerMenuRanking';
 import { VISUALIZE_COMMAND } from '../../lib/composePrompt';
+import { pathFileName } from '../../lib/pathDisplay';
 import { catalogRowKey } from './composerCatalog';
 
 import type { SlashCommand } from '../ComposerMenu';
@@ -116,11 +117,6 @@ export function rowScope(item: SkillInfo): string {
 // scope is a plugin's name, and those rows group under the plugin instead.
 const SHARED_SCOPES = ['repo', 'user', 'system'];
 
-function basename(p: string): string {
-  const i = p.lastIndexOf('/');
-  return i >= 0 ? p.slice(i + 1) : p;
-}
-
 interface GroupHeading {
   text: string;
   plugin: SkillInfo | null;
@@ -206,7 +202,7 @@ function bestRank(query: string, rows: MenuItem[]): number {
 // Files rank on their name the way catalog rows do, so `@` can lead with an app
 // named exactly for the query and otherwise keeps files first.
 function fileRank(query: string, path: string): number {
-  const rank = menuMatchRank(query, { name: basename(path) });
+  const rank = menuMatchRank(query, { name: pathFileName(path) });
   return Number.isFinite(rank) ? rank : PATH_ONLY_RANK;
 }
 
@@ -464,7 +460,7 @@ export function matchFiles(query: string, files: readonly string[]): string[] {
     const path = files[index];
     const lower = path.toLowerCase();
     if (!lower.includes(filterQuery)) continue;
-    const slash = lower.lastIndexOf('/');
+    const slash = Math.max(lower.lastIndexOf('/'), lower.lastIndexOf('\\'));
     const nameRank = menuNameMatchRank(rankQuery, slash >= 0 ? lower.slice(slash + 1) : lower);
     const scored = {
       path,

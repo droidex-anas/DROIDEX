@@ -27,6 +27,13 @@ import process from 'node:process';
 export const CANVAS_RUNTIME_MANIFEST = 'manifest.json';
 
 const EXECUTABLE_ARCH = { arm64: 'arm64', x64: 'x86_64' };
+
+/** Where esbuild's platform package keeps its binary, relative to the runtime. */
+export function esbuildBinaryPath(platform, arch) {
+  const binary = platform === 'win32' ? 'esbuild.exe' : 'bin/esbuild';
+  return `node_modules/@esbuild/${platform}-${arch}/${binary}`;
+}
+
 // victory-vendor embeds these distributions without their package manifests.
 // Keep their reviewed notice inventory when pruning its browser module graph.
 const VICTORY_VENDOR_LICENSES = [
@@ -99,10 +106,10 @@ const FILE_ENTRY = /\.m?js$/;
 
 /**
  * Throws on the first thing wrong with the runtime at `runtimePath`, which must
- * be the tree staging produced and must carry `arch`'s esbuild binary and no
- * other architecture's.
+ * be the tree staging produced and must carry the esbuild binary of `platform`
+ * and `arch` and no other architecture's.
  */
-export function verifyCanvasRuntime(runtimePath, arch) {
+export function verifyCanvasRuntime(runtimePath, arch, platform = process.platform) {
   const executableArch = EXECUTABLE_ARCH[arch];
   if (!executableArch) fail(`${arch} is not a packaged architecture`);
   const root = realpathSync(runtimePath);
@@ -139,13 +146,19 @@ export function verifyCanvasRuntime(runtimePath, arch) {
   // Code signing rewrites the binary while packaging, so the manifest records
   // no size for it; being there, executable and this architecture's is the
   // contract.
-  const binaryPath = join(root, manifest.binary);
-  if ((statSync(binaryPath).mode & 0o111) === 0) fail(`${manifest.binary} is not executable`);
-  const described = execFileSync('/usr/bin/file', [binaryPath], { encoding: 'utf8' });
-  if (!described.includes(executableArch)) fail(`${manifest.binary} is not ${executableArch}`);
+  if (platform === 'win32') {
+    // Windows has neither an execute bit nor `file`; the package names its build.
+    if (manifest.binary !== esbuildBinaryPath(platform, arch))
+      fail(`${manifest.binary} is not the ${platform}-${arch} binary`);
+  } else {
+    const binaryPath = join(root, manifest.binary);
+    if ((statSync(binaryPath).mode & 0o111) === 0) fail(`${manifest.binary} is not executable`);
+    const described = execFileSync('/usr/bin/file', [binaryPath], { encoding: 'utf8' });
+    if (!described.includes(executableArch)) fail(`${manifest.binary} is not ${executableArch}`);
+  }
 
   const foreign = arch === 'arm64' ? 'x64' : 'arm64';
-  if (existsSync(join(modulesPath, '@esbuild', `darwin-${foreign}`)))
+  if (existsSync(join(modulesPath, '@esbuild', `${platform}-${foreign}`)))
     fail(`the ${foreign} esbuild binary ships alongside the ${arch} one`);
 
   verifyBrowserGraph(root, proveLoadable(root, manifest.binary));
@@ -172,7 +185,7 @@ function verifyNotices(manifest) {
   const licenses = expected.filter((path) => isLicense(path) || README_LICENSES.has(path));
   for (const packagePath of packages) {
     let directory = packagePath.slice(0, -'/package.json'.length);
-    if (directory.startsWith('node_modules/@esbuild/darwin-')) {
+    if (directory.startsWith('node_modules/@esbuild/')) {
       if (!files.has('node_modules/esbuild/LICENSE.md')) fail(`${directory} has no esbuild license`);
       continue;
     }
@@ -221,7 +234,10 @@ function proveLoadable(root, binary) {
     // hold the gate open for as long as it liked. This child is disposable.
     killSignal: 'SIGKILL',
     // Nothing ambient may add a module path or a loader to this child.
-    env: { PATH: '/usr/bin:/bin', ESBUILD_BINARY_PATH: join(root, binary) },
+    env: {
+      ...(process.platform !== 'win32' && { PATH: '/usr/bin:/bin' }),
+      ESBUILD_BINARY_PATH: join(root, binary),
+    },
   });
   if (probe.status === 0) return JSON.parse(probe.stdout);
   if (probe.error?.code === 'ETIMEDOUT')
@@ -234,9 +250,10 @@ function proveLoadable(root, binary) {
 const LOAD_PROBE = `
 import { existsSync } from 'node:fs';
 import Module, { createRequire } from 'node:module';
+import { isAbsolute, join, sep } from 'node:path';
 
 const root = process.argv[1];
-const inside = root + '/node_modules/';
+const inside = join(root, 'node_modules') + sep;
 const refuse = (reason) => {
   process.stderr.write(reason + '\\n');
   process.exit(1);
@@ -249,12 +266,12 @@ const refuse = (reason) => {
 const resolveFilename = Module._resolveFilename;
 Module._resolveFilename = function (specifier, ...rest) {
   const resolved = resolveFilename.call(this, specifier, ...rest);
-  if (resolved.startsWith('/') && !resolved.startsWith(inside))
+  if (isAbsolute(resolved) && !resolved.startsWith(inside))
     refuse(specifier + ' resolves outside the runtime, to ' + resolved);
   return resolved;
 };
 
-const runtimeRequire = createRequire(root + '/' + ${JSON.stringify(ANCHOR_FILE)});
+const runtimeRequire = createRequire(join(root, ${JSON.stringify(ANCHOR_FILE)}));
 const fileEntry = ${String(FILE_ENTRY)};
 // resolveEntry in canvasRuntime.ts: a file entry is read inside the directory
 // of the package.json \`require\` would find for its package.
@@ -263,14 +280,14 @@ const packageName = (specifier) =>
 const packageDirectory = (name) => {
   const modules = runtimeRequire.resolve
     .paths(name)
-    ?.find((directory) => existsSync(directory + '/' + name + '/package.json'));
-  return modules === undefined ? null : modules + '/' + name;
+    ?.find((directory) => existsSync(join(directory, name, 'package.json')));
+  return modules === undefined ? null : join(modules, name);
 };
 const resolveEntry = (specifier) => {
   if (fileEntry.test(specifier)) {
     const name = packageName(specifier);
     const directory = packageDirectory(name);
-    const file = directory === null ? null : directory + specifier.slice(name.length);
+    const file = directory === null ? null : join(directory, specifier.slice(name.length));
     if (file === null || !existsSync(file)) refuse(specifier + ' does not resolve');
     if (!file.startsWith(inside)) refuse(specifier + ' resolves outside the runtime, to ' + file);
     return file;

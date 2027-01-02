@@ -249,7 +249,7 @@ export async function countChangedFiles(
   // counts the Project folder around it.
   const pinned = ['--no-optional-locks', '--git-dir=.git', '--work-tree=.'];
   const run = (args: string[]) => git(worktree, [...pinned, ...args], CHANGE_COUNT_TIMEOUT_MS);
-  const paths = async (args: string[]) => (await run(args)).split('\n').filter(Boolean);
+  const paths = async (args: string[]) => (await run(args)).split(/\r?\n/).filter(Boolean);
   try {
     // A checkout that took in newer default-branch commits counts from where it
     // meets that branch, so the commits it took in are not its changes. Once

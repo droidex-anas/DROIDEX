@@ -1,23 +1,29 @@
 import { readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 
 import { HARNESSES } from '@droidex/protocol';
 
 import { isRunnableFile, resolveCliExecutable } from '../../Environment.js';
 
 // Absolute path to the Claude Code CLI, or undefined when nothing is installed.
-// The agent SDK spawns this path without a shell and without PATHEXT lookup, so
-// Windows would additionally have to follow the npm `claude.cmd` shim to its
-// real entry point; this build supports macOS and Linux.
 export function resolveClaudePath(): string | undefined {
   const { command, pathEnv, homeBins } = HARNESSES.claude.cli;
-  return (
+  const path =
     resolveCliExecutable(command, pathEnv, {
       afterLocalBin: homeBins.map((folder) => join(homedir(), folder, command)),
       canRun: isRunnableFile,
-    }) ?? newestNativeVersion()
-  );
+    }) ?? newestNativeVersion();
+  return path && behindNpmShim(path);
+}
+
+// The agent SDK spawns this path without a shell, which a Windows npm `.cmd`
+// shim needs. The package installed beside the shim holds the program it runs.
+function behindNpmShim(path: string): string {
+  if (process.platform !== 'win32' || !/\.(cmd|bat)$/i.test(path)) return path;
+  const packageBin = join(dirname(path), 'node_modules', '@anthropic-ai', 'claude-code', 'bin');
+  const program = join(packageBin, 'claude.exe');
+  return isRunnableFile(program) ? program : path;
 }
 
 // The native installer keeps each version it downloads here and links

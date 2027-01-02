@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 
-import { planSecretRun, runSecretCommand } from './secretRunner.js';
+import { mainCheckout, planSecretRun, runSecretCommand } from './secretRunner.js';
 
 const project = realpathSync(mkdtempSync(path.join(tmpdir(), 'secret-run-project-')));
 // The runner refuses programs in /tmp, which is tmpdir() on Linux, so the
@@ -21,9 +29,9 @@ const PATH = `${bin}:/bin:/usr/bin`;
 const temporary = realpathSync(mkdtempSync(path.join(tmpdir(), 'secret-run-tmp-')));
 process.env.TMPDIR = temporary;
 
-function program(folder: string, name: string): string {
+function program(folder: string, name: string, script = 'exit 0'): string {
   const file = path.join(folder, name);
-  writeFileSync(file, '#!/bin/sh\nexit 0\n');
+  writeFileSync(file, `#!/bin/sh\n${script}\n`);
   chmodSync(file, 0o755);
   return file;
 }
@@ -103,4 +111,52 @@ test('a login that would store the token is refused', async () => {
       /own commands/,
     );
   }
+});
+
+function onWindows(t: TestContext) {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  if (!platform) throw new Error('process.platform cannot be controlled');
+  const { PATH: searchPath, PATHEXT } = process.env;
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  process.env.PATH = PATH;
+  process.env.PATHEXT = '.exe;.cmd';
+  t.after(() => {
+    Object.defineProperty(process, 'platform', platform);
+    process.env.PATH = searchPath;
+    if (PATHEXT === undefined) delete process.env.PATHEXT;
+    else process.env.PATHEXT = PATHEXT;
+  });
+}
+
+test('a Windows login is refused whatever extension its program has', async (t) => {
+  onWindows(t);
+  for (const file of [program(bin, 'gh.exe'), program(bin, 'vercel.cmd')]) {
+    const { name } = path.parse(file);
+    for (const argv0 of [name, file])
+      await assert.rejects(
+        planSecretRun({ argv: [argv0, 'auth', 'login'], secrets: ['GH_TOKEN'] }, project),
+        /does not run logins/,
+      );
+  }
+});
+
+test('a cancelled run on Windows stops the whole process tree', async (t) => {
+  onWindows(t);
+  const killed = path.join(bin, 'killed');
+  program(bin, 'taskkill', `echo "$@" > '${killed}'; kill -9 "$4"`);
+  program(bin, 'slow.exe', 'echo $$; exec sleep 30');
+  const plan = await planSecretRun({ argv: ['slow'], secrets: ['GH_TOKEN'] }, project);
+  const abort = new AbortController();
+  const run = runSecretCommand(plan, { GH_TOKEN: 'ghp_canary_value' }, abort.signal);
+  setTimeout(() => {
+    abort.abort(new Error('cancelled'));
+  }, 300);
+  await assert.rejects(run, /cancelled/);
+  assert.match(readFileSync(killed, 'utf8'), /^\/T \/F \/PID \d+\n$/);
+});
+
+test('a worktree names its main checkout with either path separator', () => {
+  assert.equal(mainCheckout('/repo/.git/worktrees/one'), '/repo');
+  assert.equal(mainCheckout('C:\\repo\\.git\\worktrees\\one'), 'C:\\repo');
+  assert.equal(mainCheckout('C:/repo/.git/modules/one'), undefined);
 });

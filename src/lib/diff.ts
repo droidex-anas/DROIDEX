@@ -83,6 +83,12 @@ function firstString(obj: Record<string, unknown>, keys: string[]): string | und
   return undefined;
 }
 
+// A file on Windows can end its lines with CRLF where the edit says LF, which is
+// not a change to show.
+function firstText(obj: Record<string, unknown>, keys: string[]): string | undefined {
+  return firstString(obj, keys)?.replaceAll('\r\n', '\n');
+}
+
 // Line-level LCS diff. Guarded against very large inputs. The matrix stays
 // flat: at the guard's upper end nested arrays allocate thousands of row
 // objects and several times more memory than the one typed array here.
@@ -308,8 +314,11 @@ function computeFileChange(args: unknown): FileChange | null {
     'filename',
   ]);
 
-  const patch =
-    firstString(a, ['patch', 'diff', 'input']) ?? (typeof args === 'string' ? args : undefined);
+  const patch = firstText(typeof args === 'string' ? { patch: args } : a, [
+    'patch',
+    'diff',
+    'input',
+  ]);
   if (patch && /(^|\n)[+-]/.test(patch)) {
     const ops = parsePatch(patch);
     return finalize(argPath ?? pathFromPatch(patch) ?? 'file', 'patch', ops);
@@ -321,8 +330,8 @@ function computeFileChange(args: unknown): FileChange | null {
     const pairs = (a.edits as Record<string, unknown>[]).map(
       (e) =>
         [
-          firstString(e, ['old_string', 'old_str', 'oldText', 'old']) ?? '',
-          firstString(e, ['new_string', 'new_str', 'newText', 'new']) ?? '',
+          firstText(e, ['old_string', 'old_str', 'oldText', 'old']) ?? '',
+          firstText(e, ['new_string', 'new_str', 'newText', 'new']) ?? '',
         ] as const,
     );
     // A diff of identical strings is all context lines, which `finalize` drops:
@@ -345,8 +354,8 @@ function computeFileChange(args: unknown): FileChange | null {
     );
   }
 
-  const oldS = firstString(a, ['old_string', 'old_str', 'oldText', 'old']);
-  const newS = firstString(a, ['new_string', 'new_str', 'newText', 'new']);
+  const oldS = firstText(a, ['old_string', 'old_str', 'oldText', 'old']);
+  const newS = firstText(a, ['new_string', 'new_str', 'newText', 'new']);
   if (oldS !== undefined || newS !== undefined) {
     const oldText = oldS ?? '';
     const newText = newS ?? '';
@@ -359,7 +368,7 @@ function computeFileChange(args: unknown): FileChange | null {
     );
   }
 
-  const content = firstString(a, ['content', 'contents', 'text']);
+  const content = firstText(a, ['content', 'contents', 'text']);
   if (content !== undefined)
     return lazyFileChange(
       path,

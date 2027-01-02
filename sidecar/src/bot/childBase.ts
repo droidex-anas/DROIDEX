@@ -307,5 +307,5 @@ function short(commit: string): string {
 }
 
 function lines(text: string): string[] {
-  return text.split('\n').filter(Boolean);
+  return text.split(/\r?\n/).filter(Boolean);
 }

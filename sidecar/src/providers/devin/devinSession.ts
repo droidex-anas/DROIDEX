@@ -10,6 +10,7 @@ import { HARNESSES, type Autonomy, type SessionInteractionMode } from '@droidex/
 import { isReadOnlyBot } from '../../bot/botMcpServer.js';
 import { errMsg } from '../../errors.js';
 import { childEnv } from '../../childEnv.js';
+import { streamingInvocation } from '../../CliInstaller.js';
 import { asksFirst, type ProviderChildSession, type ProviderProcess } from '../session.js';
 import { SessionAutonomy } from '../sessionAutonomy.js';
 import { AcpClient } from '../acp/acpClient.js';
@@ -71,11 +72,16 @@ export function createDevinClient(
 ): AcpClient {
   const env = childEnv();
   const mcpOff = devinMcpOff(env);
+  const invocation = streamingInvocation({
+    command: executable,
+    args: [...mcpOff.args, ...HARNESSES.devin.cli.launchArgs],
+  });
   return new AcpClient({
     label: 'Devin',
     cwd,
-    command: executable,
-    args: [...mcpOff.args, ...HARNESSES.devin.cli.launchArgs],
+    command: invocation.command,
+    args: invocation.args,
+    ...(invocation.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
     env: { ...env, ...extraEnv, ...mcpOff.env },
     clientCapabilities: {
       terminal: true,
