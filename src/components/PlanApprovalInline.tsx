@@ -23,19 +23,28 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
   // Plan approvals are session-scoped: only surface the one belonging to the
   // chat given. A session waiting on more than one answers its oldest first.
   const req = useStoreSelector((current) => current.pendingPermissions[appSessionId]?.[0]);
+  const [autonomy, setAutonomy] = useState<PlanAutonomy>('high');
 
   return (
     <AnimatePresence>
       {req?.kind === 'spec' && (
         <DockedCard key={req.requestId}>
-          <PlanApprovalCard req={req} />
+          <PlanApprovalCard req={req} autonomy={autonomy} onAutonomyChange={setAutonomy} />
         </DockedCard>
       )}
     </AnimatePresence>
   );
 }
 
-function PlanApprovalCard({ req }: { req: PermissionRequest }) {
+function PlanApprovalCard({
+  req,
+  autonomy,
+  onAutonomyChange,
+}: {
+  req: PermissionRequest;
+  autonomy: PlanAutonomy;
+  onAutonomyChange: (autonomy: PlanAutonomy) => void;
+}) {
   const t = usePlanApprovalTranslation();
   const dispatch = useStoreDispatch();
   // Thumb-first on a phone: full-width actions with the primary at the bottom.
@@ -46,7 +55,6 @@ function PlanApprovalCard({ req }: { req: PermissionRequest }) {
   const isWorker = useStoreSelector((current) =>
     isProjectWorker(current.sessions[req.appSessionId]),
   );
-  const [autonomy, setAutonomy] = useState<PlanAutonomy>('high');
   const [comment, setComment] = useState('');
 
   const text = comment.trim();
@@ -133,7 +141,7 @@ function PlanApprovalCard({ req }: { req: PermissionRequest }) {
             label={t('autonomyLabel')}
             options={segments}
             value={autonomy}
-            onChange={setAutonomy}
+            onChange={onAutonomyChange}
           />
         )}
         <div className="ml-auto flex items-center gap-2 phone:ml-0 phone:flex-col phone:items-stretch">

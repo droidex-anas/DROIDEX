@@ -1,0 +1,14 @@
+{
+  "chooseAny": "可多选",
+  "previousQuestion": "上一个问题",
+  "nextQuestion": "下一个问题",
+  "progress": "{{position}} / {{count}}",
+  "question": "问题",
+  "dismissQuestion": "忽略问题",
+  "orTypeAnswer": "或输入你的回答",
+  "typeAnswer": "输入你的回答",
+  "ownAnswer": "你的回答",
+  "sendingAnswer": "正在发送回答",
+  "submit": "提交",
+  "next": "下一个"
+}
