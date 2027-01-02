@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import askUserEn from './locales/en/askUser.json';
+import askUserZhCN from './locales/zh-CN/askUser.json';
 import permissionsEn from './locales/en/permissions.json';
 import permissionsZhCN from './locales/zh-CN/permissions.json';
 import planApprovalEn from './locales/en/planApproval.json';
 import planApprovalZhCN from './locales/zh-CN/planApproval.json';
 
 const CATALOGS: readonly [string, Record<string, string>, Record<string, string>][] = [
+  ['askUser', askUserEn, askUserZhCN],
   ['permissions', permissionsEn, permissionsZhCN],
   ['planApproval', planApprovalEn, planApprovalZhCN],
 ];

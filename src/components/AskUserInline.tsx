@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from '@droidex/icons';
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { respondQuestion } from '../lib/commands';
+import { useAskUserTranslation } from '../lib/locales/askUser';
 import type { QuestionAnswer, SessionQuestion } from '@droidex/protocol';
 import { inlineCardMotion, type InlineCardMotion } from './inlineCardMotion';
 import { Button } from './ui/Button';
@@ -139,8 +140,8 @@ const NO_OTHERS: OtherQuestions = { before: 0, after: 0, onMove: () => undefined
 
 // The spinner hides Submit's label while the answer sends, so the button names
 // itself and reads as unavailable. It keeps focus; next() ignores repeat clicks.
-function sendingProps(busy: boolean | undefined) {
-  return busy === true ? { 'aria-label': 'Sending answer', 'aria-disabled': true } : {};
+function sendingProps(busy: boolean | undefined, label: string) {
+  return busy === true ? { 'aria-label': label, 'aria-disabled': true } : {};
 }
 
 // One question at a time: its options, then the person's own words. The pager
@@ -166,6 +167,7 @@ export function QuestionCard({
   /** Offers Dismiss and Escape; a host that cannot cancel the question leaves it out. */
   onCancel?: () => void;
 }) {
+  const t = useAskUserTranslation();
   const reduceMotion = useReducedMotion();
   const total = question.questions.length;
   const { requestId, whileWorking } = question;
@@ -189,7 +191,7 @@ export function QuestionCard({
   const held = answerFor(stepper, q.index);
   const advanceEnabled = canAdvance(stepper, q.index);
   const inComposer = surface === 'composer';
-  const note = [q.header, multiSelect && 'Choose any that apply'].filter(Boolean).join(' · ');
+  const note = [q.header, multiSelect && t('chooseAny')].filter(Boolean).join(' · ');
   const position = others.before + step + 1;
   const count = others.before + total + others.after;
 
@@ -283,21 +285,21 @@ export function QuestionCard({
               size="sm"
               className="touch-target"
               icon={ChevronLeft}
-              aria-label="Previous question"
+              aria-label={t('previousQuestion')}
               disabled={position === 1}
               onClick={() => {
                 move(-1);
               }}
             />
             <span className="text-caption tabular-nums text-muted">
-              {position} of {count}
+              {t('progress', { position, count })}
             </span>
             <Button
               variant="ghost"
               size="sm"
               className="touch-target"
               icon={ChevronRight}
-              aria-label="Next question"
+              aria-label={t('nextQuestion')}
               disabled={position === count}
               onClick={() => {
                 move(1);
@@ -312,7 +314,7 @@ export function QuestionCard({
               size="sm"
               className="touch-target"
               icon={folded ? ChevronUp : ChevronDown}
-              aria-label="Question"
+              aria-label={t('question')}
               aria-expanded={!folded}
               onClick={() => {
                 setFolded(!folded);
@@ -325,7 +327,7 @@ export function QuestionCard({
               size="sm"
               className="touch-target"
               icon={X}
-              aria-label="Dismiss question"
+              aria-label={t('dismissQuestion')}
               onClick={onCancel}
             />
           )}
@@ -363,17 +365,17 @@ export function QuestionCard({
                 multiSelect,
               });
             }}
-            placeholder={q.options.length > 0 ? 'Or type your own answer' : 'Type your answer'}
-            aria-label="Your own answer"
+            placeholder={q.options.length > 0 ? t('orTypeAnswer') : t('typeAnswer')}
+            aria-label={t('ownAnswer')}
           />
           <Button
             variant="primary"
             onClick={next}
             disabled={!advanceEnabled}
             loading={busy === true}
-            {...sendingProps(busy)}
+            {...sendingProps(busy, t('sendingAnswer'))}
           >
-            {unanswered < 0 ? 'Submit' : 'Next'}
+            {unanswered < 0 ? t('submit') : t('next')}
           </Button>
         </div>
       </Collapse>

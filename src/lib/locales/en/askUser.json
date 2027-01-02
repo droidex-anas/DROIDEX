@@ -1,0 +1,14 @@
+{
+  "chooseAny": "Choose any that apply",
+  "previousQuestion": "Previous question",
+  "nextQuestion": "Next question",
+  "progress": "{{position}} of {{count}}",
+  "question": "Question",
+  "dismissQuestion": "Dismiss question",
+  "orTypeAnswer": "Or type your own answer",
+  "typeAnswer": "Type your answer",
+  "ownAnswer": "Your own answer",
+  "sendingAnswer": "Sending answer",
+  "submit": "Submit",
+  "next": "Next"
+}
