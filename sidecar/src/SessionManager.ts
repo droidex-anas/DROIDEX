@@ -19,6 +19,7 @@ import { type McpServerConfig } from '@factory/droid-sdk';
 import type { DroidTool } from '@factory/droid-sdk/node';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { catalogModel, chatStarter, isRecord, ownTeammateId } from '@droidex/protocol';
 import type {
@@ -48,8 +49,10 @@ import type {
   TranscriptEvent,
   ProviderKind,
 } from '@droidex/protocol';
+import { isServerEvent } from '@droidex/protocol/wire';
 import { isAbsolute, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { errMsg } from './errors.js';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import { reasoningValue } from './modelCatalog.js';
@@ -62,6 +65,7 @@ import { hasDroidLogin } from './providers/droid/droidLogin.js';
 import { buildInstallCommand, buildUpdateCommand, runStreaming } from './CliInstaller.js';
 import { readFactoryDefaults } from './history.js';
 import { serverEventForHistoryStatus } from './historyStatusEvents.js';
+import { SESSION_SETTINGS } from './historyWriteStatements.js';
 import { LiveRuntimeJournal, liveRuntimeJournalPath } from './liveRuntimeJournal.js';
 import type { AgentProcessMonitor } from './processes/AgentProcessMonitor.js';
 import {
@@ -281,6 +285,42 @@ type CommandHandlers = {
   [K in HandledCommand['type']]: (cmd: Extract<HandledCommand, { type: K }>) => unknown;
 };
 type ErrorPayload = Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>;
+
+const RUNTIME_FIELDS = [
+  'streaming',
+  'interruptReason',
+  'queuedSends',
+  'pendingSteers',
+  'reportsHeld',
+  'usageLimit',
+  'failedMcpServers',
+] as const;
+
+/** What a chat is doing right now belongs to its own machine: a peer neither sends nor replaces it. */
+function withRuntimeState(summary: SessionSummary, live?: SessionSummary): SessionSummary {
+  const merged = { ...summary, phase: live?.phase ?? 'paused' };
+  for (const field of RUNTIME_FIELDS) {
+    delete merged[field];
+    if (live?.[field] !== undefined) Object.assign(merged, { [field]: live[field] });
+  }
+  return merged;
+}
+
+/** One malformed stored chat keeps the whole chat list from loading, so it is refused here. */
+function checkedPeerSummary(
+  summary: SessionSummary,
+  settings: Record<string, string>,
+): SessionSummary {
+  const session: Record<string, unknown> = { ...withRuntimeState(summary) };
+  for (const key of ['teammate', 'startedBy', 'botTools'] as const) {
+    const json = settings[SESSION_SETTINGS[key] + summary.appSessionId];
+    if (json !== undefined) session[key] = JSON.parse(json);
+  }
+  const event: unknown = { type: 'session.updated', session };
+  if (!isServerEvent(event) || event.type !== 'session.updated')
+    throw new Error('The other machine sent an invalid chat.');
+  return event.session;
+}
 
 export class SessionManager {
   private ready = false;
@@ -2823,6 +2863,91 @@ export class SessionManager {
     const live = this.registry.getLive(appSessionId);
     if (live) live.restartBeforeNextTurn = live.missesOutsideTurns = true;
     await this.timeline.load(appSessionId);
+  }
+
+  exportPeerSessionSummary(appSessionId: string): SessionSummary | undefined {
+    const summary = this.registry.getCanonicalSummary(appSessionId);
+    return summary && withRuntimeState(summary);
+  }
+
+  readPeerSessionSettings(appSessionId: string): Record<string, string> {
+    const summary = this.registry.getCanonicalSummary(appSessionId);
+    const settings: Record<string, string> = {};
+    if (!summary) return settings;
+    for (const key of ['teammate', 'startedBy'] as const) {
+      if (summary[key])
+        settings[SESSION_SETTINGS[key] + summary.appSessionId] = JSON.stringify(summary[key]);
+    }
+    return settings;
+  }
+
+  /**
+   * Takes in a newer copy of a chat once its transcript is in place. Throws while
+   * the chat is busy here, since its running turn would write over what came in.
+   */
+  async applyPeerSessionSync({
+    summary,
+    settings = {},
+    transcriptPath,
+  }: {
+    summary: SessionSummary;
+    settings?: Record<string, string>;
+    transcriptPath: string;
+  }): Promise<void> {
+    const incoming = checkedPeerSummary(summary, settings);
+    const { appSessionId, provider, droidProfile, updatedAt } = incoming;
+    await this.sessionFiles.whenBootReconciled();
+    const current = this.registry.getCanonicalSummary(appSessionId);
+    if (
+      current &&
+      (current.provider !== provider || !isDeepStrictEqual(current.droidProfile, droidProfile))
+    )
+      throw new Error(`Chat ${appSessionId} runs on another agent or profile here.`);
+    const live = this.registry.getLive(appSessionId);
+    if (live) await this.applyPeerSummary(live, incoming);
+    else {
+      this.history.syncSummaries([incoming]);
+      await this.history.flush?.();
+    }
+    // A chat counts as active when its file was written. Left at now, this copy
+    // would look newer than the peer's and be sent straight back.
+    await utimes(transcriptPath, new Date(), new Date(updatedAt - 1));
+    await this.sessionFiles.indexNow({
+      providerSessionId:
+        provider === DEFAULT_PROVIDER ? (incoming.providerSessionId ?? appSessionId) : appSessionId,
+      path: transcriptPath,
+    });
+    if (this.shutdownStarted) return;
+    const open = this.registry.getLive(appSessionId);
+    if (open) open.restartBeforeNextTurn = open.missesOutsideTurns = true;
+    const session = this.registry.resolveSummary(appSessionId);
+    if (session) this.emit({ type: 'session.updated', session });
+    if (open || this.isOnScreen(appSessionId)) await this.timeline.load(appSessionId);
+  }
+
+  private async applyPeerSummary(live: LiveSession, incoming: SessionSummary): Promise<void> {
+    const { appSessionId, providerSessionId } = incoming;
+    const assertIdle = (): void => {
+      const isIdle =
+        !this.shutdownStarted &&
+        this.registry.getLive(appSessionId) === live &&
+        !live.turn.streaming &&
+        !live.turn.closeMode &&
+        !live.createAdmission;
+      if (!isIdle) throw new Error(`Chat ${appSessionId} is busy here.`);
+    };
+    assertIdle();
+    live.restartBeforeNextTurn = live.missesOutsideTurns = true;
+    if (providerSessionId) {
+      await this.registry.replaceProvider(appSessionId, providerSessionId);
+      assertIdle();
+    }
+    live.summary = withRuntimeState(incoming, live.summary);
+    this.registry.updateSummary(appSessionId, {}, { touchActivity: false });
+    if (incoming.provider === DEFAULT_PROVIDER) return;
+    // Its writer remembers lines of the file that was just replaced.
+    await this.timeline.releaseTranscript(appSessionId);
+    if (this.registry.getLive(appSessionId) === live) this.openProviderTranscript(live.summary);
   }
 
   private async runPrimaryTurn(

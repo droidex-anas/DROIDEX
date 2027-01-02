@@ -31,6 +31,10 @@ import type { BotCommandHandler, OpenBot } from './bot/bridge.js';
 import { readRemovalIntents } from './worktreeRemovalIntents.js';
 import { canvasShutdownReply, shutdownCanvas, shutdownSidecar } from './shutdown.js';
 import type { BotCommand, BotReply, ClientCommand } from '@droidex/protocol';
+import { PRESETS } from './teammates/presets.js';
+import { createPeerSyncHost } from './sync/createPeerSyncHost.js';
+import { loadPeerSyncConfig } from './sync/peerSyncConfig.js';
+import { PeerSyncService } from './sync/PeerSyncService.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 import { turnsLogged } from './usage/turnLog.js';
 import { UsageWorkerClient } from './usage/UsageWorkerClient.js';
@@ -66,6 +70,37 @@ const library = new LibraryService(droidexUserDataDir());
 let manager: SessionManager;
 let automationManager: AutomationManager | null = null;
 let openBot: OpenBot | undefined;
+let peerSync: PeerSyncService | undefined;
+const peerKnownMemories = new Map<string, number>();
+const peerKnownArtifacts = new Map<string, number>();
+
+function seedPeerLibraryDigests(): void {
+  if (library.closed) return;
+  peerKnownMemories.clear();
+  for (const d of library.listMemorySyncDigests()) peerKnownMemories.set(d.id, d.updatedAt);
+  peerKnownArtifacts.clear();
+  for (const d of library.listArtifactSyncDigests()) peerKnownArtifacts.set(d.id, d.updatedAt);
+}
+
+function pushPeerLibraryDeltas(): void {
+  if (!peerSync || library.closed) return;
+  const changedMemories: string[] = [];
+  for (const d of library.listMemorySyncDigests()) {
+    if (peerKnownMemories.get(d.id) !== d.updatedAt) {
+      peerKnownMemories.set(d.id, d.updatedAt);
+      changedMemories.push(d.id);
+    }
+  }
+  if (changedMemories.length > 0) peerSync.notifyMemoriesChanged(changedMemories);
+  const changedArtifacts: string[] = [];
+  for (const d of library.listArtifactSyncDigests()) {
+    if (peerKnownArtifacts.get(d.id) !== d.updatedAt) {
+      peerKnownArtifacts.set(d.id, d.updatedAt);
+      changedArtifacts.push(d.id);
+    }
+  }
+  if (changedArtifacts.length > 0) peerSync.notifyArtifactsChanged(changedArtifacts);
+}
 const usage = new UsageWorkerClient({
   workerData: {
     databasePath: join(droidexUserDataDir(), 'usage.sqlite'),
@@ -291,12 +326,19 @@ manager = new SessionManager(
     if (event.type === 'session.created') void usageSessions.queue([event.session.appSessionId]);
     manager.chatLaunches.observe(event);
     openBot?.runtime.observe(event);
-    if (event.type === 'event.appended') followOpened(event.event);
-    if (event.type === 'session.closed') newPullRequests.closed(event.appSessionId);
-    if (event.type === 'session.updated' && !event.session.streaming) {
-      prWatch.available(event.session.appSessionId);
-      void newPullRequests.turnEnded(event.session);
+    if (event.type === 'event.appended') {
+      followOpened(event.event);
+      peerSync?.notifySessionChanged(event.event.appSessionId);
     }
+    if (event.type === 'session.closed') newPullRequests.closed(event.appSessionId);
+    if (event.type === 'session.updated') {
+      peerSync?.notifySessionChanged(event.session.appSessionId);
+      if (!event.session.streaming) {
+        prWatch.available(event.session.appSessionId);
+        void newPullRequests.turnEnded(event.session);
+      }
+    }
+    if (event.type === 'teammates.items') peerSync?.notifyTeammatesChanged();
     whenProjectsOpen((runtime) => {
       runtime.observe(event);
     });
@@ -452,7 +494,10 @@ library.onChange((info) => {
   // A backfill can discover hundreds of files. Each notification requests a full snapshot.
   libraryRefresh ??= setTimeout(() => {
     libraryRefresh = undefined;
-    if (!shuttingDown) server.broadcast({ type: 'library.changed' });
+    if (!shuttingDown) {
+      server.broadcast({ type: 'library.changed' });
+      pushPeerLibraryDeltas();
+    }
   }, 150);
   if (info?.skipAutoTidy || !library.tidy.due()) return;
   library.tidy.run(startTidySession).catch((error: unknown) => {
@@ -685,6 +730,32 @@ server.ready
       void syncLibrary().catch((error: unknown) => {
         if (!shuttingDown) server.broadcast({ type: 'library.error', message: errMsg(error) });
       });
+      void loadPeerSyncConfig()
+        .then(async (config) => {
+          if (!config?.enabled || shuttingDown) return;
+          seedPeerLibraryDigests();
+          const service = new PeerSyncService(
+            config,
+            createPeerSyncHost({
+              manager,
+              library,
+              onTeammatesMerged: (teammates) => {
+                if (!shuttingDown) {
+                  server.broadcast({
+                    type: 'teammates.items',
+                    teammates: [...teammates],
+                    presets: [...PRESETS],
+                  });
+                }
+              },
+            }),
+          );
+          peerSync = service;
+          await service.start();
+        })
+        .catch((error: unknown) => {
+          console.error('Peer sync could not start:', errMsg(error));
+        });
     });
   })
   .catch((error: unknown) => {
@@ -812,7 +883,12 @@ async function shutdown(): Promise<void> {
         canvasAdmission.abort();
       },
       shutdownSessions: async () => {
-        await Promise.all([manager.shutdown(), savedWatches, settleBotCommands()]);
+        await Promise.all([
+          peerSync?.stop().catch(() => undefined),
+          manager.shutdown(),
+          savedWatches,
+          settleBotCommands(),
+        ]);
         // Closing Home's session settles what was being handed to it.
         await Promise.race([openBot?.runtime.settled(), delay(2_000)]);
         await openBot?.service.idle();

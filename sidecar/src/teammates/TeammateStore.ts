@@ -1,5 +1,6 @@
 import { readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { isRecord, type Teammate } from '@droidex/protocol';
 import { teammateSchema } from '@droidex/protocol/wire';
 import { z } from 'zod';
@@ -35,7 +36,7 @@ export function teammateNamed(saved: readonly Teammate[], name: string): Teammat
 
 /** The user's saved teammates, in teammates.json. */
 export class TeammateStore {
-  private items?: Teammate[];
+  private items?: readonly Teammate[];
   private writes = Promise.resolve();
 
   constructor(private readonly file = join(droidexHistoryDir(), 'teammates.json')) {}
@@ -106,9 +107,35 @@ export class TeammateStore {
     });
   }
 
-  private mutate<T>(plan: (current: readonly Teammate[]) => { next: Teammate[]; result: T }) {
+  /**
+   * Takes in another machine's teammates. They carry no time of change, so the
+   * incoming one wins. One that could not be saved here is left out.
+   */
+  mergeFromPeer(
+    incoming: readonly Teammate[],
+  ): Promise<{ changed: boolean; merged: readonly Teammate[] }> {
+    return this.mutate((current) => {
+      let next = current;
+      for (const input of incoming) {
+        const { success, data } = teammateSchema.safeParse(input);
+        if (!success || isBotName(data.name)) continue;
+        const sameName = byName(next, data.name);
+        if (sameName && sameName.id !== data.id) continue;
+        const index = next.findIndex((item) => item.id === data.id);
+        if (index < 0) next = [...next, data];
+        else if (!isDeepStrictEqual(next[index], data)) next = next.with(index, data);
+      }
+      return { next, result: { changed: next !== current, merged: next } };
+    });
+  }
+
+  private mutate<T>(
+    plan: (current: readonly Teammate[]) => { next: readonly Teammate[]; result: T },
+  ) {
     const run = this.writes.then(async () => {
-      const { next, result } = plan(this.load());
+      const current = this.load();
+      const { next, result } = plan(current);
+      if (next === current) return result;
       await writeFileAtomically(this.file, `${JSON.stringify(next, null, 2)}\n`);
       this.items = next;
       return result;
@@ -120,7 +147,7 @@ export class TeammateStore {
     return run;
   }
 
-  private load(): Teammate[] {
+  private load(): readonly Teammate[] {
     if (this.items) return this.items;
     try {
       this.items = z.array(teammateSchema).parse(JSON.parse(readFileSync(this.file, 'utf8')));

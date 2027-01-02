@@ -29,6 +29,20 @@ import { errMsg } from '../errors.js';
 import { buildFtsQuery, LibraryDatabase, parseJson } from './libraryDatabase.js';
 import { LibraryMemory, workspaceKeyOf } from './LibraryMemory.js';
 import {
+  hasSyncedObject,
+  listArtifactSyncDigests,
+  listMemorySyncDigests,
+  readArtifactSyncBundles,
+  readMemorySyncRows,
+  readSyncedObject,
+  upsertSyncedArtifacts,
+  upsertSyncedMemories,
+  writeSyncedObject,
+  type ArtifactSyncBundle,
+  type ArtifactSyncDigest,
+  type MemorySyncDigest,
+} from './librarySync.js';
+import {
   buildPreviewText,
   inferArtifactKind,
   inferMimeAndExt,
@@ -3192,6 +3206,58 @@ export class LibraryService {
     };
     if (isDefault) this.cachedDefaultSnapshot = result;
     return result;
+  }
+
+  listMemorySyncDigests(): MemorySyncDigest[] {
+    return listMemorySyncDigests(this.store);
+  }
+
+  readMemorySyncRows(ids: readonly string[]): (Record<string, unknown> & { id: string; updated_at: number })[] {
+    return readMemorySyncRows(this.store, ids);
+  }
+
+  upsertSyncedMemories(rows: readonly Record<string, unknown>[]): number {
+    const written = upsertSyncedMemories(this.store, rows);
+    if (written > 0) {
+      this.cachedDefaultSnapshot = null;
+      this.notifyChanged({ skipAutoTidy: true });
+    }
+    return written;
+  }
+
+  listArtifactSyncDigests(): ArtifactSyncDigest[] {
+    return listArtifactSyncDigests(this.store);
+  }
+
+  readArtifactSyncBundles(ids: readonly string[]): ArtifactSyncBundle[] {
+    return readArtifactSyncBundles(this.store, ids);
+  }
+
+  upsertSyncedArtifacts(
+    bundles: readonly {
+      artifact: Record<string, unknown>;
+      tags: readonly Record<string, unknown>[];
+      versions: readonly Record<string, unknown>[];
+    }[],
+  ): number {
+    const written = upsertSyncedArtifacts(this.store, bundles);
+    if (written > 0) {
+      this.cachedDefaultSnapshot = null;
+      this.notifyChanged({ skipAutoTidy: true });
+    }
+    return written;
+  }
+
+  hasSyncedObject(hash: string): boolean {
+    return hasSyncedObject(join(this.rootDir, 'objects'), hash);
+  }
+
+  readSyncedObject(hash: string): Buffer | undefined {
+    return readSyncedObject(join(this.rootDir, 'objects'), hash);
+  }
+
+  writeSyncedObject(hash: string, data: Buffer): void {
+    writeSyncedObject(join(this.rootDir, 'objects'), hash, data);
   }
 
   close(): void {
