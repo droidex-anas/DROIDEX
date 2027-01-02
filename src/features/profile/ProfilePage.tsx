@@ -9,7 +9,7 @@ import { useStoreDispatch } from '../../hooks/useStore';
 import { isRemoteClient } from '../../lib/desktop';
 import { ipcErrorMessage } from '../../lib/ipcError';
 import { pixelCreature } from '../../lib/pixelCreature';
-import { useRemoteAccess } from '../remote/useRemoteAccess';
+import { isRemoteSetUp, useRemoteAccess } from '../remote/useRemoteAccess';
 import { dayKeyInTimeZone } from './activityCalendar';
 import { useKnownProfile } from './knownProfile';
 import { ProfileActivity } from './ProfileActivity';
@@ -88,7 +88,7 @@ function usernameLock(
   // A browser cannot move the laptop's Remote address, which is the username.
   if (browser) return 'Change your username in DROIDEX on your laptop.';
   if (published) return 'Your username is part of your public link. Unpublish to change it.';
-  if (state.authenticatorReady) {
+  if (state.authenticatorReady || isRemoteSetUp(state)) {
     return 'Your username is your Remote address. Reset pairing in Connections to change it.';
   }
   return unverified ? 'Your username can change once your public page has been checked.' : null;

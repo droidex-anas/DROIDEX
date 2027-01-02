@@ -1,7 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
 import { authenticatorUri, createTotpSecret } from '../../../packages/remote/src/index.js';
-import { privateKeySchema } from './hostState.js';
-import { createPushIdentity } from './push.js';
 import {
   fingerprint,
   isRecord,
@@ -107,17 +105,9 @@ export async function identityKey(state: Stored): Promise<JsonWebKey> {
 }
 
 export async function setupAuthenticator(state: Stored, save: () => Promise<void>) {
-  if (state.settings.enabled) throw new Error('Turn off remote access before setup');
   if (!state.usernameClaimed) throw new Error('Claim your username first');
   if (state.authenticatorReady)
     throw new Error('Authenticator already configured. Reset pairing to replace it');
-  if (!state.pushIdentity) {
-    const generated = await createPushIdentity();
-    state.pushIdentity = {
-      ...generated,
-      privateKey: privateKeySchema.parse(generated.privateKey),
-    };
-  }
   state.secret ??= createTotpSecret();
   await save();
   return {

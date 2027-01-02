@@ -45,7 +45,8 @@ const MAX_LAPTOP_PACKET_CHARS = 64 * 1024 * 1024;
 export type ConnectionStatus =
   | { kind: 'connecting' }
   | { kind: 'offline' }
-  | { kind: 'code'; feedback: string; wasTrusted: boolean }
+  // Without `takesCodes` only an invite gets this browser in.
+  | { kind: 'code'; feedback: string; wasTrusted: boolean; takesCodes: boolean }
   | { kind: 'pairing' }
   | { kind: 'ready'; pushPublicKey: string | null }
   | { kind: 'denied' }
@@ -450,7 +451,7 @@ export class RemoteConnection {
         this.setStatus({ kind: 'pairing' });
         return;
       case 'locked':
-        this.locked().catch(fail);
+        this.locked(message.takesCodes).catch(fail);
         return;
       case 'denied':
         this.setStatus({ kind: 'denied' });
@@ -520,7 +521,7 @@ export class RemoteConnection {
     this.waitingBridges.clear();
   }
 
-  private async locked(): Promise<void> {
+  private async locked(takesCodes: boolean): Promise<void> {
     if (!this.device) return;
     this.invite = undefined;
     if (this.device.expiresAt > 0) this.wasTrusted = true;
@@ -531,6 +532,7 @@ export class RemoteConnection {
       kind: 'code',
       feedback: this.codeSent ? 'That code didn’t work. Wait for the next one and try again.' : '',
       wasTrusted: this.wasTrusted,
+      takesCodes,
     });
   }
 

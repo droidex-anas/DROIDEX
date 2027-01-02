@@ -102,6 +102,20 @@ export async function importIdentity(value: JsonWebKey): Promise<Identity> {
   };
 }
 
+/**
+ * Up to 1.8.6 Remote can only be turned off where an authenticator is ready. For someone who
+ * goes back, a laptop without one is saved as ready but without a secret, so no code works.
+ * Can go once nobody returns to those versions.
+ */
+export function serializeHostState(state: Stored): string {
+  const isInUse = state.settings.enabled || state.devices.length > 0;
+  return JSON.stringify(
+    isInUse && !state.authenticatorReady
+      ? { ...state, authenticatorReady: true, secret: undefined }
+      : state,
+  );
+}
+
 export async function loadHostState(
   load: () => Promise<string | null>,
   defaults: { relayUrl: string; clientUrl: string },
@@ -112,6 +126,7 @@ export async function loadHostState(
     const parsed = storageSchema.parse(JSON.parse(stored));
     state = {
       ...parsed,
+      authenticatorReady: parsed.authenticatorReady && parsed.secret !== undefined,
       devices: parsed.devices.map((device) => ({
         ...device,
         publicKey: publicKey(device.publicKey),

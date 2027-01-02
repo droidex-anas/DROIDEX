@@ -142,7 +142,8 @@ export type RemoteRequest =
 export type RemoteMessage =
   | { type: 'authorized'; protocol: number; expiresAt: number; pushPublicKey: string | null }
   | { type: 'pairing'; deviceId: string }
-  | { type: 'locked' }
+  // Older laptops leave `takesCodes` out: they always have an authenticator.
+  | { type: 'locked'; takesCodes: boolean }
   | { type: 'denied' }
   | { type: 'removed' }
   | { type: 'pong' }
@@ -242,6 +243,7 @@ export function remoteMessage(value: unknown): RemoteMessage {
       if (typeof value.deviceId === 'string') return { type: 'pairing', deviceId: value.deviceId };
       break;
     case 'locked':
+      return { type: 'locked', takesCodes: value.takesCodes !== false };
     case 'denied':
     case 'removed':
     case 'pong':

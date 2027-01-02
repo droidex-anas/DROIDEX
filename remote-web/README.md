@@ -58,10 +58,10 @@ code served by the web host has access to the decrypted browser view.
 
 1. Open DROIDEX **Settings → Connections**, then enter your name and username. The official
    client and relay are preconfigured; **Change…** next to **Relay** takes your own.
-2. Set up the authenticator on the laptop and verify its current code to enable Remote.
-   The laptop claims the username before displaying the authenticator QR.
-3. Scan the code under **Your link** with the phone camera, or open the link itself, enter a fresh authenticator code,
-   and approve the browser on the laptop. The pairing URL fragment pins the laptop identity;
+2. Turn Remote on.
+3. Scan the laptop's QR with the phone camera and approve the browser on the laptop. A
+   browser that can't scan opens the pairing link and takes an authenticator code, if the
+   laptop has an authenticator. The pairing URL fragment pins the laptop identity;
    a username alone cannot pair a new browser. The laptop chooses its trust expiry.
    Browser signing keys are non-extractable and persist in IndexedDB.
 4. Use DROIDEX as on the laptop. A trusted browser has the same control as the laptop

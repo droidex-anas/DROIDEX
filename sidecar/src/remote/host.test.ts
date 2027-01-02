@@ -368,6 +368,8 @@ async function hostWithRememberedBrowser(
   options?: {
     subscribable?: boolean;
     trustDays?: 0 | 1 | 7 | 30;
+    /** False leaves the authenticator unconfirmed, and turns Remote on from there. */
+    authenticatorReady?: boolean;
     save?: (value: string) => Promise<void>;
   },
 ) {
@@ -387,11 +389,12 @@ async function hostWithRememberedBrowser(
     clientUrl: 'https://client.test',
   });
   state.settings.profile.username = 'anas';
-  state.settings.enabled = true;
   state.settings.trustDays = options?.trustDays ?? 0;
+  state.usernameClaimed = true;
   state.privateKey = await crypto.subtle.exportKey('jwk', keys.privateKey);
   state.secret = secret;
-  state.authenticatorReady = true;
+  state.authenticatorReady = options?.authenticatorReady ?? true;
+  state.settings.enabled = state.authenticatorReady;
   const deviceId = await fingerprint(remembered.publicKey);
   state.devices.push({
     id: deviceId,
@@ -429,7 +432,8 @@ async function hostWithRememberedBrowser(
     defaults: { relayUrl: '', clientUrl: '' },
   });
   t.after(() => host.close());
-  host.resume();
+  if (state.settings.enabled) host.resume();
+  else await host.configure({ enabled: true });
   await relay.until(() => relay.received.includes('authorized'));
   let nextCallId = 1;
   type Browser = Pick<typeof relay, 'messages' | 'send'>;
@@ -707,6 +711,50 @@ test(
     t.mock.timers.setTime(late.expiresAt);
     assert.deepEqual((await scan('late', late)).received, ['locked']);
     assert.notEqual(host.createInvite().url, late.url);
+  },
+);
+
+test(
+  'a laptop without an authenticator lets browsers in by invite only, until it has one',
+  { timeout: 10_000 },
+  async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    let saved = '';
+    const { host, relay } = await hostWithRememberedBrowser(t, {
+      authenticatorReady: false,
+      trustDays: 7,
+      save: async (value) => {
+        saved = value;
+      },
+    });
+    const ask = async (peerId: string, code?: string, invite?: string) => {
+      const browser = relay.addBrowser(peerId, await createIdentity(), false);
+      await browser.auth(1, code, invite);
+      await relay.until(() => browser.messages.length > 0);
+      return browser;
+    };
+    const step = Math.floor(Date.now() / 30_000);
+    const { secret } = await host.setup();
+
+    const refused = await ask('refused', await totpCode(secret, step));
+    assert.deepEqual(refused.messages, [{ type: 'locked', takesCodes: false }]);
+    const invited = await ask(
+      'invited',
+      undefined,
+      readPairingLink(host.createInvite().url)?.invite,
+    );
+    await host.decide(host.snapshot().pending[0].id, true);
+    await relay.until(() => invited.received.includes('authorized'));
+    const authorized = invited.messages.find((message) => message.type === 'authorized');
+    assert.ok(authorized?.pushPublicKey);
+
+    const reloaded = await loadHostState(async () => saved, { relayUrl: '', clientUrl: '' });
+    assert.equal(reloaded.authenticatorReady, false);
+    assert.equal(reloaded.devices.length, 2);
+
+    await host.confirm(await totpCode(secret, step));
+    assert.deepEqual((await ask('coded', await totpCode(secret, step + 1))).received, ['pairing']);
+    assert.ok(!relay.relayed.includes('disconnect-peer'));
   },
 );
 

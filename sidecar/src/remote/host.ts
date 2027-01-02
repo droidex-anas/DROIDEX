@@ -5,7 +5,14 @@ import {
   setupAuthenticator,
   type Invite,
 } from './authentication.js';
-import { settingsSchema, importIdentity, validateUrls, loadHostState } from './hostState.js';
+import {
+  settingsSchema,
+  importIdentity,
+  privateKeySchema,
+  validateUrls,
+  loadHostState,
+  serializeHostState,
+} from './hostState.js';
 import { claimHandle, RelayConnection } from './relayConnection.js';
 import {
   createHostHello,
@@ -38,7 +45,7 @@ import type {
   RemoteSettings,
   RemoteState,
 } from '../../../packages/remote/src/desktop.js';
-import { createPushNotifications, validatePushSubscription } from './push.js';
+import { createPushIdentity, createPushNotifications, validatePushSubscription } from './push.js';
 import { publishProfile, readPublishedProfile, revokeProfile } from './profilePublication.js';
 import { PeerSession, type PeerSessionRequest, type RemoteDesktop } from './peerSession.js';
 
@@ -116,7 +123,7 @@ export async function createRemoteHost(options: {
   const budget = new SendBudget(HOST_SEND_LIMITS);
   const relay = new RelayConnection(
     () => {
-      if (!identity) throw new Error('Set up your authenticator first');
+      if (!identity) throw new Error('Claim your username first');
       return { origin: state.settings.relayUrl, handle: state.settings.profile.username, identity };
     },
     {
@@ -262,7 +269,7 @@ export async function createRemoteHost(options: {
   // approval write saves the devices that approval added.
   let writes: Promise<void> = Promise.resolve();
   function persist(): Promise<void> {
-    const run = writes.then(() => options.save(JSON.stringify(state)));
+    const run = writes.then(() => options.save(serializeHostState(state)));
     writes = run.catch(() => undefined);
     return run;
   }
@@ -328,6 +335,7 @@ export async function createRemoteHost(options: {
     relay.send({ type: 'disconnect-peer', peerId: peer.id });
     changed();
   }
+  const locked = (): RemoteMessage => ({ type: 'locked', takesCodes: state.authenticatorReady });
   // Cuts the browser off at once, then disconnects it once it has been told
   // why, or after a short wait if it stops acknowledging.
   async function dismiss(peer: Peer, message: RemoteMessage): Promise<void> {
@@ -386,7 +394,7 @@ export async function createRemoteHost(options: {
       return;
     }
     if (peer.device.expiresAt <= Date.now()) {
-      void dismiss(peer, { type: 'locked' });
+      void dismiss(peer, locked());
       return;
     }
     switch (request.type) {
@@ -523,7 +531,7 @@ export async function createRemoteHost(options: {
       if (item.rememberDevice) {
         const nextDevices = [...others, approvedDevice];
         const run = writes.then(async () => {
-          await options.save(JSON.stringify({ ...state, devices: nextDevices }));
+          await options.save(serializeHostState({ ...state, devices: nextDevices }));
           state.devices = nextDevices;
         });
         writes = run.catch(() => undefined);
@@ -562,7 +570,7 @@ export async function createRemoteHost(options: {
     await persist();
     if (!active(peer)) return;
     if (result.kind === 'locked') {
-      send(peer, { type: 'locked' });
+      send(peer, locked());
       return;
     }
     if (pending.size >= 20) return;
@@ -612,7 +620,7 @@ export async function createRemoteHost(options: {
     const known = away.get(deviceId);
     away.delete(deviceId);
     if (known) authorize(peer, known.device);
-    else send(peer, { type: 'locked' });
+    else send(peer, locked());
   }
   function authorize(peer: Peer, device: RemoteDevice): void {
     const tunnel = peer.tunnel;
@@ -726,9 +734,9 @@ export async function createRemoteHost(options: {
         if (!isRecord(patch)) throw new Error('Invalid remote settings');
         const next = settingsSchema.parse({ ...state.settings, ...patch });
         validateUrls(next);
-        if (next.enabled && (!next.profile.username || !state.authenticatorReady))
-          throw new Error('Choose a username and finish authenticator setup first');
-        if (state.authenticatorReady && next.profile.username !== state.settings.profile.username)
+        const isUsernameFixed =
+          state.settings.enabled || state.authenticatorReady || snapshot().devices.length > 0;
+        if (isUsernameFixed && next.profile.username !== state.settings.profile.username)
           throw new Error(
             'Your paired username is fixed. Turn remote off and reset pairing before changing it',
           );
@@ -743,6 +751,10 @@ export async function createRemoteHost(options: {
           (publicationLocationChanged || (!state.usernameClaimed && 'profile' in patch))
             ? await claimUsername(next)
             : null;
+        // Before usernames were claimed here, setting up the authenticator claimed them.
+        const isClaimed = claimed !== null || state.usernameClaimed || state.authenticatorReady;
+        if (next.enabled && !(next.profile.username && isClaimed))
+          throw new Error('Claim your username first');
         const reconnect =
           next.enabled !== state.settings.enabled || next.relayUrl !== state.settings.relayUrl;
         if (reconnect) stop();
@@ -752,6 +764,10 @@ export async function createRemoteHost(options: {
           identity = claimed.identity;
           pin = await fingerprint(identity.publicKey);
         } else if (publicationLocationChanged) state.usernameClaimed = false;
+        if (next.enabled && !state.pushIdentity) {
+          const { publicKey, privateKey } = await createPushIdentity();
+          state.pushIdentity = { publicKey, privateKey: privateKeySchema.parse(privateKey) };
+        }
         state.settings = next;
         await persist();
         if (next.enabled) {

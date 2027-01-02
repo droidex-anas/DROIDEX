@@ -15,39 +15,30 @@ account, VPN or inbound laptop port is required.
    laptop owns is refused here. The official client and relay are already
    configured. To run your own, choose **Change…** next to **Relay** and enter your
    HTTPS client and WSS relay origins.
-3. **Link an authenticator**: scan the QR with an authenticator app and enter
-   its current code.
-4. When Remote is live, **Add a phone** opens. Scan its code with your other
-   device, or choose **Copy link** and open the pairing link there. Enter a fresh
-   authenticator code in the browser,
-   then **Allow** it in the dialog on the laptop, or in the same dialog on a
-   phone or browser you paired earlier. It also waits under **Settings →
-   Connections** with **Review**.
+3. Turn Remote on.
+4. Scan the laptop's QR with your phone, then **Allow** the phone in the dialog on
+   the laptop, or in the same dialog on a phone or browser you paired earlier. It
+   also waits under **Settings → Connections** with **Review**. Nothing gets in
+   without **Allow**.
 
-The pairing link's fragment pins the laptop identity. A username alone shows a
-locked screen and asks for the laptop's pairing link. QR generation happens
-locally; neither the authenticator secret nor the identity pin goes to a QR
-service. The authenticator secret is held by the laptop and your authenticator.
-
-A pairing link can also carry an invite, a secret that stands in for the
-authenticator code. You still **Allow** the device. An invite is good for ten
-minutes and for one device. There is one at a time: until it is used or runs out,
-everyone who asks for an invite gets that one. The laptop keeps it in memory only,
-so turning Remote off or quitting DROIDEX ends it. The browser takes it out of the
-address bar as it opens the link and never stores it. With an invite that no
-longer works, the browser asks for the code as usual. So does a laptop too old to
-know invites. A device the laptop already trusts connects without using the invite
-up.
+The QR holds a pairing link. Its fragment pins the laptop identity and carries an
+invite, a secret that lets one device ask to be allowed. An invite is good for ten
+minutes. There is one at a time: until it is used or runs out, everyone who asks for
+an invite gets that one. The laptop keeps it in memory only, so turning Remote off or
+quitting DROIDEX ends it. The browser takes it out of the address bar as it opens the
+link and never stores it. A device the laptop already trusts connects without using
+the invite up. A username alone shows a locked screen and asks for the laptop's
+pairing link. QR generation happens locally; nothing goes to a QR service.
 
 Under **Advanced**, choose how long the laptop trusts a device: 1 day, 7 days,
 30 days, or **Ask every time**. The time counts from the last visit, so a device you keep
-using never asks for a code again, and one left unused for that long is
+using never has to be linked again, and one left unused for that long is
 forgotten. A browser approved with **Ask every time** may drop and return within
-five minutes; after that it needs a new code. It stays under **Connections**
+five minutes; after that it has to be linked again. It stays under **Connections**
 until then, with **Disconnect**. If the
 laptop declines a browser, the browser says so and can ask again. If you remove
 or disconnect a browser, the laptop stops answering it at once; the browser
-shows that it was removed and does not reconnect until it is unlocked and
+shows that it was removed and does not reconnect until it is linked and
 approved again. When the laptop goes offline, paired browsers say so at once
 and reconnect by themselves. A phone that comes back from the background checks
 its connection at once and opens a new one if the old one died; the app stays on
@@ -55,7 +46,20 @@ screen meanwhile. A code typed or a request waiting for approval survives such a
 drop for ten minutes, so locking the phone to fetch the code costs nothing. Errors that a reconnect cannot fix, such as a
 changed laptop identity, stay on screen until you choose **Try again**.
 Signing keys are non-extractable and stored in the browser's IndexedDB. If the
-browser clears its storage, scan the pairing link and approve it again.
+browser clears its storage, scan the laptop's QR and approve it again.
+
+### Codes for a browser that can't scan
+
+An authenticator is an extra, for a browser that has the pairing link but no working
+invite. Scan the setup QR with an authenticator app and enter its current code. Codes
+work from then on, and nothing changes if you stop before that. Remote can stay on,
+and paired devices stay connected. The browser then asks for a fresh authenticator
+code, and you **Allow** it as usual.
+
+The authenticator secret is held by the laptop and your authenticator. Without an
+authenticator, the laptop tells a browser with no working invite that it takes no
+codes, and only a new invite helps. A laptop too old to know invites always asks for
+a code.
 
 ### Approve from a trusted device
 
@@ -106,7 +110,8 @@ Safari's Share → Add to Home Screen. A Home Screen app on iOS keeps its own
 storage, so it pairs once on its own: choose **Copy pairing link** in Safari
 (on the laptop, **Settings → Connections → Add a phone** has the same link),
 open the app, paste the link, enter an authenticator code and approve it from
-the laptop or from Safari.
+the laptop or from Safari. On a laptop without an authenticator, paste a link that
+carries an invite instead.
 
 Once a remembered device turns on **Notifications**, the laptop pings it
 whenever it would show a notification itself. Web Push carries only a generic
@@ -123,7 +128,7 @@ reconnects as soon as it wakes from sleep. If the relay refuses the laptop's key
 for the username, **Connections** shows the error instead of retrying. Turning
 Remote off disconnects phones immediately. **Remove** ends a device's access
 immediately. **Reset pairing** disables Remote, removes all phones and
-browsers and replaces the authenticator while preserving the laptop identity
+browsers and the authenticator while preserving the laptop identity
 that owns the username. There is no account recovery for a lost laptop key.
 
 ## Profile
@@ -205,8 +210,8 @@ browser share a pool of 16 at the relay and on the laptop; a new one evicts the
 oldest, so a flood can slow pairing but cannot lock out the laptop or its
 trusted browsers. The desktop allows eight authorized browsers at once and
 additionally bounds each browser's bridge sockets, terminals, in-flight calls
-and encryption queue. Five incorrect authenticator codes lock new pairing for
-fifteen minutes; trusted browsers still unlock and an invite still works. Used
+and encryption queue. Five incorrect authenticator codes lock pairing by code
+for fifteen minutes; trusted browsers still unlock and an invite still works. Used
 time steps, including the code that finished setup, cannot be replayed.
 
 Desktop keys, authenticator and trusted devices are encrypted with the operating
