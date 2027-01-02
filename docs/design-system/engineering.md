@@ -46,6 +46,7 @@ In code this is `usePopoverPosition` (`src/components/ui/usePopoverPosition.ts`)
 - Use `radius-lg`, `shadow-lg` and `space-6` padding. Put the title in `heading`, with actions bottom-right: the primary action last, a danger action on the left.
 - Darken the backdrop (`bg` at 60%). Don't blur it.
 - **Something new gets an `Announcement`** ([Announcement](components/Announcement.md)): the thing itself on top, a few words and one button under it. It is the only way the app advertises anything.
+- **Linking a device gets a `Horizon`** ([Horizon](components/Horizon.md)): a picture whose light is the connection, over one title, one line and one thing to do.
 - **Blur on its own layer.** Wherever blur is used, put `backdrop-filter` on a `::before` pseudo-layer behind the content, not on the element itself. The content then repaints without re-running the blur, which keeps animations smooth. The translucent sidebar has no CSS blur: macOS blurs the desktop behind the window, which a backdrop filter cannot see.
 - **Exits need no wrapper.** A `Dialog` fades a copy of its last frame when it unmounts, so it closes the same way however the caller mounts it. Don't wrap it in `AnimatePresence`.
 - **Steps grow.** A `Dialog` that goes through steps names each one in `step`, and its panel grows into the next instead of jumping.
