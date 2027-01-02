@@ -46,11 +46,18 @@ export function ConnectPcDialog({
     };
   }, [attempt]);
 
+  const code = showing?.code ?? null;
   const by = showing?.by ?? null;
+  // The button that was pressed goes or is busy then, and would drop the focus.
+  const focusWords = () => words.current?.focus({ preventScroll: true });
   const renew = () => {
     setError('');
     setAttempt(attempt + 1);
+    focusWords();
   };
+  useEffect(() => {
+    if (by !== null) focusWords();
+  }, [by]);
   if (linkedWith !== null)
     return (
       <PictureDialog
@@ -83,31 +90,27 @@ export function ConnectPcDialog({
       </div>
       <div className="mt-6 flex h-16 w-full items-center justify-center">
         {error ? (
-          <Button
-            icon={RefreshCw}
-            className="w-48"
-            onClick={() => {
-              renew();
-              words.current?.focus({ preventScroll: true });
-            }}
-          >
+          <Button icon={RefreshCw} className="w-48" onClick={renew}>
             Try again
           </Button>
         ) : (
-          <Code code={showing?.code ?? null} isUsed={by !== null} />
+          <Code code={code} isUsed={by !== null} />
         )}
       </div>
-      <div className={cn('mt-3', error && 'invisible')}>
-        <Tooltip label="New code" placement="bottom">
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={RefreshCw}
-            aria-label="New code"
-            disabled={by !== null}
-            onClick={renew}
-          />
-        </Tooltip>
+      <div className="mt-3 h-control-sm">
+        {/* Gone once the other PC asks, since a new code would cut that off. */}
+        {!error && by === null && (
+          <Tooltip label="New code" placement="bottom">
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={RefreshCw}
+              aria-label="New code"
+              busy={code === null}
+              onClick={renew}
+            />
+          </Tooltip>
+        )}
       </div>
     </PictureDialog>
   );
