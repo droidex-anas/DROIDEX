@@ -116,11 +116,13 @@ export class AutomationStoreFile {
       await temporary.close();
     }
     await rename(temporaryPath, this.filePath);
-    const directory = await open(dirname(this.filePath), 'r');
-    try {
-      await directory.sync();
-    } finally {
-      await directory.close();
+    if (process.platform !== 'win32') {
+      const directory = await open(dirname(this.filePath), 'r');
+      try {
+        await directory.sync();
+      } finally {
+        await directory.close();
+      }
     }
   }
 }

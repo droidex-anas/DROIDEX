@@ -45,6 +45,7 @@ jobs:
           electron/simulatorDevices.test.cjs
           sidecar/src/CliInstaller.test.ts
           sidecar/src/Environment.test.ts
+          sidecar/src/automations/automationStore.test.ts
           sidecar/src/canvas/canvasRuntime.test.ts
           sidecar/src/computerUse/windowsDesktop.test.ts
           sidecar/src/droidexPaths.test.ts

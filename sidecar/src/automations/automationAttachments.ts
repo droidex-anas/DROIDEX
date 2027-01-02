@@ -85,12 +85,7 @@ export class AutomationAttachments {
         await source.close();
       }
     }
-    const rootHandle = await open(directory, 'r');
-    try {
-      await rootHandle.sync();
-    } finally {
-      await rootHandle.close();
-    }
+    await syncDirectory(directory);
     return paths;
   }
 
@@ -190,5 +185,15 @@ async function copySnapshot(
     await output.sync();
   } finally {
     await output.close();
+  }
+}
+
+async function syncDirectory(directory: string): Promise<void> {
+  if (process.platform === 'win32') return;
+  const handle = await open(directory, 'r');
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
   }
 }
