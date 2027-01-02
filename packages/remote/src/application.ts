@@ -97,7 +97,6 @@ export type RemoteDesktopEvent = (typeof REMOTE_DESKTOP_EVENTS)[number];
 const REMOTE_HOST_METHODS = [
   'getRemoteState',
   'decideRemoteRequest',
-  'createRemoteInvite',
   'editProfile',
   'readPendingNotificationSession',
   'ackNotificationActivate',

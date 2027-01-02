@@ -492,7 +492,6 @@ test(
     ]);
     assert.ok(!refused.ok);
     assert.equal(refused.error, 'Approve new devices from a trusted device or your laptop.');
-    assert.equal((await call(ephemeral.browser, 'createRemoteInvite')).ok, false);
     assert.equal(host.snapshot().pending.length, 1);
 
     const approved = await call(relay, 'decideRemoteRequest', [newcomer.requestId, true]);

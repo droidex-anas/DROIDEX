@@ -62,9 +62,8 @@ browser clears its storage, scan the pairing link and approve it again.
 When a new browser asks to pair, the same dialog also opens on every browser
 the laptop remembers. Only a remembered device (1, 7 or 30 days) can allow or
 deny; a browser approved with **Ask every time** never sees it, and the laptop
-refuses its decision. Only a remembered device can make an invite, too. A
-waiting browser can never approve itself: until it is approved, the laptop accepts nothing from it
-but its code or invite. Trust is transitive: a device you
+refuses its decision. A waiting browser can never approve itself: until it is approved, the
+laptop accepts nothing from it but its code or invite. Trust is transitive: a device you
 approve from your phone with a remembered trust duration can approve others in
 turn, so keep trust durations short if you lend a device out, and revoke from
 the laptop.

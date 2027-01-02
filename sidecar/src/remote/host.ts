@@ -472,10 +472,6 @@ export async function createRemoteHost(options: {
           throw new Error('Approve new devices from a trusted device or your laptop.');
         await decide(args[0], args[1], peer);
         return browserState(peer);
-      case 'createRemoteInvite':
-        if (!remembered(peer))
-          throw new Error('Add new devices from a trusted device or your laptop.');
-        return createInvite();
       case 'readPendingNotificationSession':
         if (attention && attention.expiresAt <= Date.now()) attention = null;
         return attention && remembered(peer) ? { appSessionId: attention.appSessionId } : null;

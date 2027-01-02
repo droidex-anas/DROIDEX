@@ -4,7 +4,7 @@ import {
   type RemoteDesktopEvent,
   type RemoteDesktopMethod,
 } from '../../packages/remote/src/application';
-import type { RemoteInvite, RemoteState } from '../../packages/remote/src/desktop';
+import type { RemoteState } from '../../packages/remote/src/desktop';
 import { pairingLink } from '../../packages/remote/src/index';
 import type {
   DesktopPowerTierSnapshot,
@@ -168,7 +168,7 @@ export function createRemoteDesktopApi(
         : Promise.reject(new Error('Remote setup is only available on your laptop.')),
     setupRemoteAuthenticator: laptopOnly('Remote setup'),
     confirmRemoteAuthenticator: laptopOnly('Remote setup'),
-    createRemoteInvite: () => connection.call('createRemoteInvite', []) as Promise<RemoteInvite>,
+    createRemoteInvite: laptopOnly('Remote setup'),
     decideRemoteRequest: (id, approved) =>
       connection.call('decideRemoteRequest', [id, approved]) as Promise<RemoteState>,
     revokeRemoteDevice: laptopOnly('Managing devices'),
