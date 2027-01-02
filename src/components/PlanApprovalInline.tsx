@@ -23,7 +23,13 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
   // Plan approvals are session-scoped: only surface the one belonging to the
   // chat given. A session waiting on more than one answers its oldest first.
   const req = useStoreSelector((current) => current.pendingPermissions[appSessionId]?.[0]);
-  const [autonomy, setAutonomy] = useState<PlanAutonomy>('high');
+  const [autonomyBySession, setAutonomyBySession] = useState<Partial<Record<string, PlanAutonomy>>>(
+    {},
+  );
+  const autonomy = autonomyBySession[appSessionId] ?? 'high';
+  const setAutonomy = (next: PlanAutonomy) => {
+    setAutonomyBySession((current) => ({ ...current, [appSessionId]: next }));
+  };
 
   return (
     <AnimatePresence>
