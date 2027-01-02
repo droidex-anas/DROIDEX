@@ -432,7 +432,7 @@ export function forkedTranscript(
   stored: string,
   forkPointId?: string,
 ): ForkedTranscript {
-  const [headText = '', ...lines] = stored.split('\n').filter((line) => line.trim() !== '');
+  const [headText = '', ...lines] = stored.split(/\r?\n/).filter((line) => line.trim() !== '');
   const head = JSON.parse(headText) as ProviderSessionStart;
   if (!forkPointId) return { sourceAppSessionId, head, lines };
   const last = lines.findLastIndex((line) => storedForkPointId(line) === forkPointId);

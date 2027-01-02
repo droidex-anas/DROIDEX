@@ -73,9 +73,11 @@ function MacPermissions() {
     };
   }, [permissions]);
 
+  if (!permissions) return null;
+
   const allow = (name: MacPermission) => {
     setError('');
-    permissions?.request(name).catch(() => {
+    permissions.request(name).catch(() => {
       setError('Could not ask macOS for this permission. Try again.');
     });
   };

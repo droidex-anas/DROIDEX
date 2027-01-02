@@ -78,3 +78,9 @@ test('starts again a device that came on without a screen', async () => {
   assert.equal(await devices.boot('phone'), true);
   assert.deepEqual(boots, ['Shutdown', 'Shutdown']);
 });
+
+test('Windows is told that simulators need a Mac, without running its tools', async () => {
+  const devices = createSimulatorDevices({ platform: 'win32' });
+  assert.deepEqual(await devices.support(), { ok: false, reason: 'mac' });
+  await assert.rejects(devices.list(), { message: 'Simulators need a Mac.' });
+});

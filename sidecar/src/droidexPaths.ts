@@ -8,18 +8,27 @@ export function nonEmptyEnv(value: string | undefined, fallback: string): string
   return value;
 }
 
-export function droidexUserDataDir(): string {
-  return nonEmptyEnv(
-    process.env.DROIDEX_USER_DATA_DIR,
-    join(homedir(), 'Library', 'Application Support', 'DROIDEX'),
-  );
+export function droidexUserDataDir(platform: NodeJS.Platform = process.platform): string {
+  return nonEmptyEnv(process.env.DROIDEX_USER_DATA_DIR, join(appDataDir(platform), 'DROIDEX'));
 }
+
+// Where Electron's app.getPath('appData') points, so a sidecar started on its
+// own finds the profile the app uses.
+function appDataDir(platform: NodeJS.Platform): string {
+  if (platform === 'darwin') return join(homedir(), 'Library', 'Application Support');
+  if (platform === 'win32') return windowsAppData();
+  return nonEmptyEnv(process.env.XDG_CONFIG_HOME, join(homedir(), '.config'));
+}
+
+export const windowsAppData = () =>
+  nonEmptyEnv(process.env.APPDATA, join(homedir(), 'AppData', 'Roaming'));
+export const windowsLocalAppData = () =>
+  nonEmptyEnv(process.env.LOCALAPPDATA, join(homedir(), 'AppData', 'Local'));
 
 /** Where a chat with no project folder runs: a teammate's in a folder that teammate keeps. */
 export function chatFolder(teammate?: { id: string }): string {
   return join(droidexUserDataDir(), ...(teammate ? ['teammates', teammate.id] : ['chats']));
 }
-
 // Transcripts DROIDEX writes itself, for providers that keep no session file of
 // their own. Beside the profile rather than under ~/.factory because the Droid
 // CLI neither writes nor reads them, and a dev instance launched with its own

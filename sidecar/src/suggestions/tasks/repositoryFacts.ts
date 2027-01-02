@@ -79,7 +79,7 @@ const ranked = (scores: ReadonlyMap<string, number>): string[] =>
     .sort(([, left], [, right]) => right - left)
     .map(([name]) => name);
 
-const linesOf = (output: string): string[] => output.split('\n').filter(Boolean);
+const linesOf = (output: string): string[] => output.split(/\r?\n/).filter(Boolean);
 
 async function grep(repository: string, args: string[]): Promise<string[]> {
   try {

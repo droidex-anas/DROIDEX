@@ -2,7 +2,7 @@ import { readlink } from 'node:fs/promises';
 import { tolerantCommandRunner } from './processTree.js';
 
 export async function listWorkingDirectories(pids: number[]): Promise<Map<number, string>> {
-  if (pids.length === 0) return new Map();
+  if (pids.length === 0 || process.platform === 'win32') return new Map();
   if (process.platform === 'linux') {
     const entries = await Promise.all(
       pids.map(async (pid) => {

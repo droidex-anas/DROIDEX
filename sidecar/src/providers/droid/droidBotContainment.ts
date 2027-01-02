@@ -1,4 +1,5 @@
 import {
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -48,7 +49,7 @@ const OWN_TOOLS = {
   writer: [...BUILD_TOOLS, 'TodoWrite', 'AskUser'],
 };
 
-const AUTH_FILES = ['auth.v2.file', 'auth.v2.key', 'auth.v2.loginkeychain'];
+const AUTH_FILES = ['auth.v2.file', 'auth.v2.key', 'auth.v2.keyring', 'auth.v2.loginkeychain'];
 // No trusted folders, no hooks or plugins, and no syncing the account's own.
 const BOT_SETTINGS = '{ "cloudConfigSync": false }\n';
 
@@ -104,8 +105,8 @@ export async function containDroidBotSession(
 }
 
 // One home per login profile. Its credentials are links to the selected
-// login's, rebound on every open, so a profile moved to another login never
-// runs on the old account.
+// login's (copies where Windows refuses links), rebound on every open, so a
+// profile moved to another login never runs on the old account.
 function prepareBotHome(loginHome: string, profile: DroidProfile | undefined): string {
   const botHome = join(droidexUserDataDir(), 'bot', 'droid-home', profile ?? 'main');
   const factory = join(botHome, '.factory');
@@ -116,7 +117,7 @@ function prepareBotHome(loginHome: string, profile: DroidProfile | undefined): s
     const current = lstatSync(link, { throwIfNoEntry: false });
     const bound = current?.isSymbolicLink() === true && readlinkSync(link) === source;
     if (current && !bound) unlinkSync(link);
-    if (!bound && existsSync(source)) symlinkSync(source, link);
+    if (!bound && existsSync(source)) linkAuthFile(source, link);
   }
   writeFileSync(join(factory, 'settings.json'), BOT_SETTINGS);
   for (const name of ['settings.local.json', 'mcp.json']) {
@@ -127,4 +128,15 @@ function prepareBotHome(loginHome: string, profile: DroidProfile | undefined): s
       );
   }
   return botHome;
+}
+
+// Windows allows file symlinks only with Developer Mode or elevation.
+function linkAuthFile(source: string, destination: string): void {
+  try {
+    symlinkSync(source, destination);
+  } catch (error) {
+    if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EPERM')
+      throw error;
+    copyFileSync(source, destination);
+  }
 }

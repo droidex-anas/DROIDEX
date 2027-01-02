@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdtemp, readlink, rm } from 'node:fs/promises';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -28,6 +35,14 @@ function signedInHome(root: string, name: string): string {
   mkdirSync(join(home, '.factory'), { recursive: true });
   writeFileSync(join(home, '.factory', 'auth.v2.key'), name);
   return home;
+}
+
+// A link to the login's file, or a copy of it where Windows refuses links.
+function assertAuthFile(botFactory: string, loginHome: string, name: string, login: string): void {
+  const path = join(botFactory, name);
+  if (lstatSync(path).isSymbolicLink())
+    assert.equal(readlinkSync(path), join(loginHome, '.factory', name));
+  assert.equal(readFileSync(path, 'utf8'), login);
 }
 
 // What Droid Alt reports for its own account: one model, the one it runs.
@@ -87,6 +102,7 @@ async function setup(t: TestContext) {
 test('a Bot reader on Droid Alt opens fenced and contained on create and on resume', async (t) => {
   const { root, cwd, runtime, open, resume, botFactory } = await setup(t);
   const loginHome = process.env.DROIDEX_ALT_HOME!;
+  writeFileSync(join(loginHome, '.factory', 'auth.v2.keyring'), 'alt-login');
   const botEnv = {
     FACTORY_HOME_OVERRIDE: join(root, 'user-data', 'bot', 'droid-home', 'alt'),
     FACTORY_SESSIONS_HOME: loginHome,
@@ -106,10 +122,8 @@ test('a Bot reader on Droid Alt opens fenced and contained on create and on resu
   assert.equal(created.fencedFolder, cwd);
   assert.deepEqual(created.extraEnv, { DROIDEX_OUTPUTS: '/outputs', ...botEnv });
   assert.deepEqual(runtime.sessions.get('provider-1')?.settings, [contained]);
-  assert.equal(
-    await readlink(join(botFactory, 'auth.v2.key')),
-    join(loginHome, '.factory', 'auth.v2.key'),
-  );
+  assertAuthFile(botFactory, loginHome, 'auth.v2.key', 'alt-login');
+  assertAuthFile(botFactory, loginHome, 'auth.v2.keyring', 'alt-login');
 
   // Whatever was written into the Bot home since is reset before the next open,
   // and a profile moved to another login is rebound to that login's credentials.
@@ -120,10 +134,8 @@ test('a Bot reader on Droid Alt opens fenced and contained on create and on resu
   assert.equal(loaded?.fencedFolder, cwd);
   assert.equal(loaded.extraEnv?.FACTORY_SESSIONS_HOME, process.env.DROIDEX_ALT_HOME);
   assert.equal(loaded.extraEnv.FACTORY_REQUIRE_FOLDER_TRUST, '1');
-  assert.equal(
-    await readlink(join(botFactory, 'auth.v2.key')),
-    join(process.env.DROIDEX_ALT_HOME, '.factory', 'auth.v2.key'),
-  );
+  assertAuthFile(botFactory, process.env.DROIDEX_ALT_HOME, 'auth.v2.key', 'other-login');
+  assert.equal(existsSync(join(botFactory, 'auth.v2.keyring')), false);
   assert.deepEqual(JSON.parse(readFileSync(join(botFactory, 'settings.json'), 'utf8')), {
     cloudConfigSync: false,
   });

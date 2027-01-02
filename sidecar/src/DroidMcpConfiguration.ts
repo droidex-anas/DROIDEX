@@ -51,8 +51,9 @@ function addArguments(server: McpServerInput): string[] {
 }
 
 async function runMcpCommand(args: string[], cwd?: string): Promise<void> {
-  const invocation = buildDroidInvocation(args);
-  await execFileAsync(invocation.execPath, invocation.execArgs, {
+  const { execPath, execArgs, ...invocation } = buildDroidInvocation(args);
+  await execFileAsync(execPath, execArgs, {
+    ...invocation,
     ...(cwd ? { cwd } : {}),
     env: childEnv(),
     timeout: 30_000,

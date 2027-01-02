@@ -4,7 +4,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function loadApi(invokeResult) {
+function loadApi(invokeResult, platform = 'darwin') {
   const calls = [];
   let api;
   const ipcRenderer = {
@@ -15,6 +15,7 @@ function loadApi(invokeResult) {
   };
   const source = readFileSync(path.join(__dirname, 'preload.cjs'), 'utf8');
   vm.runInNewContext(source, {
+    process: { platform },
     require(name) {
       // The preview guest's owned source has one owner; the preload reads it
       // from there rather than repeating the URL.
@@ -140,6 +141,7 @@ const invokeContract = [
     'window-appearance-set',
     { translucent: true, backgroundColor: '#0a0a0a' },
   ],
+  ['macPermissions.status', [], 'mac-permissions-status', undefined],
   ['getAppUpdate', [], 'app-update-get', undefined],
   ['checkAppUpdate', [true], 'app-update-check', true],
   ['downloadAppUpdate', [], 'app-update-download', undefined],
@@ -167,4 +169,8 @@ test('invoke methods send closed payloads and return the main-process result unc
     const sent = calls[0].payload === undefined ? undefined : structuredClone(calls[0].payload);
     assert.deepEqual(sent, payload, method);
   }
+});
+
+test('only macOS is offered the macOS permissions', () => {
+  assert.equal('macPermissions' in loadApi(undefined, 'win32').api, false);
 });

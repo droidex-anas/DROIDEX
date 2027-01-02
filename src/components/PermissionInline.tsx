@@ -66,7 +66,7 @@ function readableTitle(title: string): string {
 
 /** The file a change is about, its folder quiet so the name carries the line. */
 function FilePath({ children }: { children: string }) {
-  const name = children.lastIndexOf('/') + 1;
+  const name = Math.max(children.lastIndexOf('/'), children.lastIndexOf('\\')) + 1;
   return (
     <p className="break-all">
       {children.slice(0, name)}

@@ -5,12 +5,18 @@
 import { cpSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const serveSim = join(root, 'node_modules/serve-sim');
 const outdir = join(root, 'electron/dist/simulator-engine');
 const esbuild = createRequire(join(root, 'sidecar/package.json'))('esbuild');
+
+if (process.platform !== 'darwin') {
+  console.log('Skipped the simulator engine: it needs a Mac.');
+  process.exit(0);
+}
 
 rmSync(outdir, { recursive: true, force: true });
 await esbuild.build({

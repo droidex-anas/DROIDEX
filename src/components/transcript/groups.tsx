@@ -144,7 +144,7 @@ export function WorkedGroup({
       />
     </button>
   );
-  // eslint-disable-next-line design-policy/design-tokens -- rules.md lines that carry meaning: marks where the turn's work ends and its answer begins
+
   const edge = `border-b pb-1.5 ${item.runningSince != null ? 'border-transparent' : 'border-divider'}`;
   let header = toggle;
   if (speaks) header = <Bubble from="bot">{toggle}</Bubble>;

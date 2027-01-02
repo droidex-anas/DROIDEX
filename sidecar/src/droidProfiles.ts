@@ -2,7 +2,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, sep } from 'node:path';
 import { DROID_PROFILES, type DroidProfile } from '@droidex/protocol';
-import { hasCliLogin } from './Environment.js';
+import { AUTH_MARKER_NAMES, hasCliLogin } from './Environment.js';
 
 export const DROID_PROFILE_SCOPE_PREFIX = 'session.droid-profile:';
 
@@ -119,7 +119,7 @@ function assertSeparateLogin(
     (existsSync(otherFactory) && realpathSync(factory) === realpathSync(otherFactory))
   )
     throw new Error(`The ${label} home must use a separate Factory login directory.`);
-  for (const marker of ['auth.v2.key', 'auth.v2.loginkeychain']) {
+  for (const marker of AUTH_MARKER_NAMES) {
     const own = join(factory, marker);
     const other = join(otherFactory, marker);
     if (existsSync(own) && existsSync(other) && realpathSync(own) === realpathSync(other))

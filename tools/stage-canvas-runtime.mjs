@@ -8,6 +8,7 @@
 // a single directory a packaged compile may resolve from.
 //
 //   node tools/stage-canvas-runtime.mjs arm64 x64
+//   node tools/stage-canvas-runtime.mjs --platform=win32 x64
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -24,19 +25,20 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
+import { parseArgs } from 'node:util';
 import {
   CANVAS_RUNTIME_MANIFEST,
   README_LICENSES,
+  esbuildBinaryPath,
   isNotice,
   verifyCanvasRuntime,
 } from './verifyCanvasRuntime.mjs';
 
 const sidecarDir = 'sidecar';
 const stagingDir = join(sidecarDir, 'canvas-runtime');
-// DROIDEX packages macOS only, so the architecture is the whole variable part
-// of esbuild's platform package name.
-const PLATFORM = 'darwin';
-const ARCHITECTURES = ['arm64', 'x64'];
+const ARCHITECTURES = { darwin: ['arm64', 'x64'], win32: ['x64'] };
+// Windows ships tar outside /usr/bin.
+const TAR = process.platform === 'win32' ? 'tar' : '/usr/bin/tar';
 
 /** Loaded by the worker through Node; keep their complete dependency closure. */
 const NODE_RUNTIME_ROOTS = [
@@ -197,8 +199,8 @@ function browserModuleFiles() {
   const modules = `${resolve(sidecarDir, 'node_modules')}${sep}`;
   const packages = new Map();
   for (const input of Object.keys(build.metafile.inputs)) {
-    if (input === join(sidecarDir, 'canvas-runtime-entries.js')) continue;
     const file = resolve(input);
+    if (file === resolve(sidecarDir, 'canvas-runtime-entries.js')) continue;
     if (!file.startsWith(modules)) fail(`${input} resolves outside sidecar/node_modules.`);
     let dir = dirname(file);
     let packageRoot = null;
@@ -217,7 +219,7 @@ function browserModuleFiles() {
     for (const file of filesUnder(dir, { skipNested: true })) {
       const packagePath = relative(dir, file).split(sep).join('/');
       const isManifest = basename(file) === 'package.json' && !isSkipped(packagePath);
-      if (isManifest || isNotice(file) || README_LICENSES.has(stagedPath(file))) files.add(file);
+      if (isManifest || isNotice(stagedPath(file)) || README_LICENSES.has(stagedPath(file))) files.add(file);
     }
   }
   return packages;
@@ -272,7 +274,7 @@ async function fetchPlatformPackage(name, version) {
   const unpacked = join(cache, slug);
   rmSync(unpacked, { recursive: true, force: true });
   mkdirSync(unpacked, { recursive: true });
-  execFileSync('/usr/bin/tar', ['-xzf', tarball, '-C', unpacked, '--strip-components=1']);
+  execFileSync(TAR, ['-xzf', tarball, '-C', unpacked, '--strip-components=1']);
   return unpacked;
 }
 
@@ -283,8 +285,8 @@ async function fetchPlatformPackage(name, version) {
  * so a differently shaped archive would place files inside the staged package.
  */
 function refuseUnexpectedMembers(tarball) {
-  const members = execFileSync('/usr/bin/tar', ['-tzf', tarball], { encoding: 'utf8' })
-    .split('\n')
+  const members = execFileSync(TAR, ['-tzf', tarball], { encoding: 'utf8' })
+    .split(/\r?\n/)
     .filter(Boolean);
   for (const member of members) {
     if (!member.startsWith('package/') || member.split('/').includes('..'))
@@ -294,7 +296,7 @@ function refuseUnexpectedMembers(tarball) {
 
 /** Returns the staged binary's path, relative to the runtime directory. */
 async function stagePlatformBinary(arch, version, archDir) {
-  const name = `@esbuild/${PLATFORM}-${arch}`;
+  const name = `@esbuild/${platform}-${arch}`;
   const installed = join(sidecarDir, 'node_modules', name);
   const source = existsSync(installed) ? installed : await fetchPlatformPackage(name, version);
   for (const file of filesUnder(source, { skipNested: true })) {
@@ -303,7 +305,9 @@ async function stagePlatformBinary(arch, version, archDir) {
     mkdirSync(dirname(destination), { recursive: true });
     cpSync(file, destination);
   }
-  const binaryPath = `node_modules/${name}/bin/esbuild`;
+  const binaryPath = esbuildBinaryPath(platform, arch);
+  // Windows has neither an execute bit nor `file`.
+  if (platform === 'win32') return binaryPath;
   const binary = join(archDir, binaryPath);
   if ((statSync(binary).mode & 0o111) === 0) fail(`${binaryPath} is not executable.`);
   const described = execFileSync('/usr/bin/file', [binary], { encoding: 'utf8' });
@@ -343,10 +347,17 @@ function writeManifest(archDir, binaryPath) {
   };
 }
 
-const requested = process.argv.slice(2);
+const {
+  values: { platform },
+  positionals: requested,
+} = parseArgs({
+  options: { platform: { type: 'string', default: process.platform } },
+  allowPositionals: true,
+});
 const architectures = requested.length > 0 ? requested : [process.arch];
 for (const arch of architectures) {
-  if (!ARCHITECTURES.includes(arch)) fail(`${arch} is not a packaged architecture.`);
+  if (!ARCHITECTURES[platform]?.includes(arch))
+    fail(`${platform}-${arch} is not a packaged architecture.`);
 }
 
 const closure = runtimeClosure();
@@ -366,7 +377,7 @@ for (const arch of architectures) {
   // The gate the release runs, run here: an input missing one file of one
   // package stages and records faithfully, and only loading the packages finds
   // it. Failing now beats shipping a runtime that cannot start.
-  verifyCanvasRuntime(archDir, arch);
+  verifyCanvasRuntime(archDir, arch, platform);
   process.stdout.write(
     `${archDir}: ${String(packages)} packages, ${String(files)} files, ${String(bytes)} bytes (${(bytes / 1024 / 1024).toFixed(2)} MiB)\n`,
   );

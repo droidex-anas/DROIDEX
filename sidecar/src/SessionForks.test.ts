@@ -34,6 +34,7 @@ process.env.HOME = home;
 
 const { HistoryIndex } = await import('./history.js');
 const { SessionForks } = await import('./SessionForks.js');
+const { providerSessionsDir } = await import('./droidexPaths.js');
 
 test.after(() => {
   if (originalHome === undefined) delete process.env.HOME;
@@ -47,9 +48,7 @@ function storeTranscript(
   provider: 'droid' | 'codex' = 'droid',
 ): void {
   const dir =
-    provider === 'droid'
-      ? join(home, '.factory', 'sessions', '2026', '06')
-      : join(home, 'Library', 'Application Support', 'DROIDEX', 'provider-sessions');
+    provider === 'droid' ? join(home, '.factory', 'sessions', '2026', '06') : providerSessionsDir();
   mkdirSync(dir, { recursive: true });
   const path = join(dir, `${providerSessionId}.jsonl`);
   const lines = [

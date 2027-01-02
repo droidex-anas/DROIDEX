@@ -289,7 +289,7 @@ function findForkPoint(
     const path = sessionFilePath(providerSessionId);
     if (!path) continue;
     const ids = readFileSync(path, 'utf8')
-      .split('\n')
+      .split(/\r?\n/)
       .flatMap((line) => storedMessageId(line) ?? []);
     const index = ids.indexOf(messageId);
     if (index >= 0) return { providerSessionId, rewindTo: ids.at(index + 1) };

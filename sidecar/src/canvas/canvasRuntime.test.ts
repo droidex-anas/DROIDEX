@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { startCanvasRuntime } from './canvasRuntime.js';
+import { ownedEsbuildBinary, startCanvasRuntime } from './canvasRuntime.js';
 
 // A runtime the app owns is refused for shape alone, before anything is loaded
 // from it, so these fixtures need no real packages. That a whole runtime then
@@ -54,6 +54,18 @@ test('nothing staging did not place is part of the runtime', (t) => {
 
 test('a runtime with no node_modules at all resolves nothing', (t) => {
   assert.equal(startCanvasRuntime(fixture(t, {}).path), 'esbuild does not resolve');
+});
+
+test('ownedEsbuildBinary resolves Windows and macOS binary layouts', () => {
+  assert.equal(
+    ownedEsbuildBinary('win32', 'x64', '/runtime'),
+    join('/runtime', 'node_modules', '@esbuild/win32-x64', 'esbuild.exe'),
+  );
+  assert.equal(
+    ownedEsbuildBinary('darwin', 'arm64', '/runtime'),
+    join('/runtime', 'node_modules', '@esbuild/darwin-arm64', 'bin', 'esbuild'),
+  );
+  assert.equal(ownedEsbuildBinary('win32', 'x64', null), null);
 });
 
 test('one spelling of a runtime cannot resolve what another verified', (t) => {

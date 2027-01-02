@@ -5,6 +5,8 @@ import { safeTool } from '../mcpToolUtils.js';
 import { APP_ACTIONS, type ComputerUse } from './ComputerUse.js';
 import { COMPUTER_USE_MCP_SERVER_NAME, COMPUTER_USE_TOOL } from './computerUsePolicy.js';
 
+const IS_WINDOWS = process.platform === 'win32';
+
 const inputShape = {
   action: z.enum(['apps', 'request_access', ...APP_ACTIONS]),
   app: z
@@ -32,7 +34,11 @@ const inputShape = {
     .max(10_000)
     .optional()
     .describe('For set_value, type and select. For request_access, why you need it.'),
-  key: z.string().max(64).optional().describe('press: such as return or cmd+s.'),
+  key: z
+    .string()
+    .max(64)
+    .optional()
+    .describe(`press: such as return or ${IS_WINDOWS ? 'ctrl' : 'cmd'}+s.`),
   level: z
     .enum(COMPUTER_USE_LEVELS)
     .exclude(['ask'])
@@ -50,7 +56,9 @@ export function createComputerUseMcpServer(computerUse: ComputerUse, chat: () =>
       tool(
         COMPUTER_USE_TOOL,
         [
-          "Use the user's Mac apps in the background, without moving their pointer.",
+          IS_WINDOWS
+            ? "Use the user's Windows apps. type, press, right_click, and clicks and scrolls an app does not support directly, bring it to the front and use the real keyboard and pointer, so the user may notice. Apps that run as administrator are out of reach."
+            : "Use the user's Mac apps in the background, without moving their pointer.",
           'read lists what is in an app with refs; act on a ref, then read again. Prefer read to screenshot.',
           'set_value replaces a field; type inserts into the field that has focus.',
           'The user sets a level per app (read, click, full) and is asked about anything above it.',

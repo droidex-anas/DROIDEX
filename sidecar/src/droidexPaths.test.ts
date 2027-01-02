@@ -27,13 +27,13 @@ test('a blank directory override counts as unset, and a set one is kept verbatim
   delete process.env.DROIDEX_HISTORY_DIR;
   delete process.env.DROIDEX_USER_DATA_DIR;
   assert.equal(droidexHistoryDir(), history);
-  assert.equal(droidexUserDataDir(), userData);
+  assert.equal(droidexUserDataDir('darwin'), userData);
 
   for (const blank of ['', '   ']) {
     process.env.DROIDEX_HISTORY_DIR = blank;
     process.env.DROIDEX_USER_DATA_DIR = blank;
     assert.equal(droidexHistoryDir(), history);
-    assert.equal(droidexUserDataDir(), userData);
+    assert.equal(droidexUserDataDir('darwin'), userData);
   }
 
   // Surrounding whitespace is part of a configured name.
@@ -41,6 +41,23 @@ test('a blank directory override counts as unset, and a set one is kept verbatim
   process.env.DROIDEX_USER_DATA_DIR = '/tmp/profile ';
   assert.equal(droidexHistoryDir(), ' history ');
   assert.equal(droidexUserDataDir(), '/tmp/profile ');
+});
+
+test('the profile is where Electron keeps it on each platform', (t) => {
+  t.after(() => {
+    delete process.env.APPDATA;
+    delete process.env.XDG_CONFIG_HOME;
+  });
+  assert.equal(droidexUserDataDir('win32'), join(homedir(), 'AppData', 'Roaming', 'DROIDEX'));
+  assert.equal(droidexUserDataDir('linux'), join(homedir(), '.config', 'DROIDEX'));
+  process.env.APPDATA = '/roaming';
+  process.env.XDG_CONFIG_HOME = '/config';
+  assert.equal(droidexUserDataDir('win32'), join('/roaming', 'DROIDEX'));
+  assert.equal(droidexUserDataDir('linux'), join('/config', 'DROIDEX'));
+  assert.equal(
+    droidexUserDataDir('darwin'),
+    join(homedir(), 'Library', 'Application Support', 'DROIDEX'),
+  );
 });
 
 // isolatedTestEnv.ts, preloaded by the test script, is what makes this true

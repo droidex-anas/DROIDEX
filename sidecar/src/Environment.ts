@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { accessSync, constants, existsSync, statSync } from 'node:fs';
 import { homedir, release } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, extname, join } from 'node:path';
 import { promisify } from 'node:util';
 import {
   HARNESSES,
@@ -11,13 +11,15 @@ import {
   type HarnessDefinition,
 } from '@droidex/protocol';
 import { childEnv } from './childEnv.js';
+import { windowsAppData, windowsLocalAppData } from './droidexPaths.js';
+import { windowsCmdInvocation } from './windowsCmd.js';
 
 const DEFAULT_WINDOWS_EXECUTABLE_EXTENSIONS = '.COM;.EXE;.BAT;.CMD';
 
 function execFileAsync(
   command: string,
   args: readonly string[],
-  options: { timeout: number; env?: NodeJS.ProcessEnv },
+  options: { timeout: number; env?: NodeJS.ProcessEnv; windowsVerbatimArguments?: boolean },
 ) {
   return promisify(execFile)(command, args, options);
 }
@@ -44,12 +46,29 @@ export function resolveCliExecutable(
     ...(options.before ?? []),
     join(homedir(), '.local', 'bin', command),
     ...(options.afterLocalBin ?? []),
-    `/opt/homebrew/bin/${command}`,
-    `/usr/local/bin/${command}`,
-  ];
+    ...sharedBinFolders().map((folder) => join(folder, command)),
+  ].flatMap(executableCandidates);
   const findPath = () => resolveOnPathSync(command, check);
   if (options.pathFirst) return findPath() ?? standard.find(check) ?? options.after?.find(check);
   return standard.find(check) ?? findPath() ?? options.after?.find(check);
+}
+
+/** Where package managers put commands, for an app that did not inherit the shell's PATH. */
+export function sharedBinFolders(): string[] {
+  if (process.platform !== 'win32') return ['/opt/homebrew/bin', '/usr/local/bin'];
+  return [
+    join(windowsAppData(), 'npm'),
+    join(windowsLocalAppData(), 'Microsoft', 'WinGet', 'Links'),
+  ];
+}
+
+/** The files a command's path can name: on Windows, one for each PATHEXT extension. */
+export function executableCandidates(path: string): string[] {
+  if (process.platform !== 'win32') return [path];
+  const extensions = windowsExecutableExtensions(process.env.PATHEXT);
+  const own = extname(path).toLowerCase();
+  if (extensions.some((extension) => extension.toLowerCase() === own)) return [path];
+  return extensions.map((extension) => path + extension);
 }
 
 /** Where a harness's CLI is, for one its definition describes in full. */
@@ -68,34 +87,39 @@ export function resolveHarnessCli({
 // Synchronous, runtime-facing resolver. Returns the literal `droid` (resolved
 // via PATH at spawn time) when no known location holds an executable.
 export function resolveDroidPath(): string {
-  // Read here, not at the top level, so the history worker's bundle drops the definitions.
-  const { command, pathEnv, homeBins } = HARNESSES.droid.cli;
-  return (
-    resolveCliExecutable(command, pathEnv, {
-      before: homeBins.map((folder) => join(homedir(), folder, command)),
-    }) ?? command
-  );
+  return installedDroidPath() ?? HARNESSES.droid.cli.command;
 }
 
-// Builds the spawn target for `spawnDroidDaemon`, which spawns without a shell.
-// On Windows the npm-installed `droid` is a `.cmd` shim that can't be spawned
+function installedDroidPath(): string | undefined {
+  // Read here, not at the top level, so the history worker's bundle drops the definitions.
+  const { command, pathEnv, homeBins } = HARNESSES.droid.cli;
+  return resolveCliExecutable(command, pathEnv, {
+    before: homeBins.map((folder) => join(homedir(), folder, command)),
+  });
+}
+
+interface DroidInvocation {
+  execPath: string;
+  execArgs: string[];
+  windowsVerbatimArguments?: boolean;
+}
+
+// Builds the spawn target for Droid, which is spawned without a shell. On
+// Windows the npm-installed `droid` is a `.cmd` shim that can't be spawned
 // directly, so route it through cmd.exe.
 export function wrapDroidInvocation(
   droidPath: string,
   args: string[],
   platform: NodeJS.Platform = process.platform,
-): { execPath: string; execArgs: string[] } {
+): DroidInvocation {
   if (platform === 'win32' && /\.(cmd|bat)$/i.test(droidPath)) {
-    const commandShell = process.env.ComSpec;
-    return {
-      execPath: commandShell?.trim() ? commandShell : 'cmd.exe',
-      execArgs: ['/c', droidPath, ...args],
-    };
+    const { command, args: execArgs, ...options } = windowsCmdInvocation(droidPath, args);
+    return { execPath: command, execArgs, ...options };
   }
   return { execPath: droidPath, execArgs: args };
 }
 
-export function buildDroidInvocation(args: string[]): { execPath: string; execArgs: string[] } {
+export function buildDroidInvocation(args: string[]): DroidInvocation {
   return wrapDroidInvocation(resolveDroidPath(), args);
 }
 
@@ -103,40 +127,30 @@ export function resolveOnPathSync(
   command: string,
   canRun: (path: string) => boolean = isExecutable,
 ): string | undefined {
-  const dirs = (process.env.PATH ?? '').split(delimiter).filter(Boolean);
-  if (process.platform === 'win32') {
-    const exts = windowsExecutableExtensions(process.env.PATHEXT);
-    for (const dir of dirs) {
-      for (const ext of exts) {
-        const candidate = join(dir, command + ext);
-        if (canRun(candidate)) return candidate;
-      }
-    }
-    return undefined;
-  }
-  for (const dir of dirs) {
-    const candidate = join(dir, command);
-    if (canRun(candidate)) return candidate;
-  }
-  return undefined;
+  return (process.env.PATH ?? '')
+    .split(delimiter)
+    .filter(Boolean)
+    .flatMap((dir) => executableCandidates(join(dir, command)))
+    .find((candidate) => canRun(candidate));
 }
 
-export function windowsExecutableExtensions(pathExt: string | undefined): string[] {
+function windowsExecutableExtensions(pathExt: string | undefined): string[] {
   return (pathExt?.trim() ? pathExt : DEFAULT_WINDOWS_EXECUTABLE_EXTENSIONS)
     .split(';')
     .map((extension) => extension.trim())
     .filter(Boolean);
 }
 
-const AUTH_MARKER_NAMES = ['auth.v2.key', 'auth.v2.loginkeychain'];
+export const AUTH_MARKER_NAMES = ['auth.v2.key', 'auth.v2.loginkeychain', 'auth.v2.keyring'];
 
 export function hasCliLogin(authDir = join(homedir(), '.factory')): boolean {
   return AUTH_MARKER_NAMES.some((name) => existsSync(join(authDir, name)));
 }
 
 export async function detectEnvironment(apiKeyConfigured: boolean): Promise<EnvironmentReport> {
-  const cliPath = await resolveCliPath();
-  // Route a Windows .cmd/.bat shim through cmd.exe; execFile can't run it directly.
+  // The same lookup as the runtime's, so what onboarding reports as installed
+  // is exactly what DroidRuntime will spawn.
+  const cliPath = installedDroidPath();
   const cliVersion = cliPath ? await probeCliVersion(cliPath) : undefined;
   const packageManagers = await detectPackageManagers();
 
@@ -172,25 +186,6 @@ function availableChannels(
   if (pm.brew && platform === 'darwin') channels.push('brew');
   if (pm.npm) channels.push('npm');
   return channels;
-}
-
-async function resolveCliPath(): Promise<string | undefined> {
-  if (process.env.DROID_PATH && isExecutable(process.env.DROID_PATH)) return process.env.DROID_PATH;
-  // Shared resolution order so what onboarding reports as "installed" is exactly
-  // what DroidRuntime will spawn for login/update/session commands.
-  const cliCandidates = [
-    join(homedir(), '.factory', 'bin', 'droid'),
-    join(homedir(), '.local', 'bin', 'droid'),
-    '/opt/homebrew/bin/droid',
-    '/usr/local/bin/droid',
-  ];
-  for (const candidate of cliCandidates) {
-    if (isExecutable(candidate)) return candidate;
-  }
-  // A PATH hit is runnable by the runtime's `droid` fallback, so it stays
-  // consistent with resolveDroidPath().
-  const onPath = await commandPath('droid');
-  return onPath && isExecutable(onPath) ? onPath : undefined;
 }
 
 // A path that exists but is not executable (broken/partial install) must not
@@ -235,14 +230,14 @@ async function commandPath(command: string): Promise<string | null> {
   }
 }
 
-function probeCliVersion(cliPath: string): Promise<string | undefined> {
-  const { execPath, execArgs } = wrapDroidInvocation(cliPath, ['--version']);
-  return commandVersion(execPath, execArgs);
-}
-
-async function commandVersion(command: string, args: string[]): Promise<string | undefined> {
+async function probeCliVersion(cliPath: string): Promise<string | undefined> {
+  const { execPath, execArgs, ...options } = wrapDroidInvocation(cliPath, ['--version']);
   try {
-    const { stdout } = await execFileAsync(command, args, { timeout: 8000, env: childEnv() });
+    const { stdout } = await execFileAsync(execPath, execArgs, {
+      ...options,
+      timeout: 8000,
+      env: childEnv(),
+    });
     const match = /\d+\.\d+\.\d+/.exec(stdout);
     return match ? match[0] : stdout.trim() || undefined;
   } catch {

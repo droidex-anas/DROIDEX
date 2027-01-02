@@ -21,11 +21,13 @@ import {
   type AppWindow,
   type RunningApp,
 } from './agentDesktop.js';
-import { AppLevels, isPartOfMacOs, isUserOnlyApp, levelAllows } from './appLevels.js';
+import { AppLevels, isPartOfSystem, isUserOnlyApp, levelAllows } from './appLevels.js';
 import { permissionsIn } from './appPermissions.js';
 import { COMPUTER_USE_CONFIRMATION, COMPUTER_USE_TOOL } from './computerUsePolicy.js';
+import type { DesktopBackend } from './desktopBackend.js';
 import { installedApps } from './installedApps.js';
 import { readSnapshot, type Snapshot } from './snapshotText.js';
+import { WindowsDesktop } from './windowsDesktop.js';
 
 // Below the shortest tool-call limit a harness enforces (Codex, about 60 s).
 const APPROVAL_WAIT_MS = 45_000;
@@ -33,6 +35,7 @@ const APPROVAL_WAIT_MS = 45_000;
 const ANSWER_KEPT_MS = 60_000;
 /** The same for a yes in a Bot chat, whose agent may have to be told of it first. */
 const BOT_YES_KEPT_MS = 30 * 60_000;
+const IS_WINDOWS = process.platform === 'win32';
 const actedSchema = z.object({
   post_state: z.unknown(),
   surfaces: z.unknown(),
@@ -143,7 +146,7 @@ export interface ComputerUseHost {
  * anything above it.
  */
 export class ComputerUse {
-  private readonly desktop: AgentDesktop;
+  private readonly desktop: DesktopBackend;
   /** The latest snapshot of each app a chat has read, by chat and bundle ID. */
   private readonly snapshots = new Map<string, Map<string, Snapshot>>();
   /** The app each chat's agent last worked in, and the element it last used there. */
@@ -159,10 +162,10 @@ export class ComputerUse {
     private readonly levels = new AppLevels(),
     stateFolder = join(droidexUserDataDir(), 'computer-use'),
   ) {
-    this.desktop = new AgentDesktop(files, stateFolder, (chat) => ({
-      name: host.agentName(chat),
-      look: levels.cursor,
-    }));
+    const cursor = (chat: string) => ({ name: host.agentName(chat), look: levels.cursor });
+    this.desktop = IS_WINDOWS
+      ? new WindowsDesktop(files.program, cursor)
+      : new AgentDesktop(files, stateFolder, cursor);
   }
 
   apps(): ComputerUseAppsEvent {
@@ -176,7 +179,7 @@ export class ComputerUse {
     };
   }
 
-  /** The apps on this Mac, and any open ones that are kept somewhere else. */
+  /** The apps on this computer, and any open ones that are kept somewhere else. */
   async installed(): Promise<ComputerUseInstalledEvent> {
     const [running, installed] = await Promise.all([this.desktop.listApps(), installedApps()]);
     const open = running.filter((app) => app.isForeground);
@@ -281,9 +284,9 @@ export class ComputerUse {
       for (const app of apps) {
         if (isOffLimits(app.bundleId, running)) {
           changes.push(`Agents can never use ${app.name}.`);
-        } else if (level === 'full' && isPartOfMacOs(app.bundleId)) {
+        } else if (level === 'full' && isPartOfSystem(app.bundleId)) {
           changes.push(
-            `${app.name} is part of macOS, so agents still ask. You can change that in Settings > Computer use.`,
+            `${app.name} is part of ${IS_WINDOWS ? 'Windows' : 'macOS'}, so agents still ask. You can change that in Settings > Computer use.`,
           );
         } else {
           await this.setLevel({ name: app.name, bundleId: app.bundleId, level });
@@ -324,7 +327,9 @@ export class ComputerUse {
     } catch (error) {
       if (isRefusal(error))
         throw new Error(
-          `macOS refused: ${error.message}. Ask the user to allow it in DROIDEX Settings > Computer use. Screen Recording also needs DROIDEX restarted.`,
+          IS_WINDOWS
+            ? `Windows refused: ${error.message}. Ask the user to do this step.`
+            : `macOS refused: ${error.message}. Ask the user to allow it in DROIDEX Settings > Computer use. Screen Recording also needs DROIDEX restarted.`,
           { cause: error },
         );
       throw error;
@@ -407,7 +412,7 @@ export class ComputerUse {
     if (!app)
       throw new Error(
         installed
-          ? `No app named ${asked} is on this Mac. Use its name in Applications, or apps to list open apps, whose names can differ from their bundle IDs.`
+          ? `No app named ${asked} is on this ${IS_WINDOWS ? 'PC. Use its name in the Start menu' : 'Mac. Use its name in Applications'}, or apps to list open apps, whose names can differ from their bundle IDs.`
           : `${asked} is not open. Use launch with its name to open it, or apps to list open apps.`,
       );
     if (isOffLimits(app.bundleId, running))

@@ -163,7 +163,11 @@ const newestFirst = (a, b) => b.localeCompare(a, 'en', { numeric: true });
 
 /** The Mac's iOS simulators, read from `simctl` each time they are asked for and never polled. */
 function createSimulatorDevices({
-  simctl = (...args) => run('/usr/bin/xcrun', ['simctl', ...args]),
+  platform = process.platform,
+  simctl = async (...args) => {
+    if (platform !== 'darwin') throw new Error('Simulators need a Mac.');
+    return run('/usr/bin/xcrun', ['simctl', ...args]);
+  },
 } = {}) {
   // Where Xcode describes the kind each device is, by udid. A device never changes its kind.
   const kinds = new Map();
@@ -228,8 +232,7 @@ function createSimulatorDevices({
   }
 
   async function support() {
-    if (process.platform !== 'darwin' || process.arch !== 'arm64')
-      return { ok: false, reason: 'mac' };
+    if (platform !== 'darwin' || process.arch !== 'arm64') return { ok: false, reason: 'mac' };
     const selected = await run('/usr/bin/xcode-select', ['-p']).catch(() => '');
     if (!selected || selected.includes('CommandLineTools'))
       return { ok: false, reason: 'no-xcode' };

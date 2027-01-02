@@ -1,12 +1,23 @@
 // GitHub pull-request integration for the Context panel, driven by the `gh`
 // CLI so it reuses the user's existing authentication and works on every OS.
 // Every method degrades gracefully when `gh` is missing or unauthenticated.
+const os = require('node:os');
+const path = require('node:path');
 const { resolveExecutable, runFile } = require('./executable.cjs');
 const { expandHome } = require('./gitRepository.cjs');
 const githubSetup = require('./githubSetup.cjs');
 
 const DEFAULT_TIMEOUT = 15000;
-const COMMON_GH_PATHS = ['/opt/homebrew/bin/gh', '/usr/local/bin/gh', '/opt/local/bin/gh'];
+const COMMON_GH_PATHS =
+  process.platform === 'win32'
+    ? [
+        path.join(process.env.ProgramFiles || 'C:\\Program Files', 'GitHub CLI/gh.exe'),
+        path.join(
+          process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData/Local'),
+          'Microsoft/WinGet/Links/gh.exe',
+        ),
+      ]
+    : ['/opt/homebrew/bin/gh', '/usr/local/bin/gh', '/opt/local/bin/gh'];
 
 let cachedGhExecutablePromise;
 

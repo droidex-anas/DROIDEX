@@ -267,7 +267,7 @@ export default function ChatView({
     loadSessionHistory(activeAppSessionId);
   }, [activeAppSessionId, dispatch]);
   const live = useSessionLive(activeAppSessionId ?? null);
-  const draftFolder = state.draftChat?.cwd.split('/').filter(Boolean).pop();
+  const draftFolder = state.draftChat?.cwd.split(/[\\/]/).filter(Boolean).pop();
 
   // Between pressing send on a fresh chat and SESSION_CREATED arriving (the
   // sidecar spawns the session, ~1-2s), there is no active session yet. Show the

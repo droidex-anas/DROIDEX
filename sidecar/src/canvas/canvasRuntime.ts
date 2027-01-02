@@ -161,10 +161,16 @@ export async function stopCanvasRuntime(): Promise<void> {
  * is an argument to a spawn rather than a resolution anchor, and the compiler
  * refuses to start at all if the runtime it names is not sound.
  */
-export function ownedEsbuildBinary(): string | null {
-  if (ownedCanvasRuntimeDir === null) return null;
-  const platformPackage = `@esbuild/${process.platform}-${process.arch}`;
-  return join(ownedCanvasRuntimeDir, RUNTIME_MODULES, platformPackage, 'bin', 'esbuild');
+export function ownedEsbuildBinary(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+  runtimeDir: string | null = ownedCanvasRuntimeDir,
+): string | null {
+  if (runtimeDir === null) return null;
+  const platformPackage = `@esbuild/${platform}-${arch}`;
+  return platform === 'win32'
+    ? join(runtimeDir, RUNTIME_MODULES, platformPackage, 'esbuild.exe')
+    : join(runtimeDir, RUNTIME_MODULES, platformPackage, 'bin', 'esbuild');
 }
 
 /** Resolves every specifier through one require, then loads through the same. */
@@ -283,7 +289,8 @@ function walkRuntime(
 }
 
 function unexecutableBinary(root: string, binary: string): string | null {
-  // The walk has already found it, as a regular file inside the runtime.
+  // Windows has no POSIX execute bit; the walk already found it as a regular file.
+  if (process.platform === 'win32') return null;
   return (statSync(join(root, binary)).mode & 0o111) === 0 ? `${binary} is not executable` : null;
 }
 
@@ -306,7 +313,7 @@ function missingNotice(manifest: RuntimeManifest): string | null {
   const licenses = expected.filter((path) => isLicense(path) || README_LICENSES.has(path));
   for (const packagePath of packages) {
     let directory = packagePath.slice(0, -'/package.json'.length);
-    if (directory.startsWith('node_modules/@esbuild/darwin-')) {
+    if (directory.startsWith('node_modules/@esbuild/')) {
       if (!files.has('node_modules/esbuild/LICENSE.md'))
         return `${directory} has no esbuild license`;
       continue;

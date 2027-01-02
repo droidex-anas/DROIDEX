@@ -23,6 +23,7 @@ import { SessionManager } from './SessionManager.js';
 import { startBridgeServer } from './bridgeServer.js';
 import { createDesktopBrowserChannel } from './browser/desktopBrowserChannel.js';
 import { createDesktopSimulatorChannel } from './simulator/desktopSimulatorChannel.js';
+import { WINDOWS_POWERSHELL } from './computerUse/windowsPowershell.js';
 import { startOutsideEndpoint } from './secrets/outsideEndpoint.js';
 import { createSecretsChannel } from './secrets/secretsChannel.js';
 import { createDesktopImageChannel } from './canvas/desktopImageChannel.js';
@@ -282,7 +283,8 @@ const followOpened = openedPullRequests((appSessionId, prUrl) => {
 });
 const newPullRequests = new NewPullRequests(() => manager);
 const secretsChannel = createSecretsChannel();
-const agentDesktop = process.env.DROIDEX_AGENT_DESKTOP;
+const agentDesktop =
+  process.platform === 'win32' ? WINDOWS_POWERSHELL : process.env.DROIDEX_AGENT_DESKTOP;
 const cursors = import.meta.url.endsWith('.ts')
   ? '../../src/components/computer-use/cursors'
   : './cursors';

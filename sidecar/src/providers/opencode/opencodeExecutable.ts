@@ -3,8 +3,9 @@ import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { HARNESSES } from '@droidex/protocol';
 import {
+  executableCandidates,
   isRunnableFile as isBaseRunnableFile,
-  windowsExecutableExtensions,
+  sharedBinFolders,
 } from '../../Environment.js';
 import { windowsCmdInvocation } from '../../windowsCmd.js';
 
@@ -15,9 +16,9 @@ export function openCodeExecutableCandidates(): string[] {
     process.env[HARNESSES.opencode.cli.pathEnv],
     ...pathCandidates(),
     ...userBinCandidates(),
-    '/opt/homebrew/bin/opencode',
-    '/usr/local/bin/opencode',
-    join(homedir(), '.local', 'bin', 'opencode'),
+    ...[...sharedBinFolders(), join(homedir(), '.local', 'bin')].flatMap((folder) =>
+      executableCandidates(join(folder, 'opencode')),
+    ),
   ].filter((path): path is string => Boolean(path));
   return [...new Set(candidates)];
 }
@@ -58,13 +59,10 @@ function userBinCandidates(): string[] {
 }
 
 function pathCandidates(): string[] {
-  const dirs = (process.env.PATH ?? '').split(delimiter).filter(Boolean);
-  if (process.platform !== 'win32') return dirs.map((dir) => join(dir, 'opencode'));
-  return dirs.flatMap((dir) =>
-    windowsExecutableExtensions(process.env.PATHEXT).map((extension) =>
-      join(dir, `opencode${extension}`),
-    ),
-  );
+  return (process.env.PATH ?? '')
+    .split(delimiter)
+    .filter(Boolean)
+    .flatMap((dir) => executableCandidates(join(dir, 'opencode')));
 }
 
 function isRunnableFile(path: string): boolean {

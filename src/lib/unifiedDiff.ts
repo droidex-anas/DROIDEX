@@ -75,7 +75,7 @@ export function parseUnifiedDiff(diff: string): ParsedDiff {
   let oldRemain = 0;
   let newRemain = 0;
 
-  for (const raw of (diff || '').split('\n')) {
+  for (const raw of (diff || '').split(/\r?\n/)) {
     if (raw.startsWith('Binary files ')) {
       binary = true;
       continue;
@@ -100,7 +100,7 @@ export function parseUnifiedDiff(diff: string): ParsedDiff {
       continue;
     }
     if (!current) continue; // file headers before the first hunk
-    // A trailing newline makes split('\n') yield a final '' that is not a diff
+    // A trailing newline makes the split yield a final '' that is not a diff
     // line (real blank context lines arrive as a single space); skip it so the
     // last hunk does not gain a phantom blank context row.
     if (raw === '') continue;

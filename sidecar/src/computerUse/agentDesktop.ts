@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { AGENT_CURSORS, type AgentCursorLook } from '@droidex/protocol';
 import { z } from 'zod';
 import { childEnv } from '../childEnv.js';
+import type { DesktopBackend } from './desktopBackend.js';
 import { showsAppOf, type ScreenPoint } from './windowsOnScreen.js';
 
 const execFileAsync = promisify(execFile);
@@ -16,7 +17,7 @@ const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
 /** The long edge of a screenshot, the size models read without rescaling it. */
 const SCREENSHOT_EDGE_PX = 1568;
 
-const responseSchema = z.union([
+export const responseSchema = z.union([
   z.object({ ok: z.literal(true), data: z.unknown() }),
   z.object({
     ok: z.literal(false),
@@ -32,10 +33,10 @@ const rectSchema = z.object({
   height: z.number().positive(),
 });
 const boundsSchema = z.object({ value: rectSchema });
-const windowsSchema = z.array(
+export const windowsSchema = z.array(
   z.object({ id: z.string(), title: z.string().nullish(), bounds: rectSchema.nullish() }),
 );
-const appsSchema = z.object({
+export const appsSchema = z.object({
   apps: z.array(
     z.object({
       name: z.string(),
@@ -78,14 +79,14 @@ interface ElementInWindow {
   windowId: string;
 }
 
-interface Call {
+export interface Call {
   /** Text goes in here, never as an argument other programs can list. */
   input?: string | undefined;
   /** What the chat's cursor moves to. */
   target?: ElementInWindow | undefined;
 }
 
-interface Screenshot {
+export interface Screenshot {
   data: string;
   width: number;
   height: number;
@@ -104,7 +105,7 @@ interface Session {
  * draws the agent's cursor. It starts with the chat's first call and ends once
  * the chat has been idle or closes.
  */
-export class AgentDesktop {
+export class AgentDesktop implements DesktopBackend {
   private readonly sessions = new Map<string, Session>();
   /** Each chat at work, in apps or the browser, and its place among them. */
   private readonly places = new Map<string, { place: number; idle: NodeJS.Timeout }>();

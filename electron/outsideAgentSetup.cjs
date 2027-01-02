@@ -20,13 +20,14 @@ const SERVERS = [
 const CLAUDE_PATHS = [
   path.join(os.homedir(), '.local/bin/claude'),
   path.join(os.homedir(), '.claude/local/claude'),
-  '/opt/homebrew/bin/claude',
-  '/usr/local/bin/claude',
+  ...(process.platform === 'win32'
+    ? [path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData/Roaming'), 'npm/claude')]
+    : ['/opt/homebrew/bin/claude', '/usr/local/bin/claude']),
 ];
 
 async function claude(args) {
   const executable = await resolveExecutable({ binaryName: 'claude', commonPaths: CLAUDE_PATHS });
-  if (!executable) throw new SecretsRefusal('Claude Code is not installed on this Mac.');
+  if (!executable) throw new SecretsRefusal('Claude Code is not installed on this computer.');
   return runFile(executable, args, { cwd: os.homedir() });
 }
 

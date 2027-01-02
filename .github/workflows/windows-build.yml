@@ -1,0 +1,67 @@
+name: Windows build
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CI: true
+
+jobs:
+  package:
+    name: Windows x64 (unsigned)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      # Git for Windows would check text files out with CRLF line endings.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          sidecar: true
+      - run: npm run typecheck
+      - run: npm run sidecar:typecheck
+      - run: npm run electron:check
+      - run: npm run build
+      - run: >-
+          node tools/run-tests.mjs
+          electron/appUpdater.test.cjs
+          electron/builderConfig.test.cjs
+          electron/executable.test.cjs
+          electron/menuBar.test.cjs
+          electron/preload.test.cjs
+          electron/simulatorDevices.test.cjs
+          sidecar/src/CliInstaller.test.ts
+          sidecar/src/Environment.test.ts
+          sidecar/src/automations/automationStore.test.ts
+          sidecar/src/canvas/canvasRuntime.test.ts
+          sidecar/src/computerUse/windowsDesktop.test.ts
+          sidecar/src/droidProfiles.test.ts
+          sidecar/src/droidexPaths.test.ts
+          sidecar/src/processes/processTree.test.ts
+          sidecar/src/providers/droid/droidBotContainment.test.ts
+          sidecar/src/providers/droid/droidLogin.test.ts
+          sidecar/src/usage/isPathInside.test.ts
+          src/lib/diff.test.ts
+          src/lib/pathDisplay.test.ts
+      - run: npm run dist:win
+      - run: Get-ChildItem release
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: droidex-windows-x64-unsigned
+          path: |
+            release/*.exe
+            release/*.blockmap
+          if-no-files-found: error

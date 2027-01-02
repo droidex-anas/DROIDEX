@@ -7,6 +7,8 @@ import { promisify } from 'node:util';
 import { z } from 'zod';
 
 import { childEnv } from '../childEnv.js';
+import { streamingInvocation } from '../CliInstaller.js';
+import { executableCandidates } from '../Environment.js';
 import { secretScrubber } from './scrub.js';
 
 // Runs one command the user approved, with saved secrets in its environment or
@@ -149,6 +151,8 @@ export interface SecretRunResult {
 const RUNS_ANY_CODE = new Set([
   'sh',
   'pwsh',
+  'powershell',
+  'cmd',
   'bash',
   'zsh',
   'fish',
@@ -245,7 +249,8 @@ const LOGIN_REFUSAL =
 export async function planSecretRun(
   input: SecretRunInput,
   sessionCwd: string,
-  env: { PATH?: string } = childEnv(),
+  // Read by name: Windows spells it Path, and only process.env ignores case.
+  env: { PATH?: string | undefined } = { PATH: process.env.PATH },
 ): Promise<SecretRunPlan> {
   const secrets = [...input.secrets];
   if (new Set(secrets).size !== secrets.length) throw new Error('Name each secret once.');
@@ -266,7 +271,7 @@ export async function planSecretRun(
         `${resolvedPath} is in the project or a temporary folder, where agents can write. Use a program installed on this computer.`,
       );
   }
-  const names = [program, resolvedPath].map((entry) => path.basename(entry).toLowerCase());
+  const names = [program, resolvedPath].map(programName);
   if (names.some((name) => isLogin(name, args))) throw new Error(LOGIN_REFUSAL);
   await refuseUserCommands(names, resolvedPath, args);
 
@@ -280,6 +285,13 @@ export async function planSecretRun(
     warnings: warningsFor(names, resolvedPath),
     identity: await fileIdentity(resolvedPath),
   };
+}
+
+/** The name the checks below know a program by: on Windows, without the extension that runs it. */
+function programName(file: string): string {
+  const name = path.basename(file).toLowerCase();
+  const hasExtension = process.platform === 'win32' && executableCandidates(name).includes(name);
+  return hasExtension ? path.parse(name).name : name;
 }
 
 async function fileIdentity(file: string): Promise<string> {
@@ -323,7 +335,7 @@ async function gitCommands(git: string): Promise<Set<string>> {
     cwd: tmpdir(),
     env: childEnv(),
   });
-  return new Set(stdout.split('\n').filter(Boolean));
+  return new Set(stdout.split(/\r?\n/).filter(Boolean));
 }
 
 export async function runSecretCommand(
@@ -373,11 +385,18 @@ function spawnScrubbed(
   signal: AbortSignal,
 ): Promise<SecretRunResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(plan.resolvedPath, plan.argv.slice(1), {
+    const invocation = streamingInvocation({
+      command: plan.resolvedPath,
+      args: plan.argv.slice(1),
+    });
+    const child = spawn(invocation.command, invocation.args, {
       cwd: plan.cwd,
       env,
       shell: false,
-      detached: true,
+      // Windows has no process groups: it would only open a console window.
+      detached: process.platform !== 'win32',
+      windowsHide: true,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     // Keep the longest spelling past the cap, so a secret straddling it is
@@ -409,6 +428,13 @@ function spawnScrubbed(
     child.on('exit', dropOutput);
     const killGroup = () => {
       if (child.pid === undefined) return;
+      if (process.platform === 'win32') {
+        // Once it exited, another process can have its pid.
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        // The tree goes first: it is found through its parent.
+        execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], () => child.kill());
+        return;
+      }
       try {
         process.kill(-child.pid, 'SIGKILL');
       } catch {
@@ -481,20 +507,27 @@ function capture(keep: number) {
 }
 
 async function resolveProgram(program: string, searchPath: string): Promise<string> {
-  if (program.includes('/')) {
+  if (program.includes('/') || program.includes(path.sep)) {
     if (!path.isAbsolute(program))
       throw new Error(
         'argv[0] must be a program name found on PATH or an absolute path, not a relative path.',
       );
-    if (!(await isExecutableFile(program))) throw new Error(`${program} is not a program.`);
-    return await realpath(program);
+    const found = await firstExecutable(program);
+    if (!found) throw new Error(`${program} is not a program.`);
+    return found;
   }
   // A relative PATH entry would resolve inside the chat's folder.
   for (const folder of searchPath.split(path.delimiter).filter((entry) => path.isAbsolute(entry))) {
-    const candidate = path.join(folder, program);
-    if (await isExecutableFile(candidate)) return await realpath(candidate);
+    const found = await firstExecutable(path.join(folder, program));
+    if (found) return found;
   }
   throw new Error(`${program} was not found on PATH.`);
+}
+
+async function firstExecutable(file: string): Promise<string | undefined> {
+  for (const candidate of executableCandidates(file))
+    if (await isExecutableFile(candidate)) return await realpath(candidate);
+  return undefined;
 }
 
 async function isExecutableFile(file: string): Promise<boolean> {
@@ -521,13 +554,17 @@ async function writableFolders(root: string): Promise<string[]> {
       const gitdir = info.isFile()
         ? /^gitdir:\s*(.+)$/m.exec(await readFile(dotGit, 'utf8'))?.[1]
         : undefined;
-      const main =
-        gitdir && /^(.*)\/\.git\/worktrees\/[^/]+$/.exec(path.resolve(dir, gitdir.trim()));
-      if (main) folders.push(await realpath(main[1]));
+      const main = gitdir && mainCheckout(path.resolve(dir, gitdir.trim()));
+      if (main) folders.push(await realpath(main));
       // Keep walking: an agent can plant a .git to hide the repository above.
     }
     if (path.dirname(dir) === dir) return folders;
   }
+}
+
+/** The checkout a worktree's git folder belongs to. */
+export function mainCheckout(gitdir: string): string | undefined {
+  return /^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+$/.exec(gitdir)?.[1];
 }
 
 function isInside(target: string, folder: string): boolean {

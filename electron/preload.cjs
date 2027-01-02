@@ -286,10 +286,12 @@ contextBridge.exposeInMainWorld('droidex', {
       ipcRenderer.invoke('simulator-run', { appSessionId, folder, scheme }),
     cancelRun: (appSessionId) => ipcRenderer.invoke('simulator-cancel-run', { appSessionId }),
   },
-  macPermissions: {
-    status: () => ipcRenderer.invoke('mac-permissions-status'),
-    request: (name) => ipcRenderer.invoke('mac-permissions-request', { name }),
-  },
+  ...(process.platform === 'darwin' && {
+    macPermissions: {
+      status: () => ipcRenderer.invoke('mac-permissions-status'),
+      request: (name) => ipcRenderer.invoke('mac-permissions-request', { name }),
+    },
+  }),
   menuBar: {
     preference: () => ipcRenderer.invoke('menu-bar-preference-get'),
     setPreference: ({ app, bot, botSize, botDropsDown }) =>

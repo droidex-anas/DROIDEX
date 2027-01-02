@@ -15,6 +15,7 @@ import { Component, FileText, Frame, type IconComponent } from '@droidex/icons';
 import { CatalogRowIcon } from './composer/CatalogRowIcon';
 import { frameSizeLabel } from '../features/canvas/canvasGeometry';
 import { catalogLabel, rowScope, type MenuEntry, type MenuItem } from './composer/menuItems';
+import { pathFileName } from '../lib/pathDisplay';
 import { inlineCardMotion } from './inlineCardMotion';
 import { ITEM_HIGHLIGHT, ITEM_ROW, Menu } from './ui/Menu';
 import { Tooltip } from './ui/Tooltip';
@@ -33,13 +34,8 @@ export interface SlashCommand {
 
 const ICON = 'size-icon-md shrink-0 text-muted';
 
-function basename(p: string): string {
-  const i = p.lastIndexOf('/');
-  return i >= 0 ? p.slice(i + 1) : p;
-}
-
 function dirname(p: string): string {
-  const i = p.lastIndexOf('/');
+  const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
   return i > 0 ? p.slice(0, i) : '';
 }
 
@@ -130,7 +126,7 @@ function RowBody({ item, staged }: { item: MenuItem; staged: boolean }) {
         <FileText className={ICON} />
         {/* The folder, not the path again: a root file's name would show twice. */}
         <Menu.Text description={staged ? `Attached · ${item.path}` : dirname(item.path)}>
-          <Name>{basename(item.path)}</Name>
+          <Name>{pathFileName(item.path)}</Name>
         </Menu.Text>
       </>
     );

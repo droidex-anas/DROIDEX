@@ -3,6 +3,7 @@
 // Produces website DMGs plus the ZIP/update metadata consumed by electron-updater.
 // Free releases use a stable self-signed identity when configured. Developer ID
 // releases fail closed unless signing and notarization credentials are present.
+// Windows packages are unsigned test builds.
 
 const process = require('node:process');
 const fs = require('node:fs');
@@ -119,18 +120,7 @@ module.exports = {
     '!**/*.test.*',
     '!**/*.map',
   ],
-  asarUnpack: [
-    'node_modules/node-pty/**',
-    'node_modules/@droidex/sparkle-updater/**',
-    'node_modules/@napi-rs/canvas-*/**',
-    'electron/dist/simulator-trace/**',
-  ],
-  extraFiles: [
-    {
-      from: 'vendor/sparkle/distribution/Sparkle.framework',
-      to: 'Frameworks/Sparkle.framework',
-    },
-  ],
+  asarUnpack: ['node_modules/node-pty/**', 'node_modules/@napi-rs/canvas-*/**'],
   extraResources: [
     // The Electron host spawns the sidecar as resources/sidecar/dist/sidecar.mjs
     // (see sidecarEntry in electron/appPaths.cjs). The bundle is self-contained.
@@ -153,16 +143,26 @@ module.exports = {
       from: 'sidecar/canvas-runtime/${arch}/manifest.json',
       to: 'sidecar/canvas-runtime/manifest.json',
     },
-    {
-      from: 'node_modules/agent-desktop/bin/agent-desktop-darwin-${arch}',
-      to: 'agent-desktop/agent-desktop',
-    },
-    { from: 'electron/dist/simulator-engine', to: 'simulator-engine', filter: ['**/*'] },
   ],
   npmRebuild: true,
   mac: {
     category: 'public.app-category.developer-tools',
     icon: 'electron/assets/icon.icns',
+    // electron-builder adds these to the lists above.
+    asarUnpack: ['node_modules/@droidex/sparkle-updater/**', 'electron/dist/simulator-trace/**'],
+    extraFiles: [
+      {
+        from: 'vendor/sparkle/distribution/Sparkle.framework',
+        to: 'Frameworks/Sparkle.framework',
+      },
+    ],
+    extraResources: [
+      {
+        from: 'node_modules/agent-desktop/bin/agent-desktop-darwin-${arch}',
+        to: 'agent-desktop/agent-desktop',
+      },
+      { from: 'electron/dist/simulator-engine', to: 'simulator-engine', filter: ['**/*'] },
+    ],
     extendInfo: {
       NSDesktopFolderUsageDescription:
         'DROIDEX accesses Desktop projects only when you choose them for an agent session.',
@@ -216,6 +216,22 @@ module.exports = {
       },
     ],
     artifactName: `droidex-\${arch}.\${ext}`,
+  },
+  win: {
+    icon: 'electron/assets/icon.ico',
+    target: [
+      { target: 'nsis', arch: ['x64'] },
+      { target: 'portable', arch: ['x64'] },
+    ],
+  },
+  nsis: {
+    oneClick: false,
+    allowToChangeInstallationDirectory: true,
+    perMachine: false,
+    artifactName: `droidex-setup-\${arch}.\${ext}`,
+  },
+  portable: {
+    artifactName: `droidex-portable-\${arch}.\${ext}`,
   },
   publish: {
     provider: 'github',
